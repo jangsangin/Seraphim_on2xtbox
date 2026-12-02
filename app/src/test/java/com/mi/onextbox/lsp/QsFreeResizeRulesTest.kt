@@ -21,5 +21,17 @@ class QsFreeResizeRulesTest {
         assertNull(QsFreeResizeRules.expandedSizes(Size(1, 2), null))
         assertNull(QsFreeResizeRules.expandedSizes(null, null))
     }
-}
 
+    @Test fun onlyTheEditModeRequestGrowsTheTopArea() {
+        assertEquals(6, QsFreeResizeRules.editRows(4, enteringEditMode = true))
+        assertEquals(4, QsFreeResizeRules.editRows(4, enteringEditMode = false)) // rows really used, normal mode
+        assertEquals(3, QsFreeResizeRules.editRows(3, enteringEditMode = true))
+    }
+
+    @Test fun lowerAreaHidesOnlyWhenEmptyOutsideEditMode() {
+        assertEquals(true, QsFreeResizeRules.hideLowerArea(editMode = false, lowerTiles = 0))
+        assertEquals(false, QsFreeResizeRules.hideLowerArea(editMode = true, lowerTiles = 0))
+        assertEquals(false, QsFreeResizeRules.hideLowerArea(editMode = false, lowerTiles = 3))
+        assertEquals(false, QsFreeResizeRules.hideLowerArea(editMode = false, lowerTiles = null))
+    }
+}
