@@ -1507,8 +1507,6 @@
     <string name="side_volume_keep_wide_title">Keep the slider wide while adjusting volume</string>
     <string name="qs_slider_percentage_title">Slider percentage</string>
     <string name="qs_slider_percentage_summary">Show percentages on brightness and volume sliders, including expanded panels</string>
-    <string name="qs_free_resize_title">Resize Control Center tiles freely</string>
-    <string name="qs_free_resize_summary">In Control Center edit mode, show resize handles on tiles in both the top area and the tile area below, and let small tiles switch between 1×1 and 2×1. Tiles that already have several sizes (such as media) keep their own sizes. Applies after SystemUI restarts</string>
     <string name="qs_slider_percentage_properties">Percentage properties</string>
     <string name="qs_slider_percentage_size">Text size</string>
     <string name="qs_slider_percentage_color">Text color</string>

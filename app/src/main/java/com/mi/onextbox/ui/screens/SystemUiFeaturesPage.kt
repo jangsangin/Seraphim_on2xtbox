@@ -257,7 +257,6 @@ internal fun SystemUiFeaturesPage(
                 onOpenCorners = { onOpenSubPage(FeaturePageMode.SystemUiCornerSettings) },
                 onOpenPercentage = { onOpenSubPage(FeaturePageMode.SystemUiPercentageSettings) },
             )
-            SettingsGroup { QsFreeResizeRow() }
             SettingsSection(title = stringResource(R.string.control_center_group_visibility))
             SettingsGroup {
                 SettingsToggleRow(

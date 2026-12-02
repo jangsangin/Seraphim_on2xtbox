@@ -1434,8 +1434,6 @@
     <string name="side_volume_keep_wide_title">Сохранять ширину ползунка при регулировке</string>
     <string name="qs_slider_percentage_title">Проценты на ползунках</string>
     <string name="qs_slider_percentage_summary">Показывать проценты на ползунках яркости и громкости, включая развёрнутые панели</string>
-    <string name="qs_free_resize_title">Свободный размер плиток Пункта управления</string>
-    <string name="qs_free_resize_summary">В режиме редактирования Пункта управления показывает маркеры изменения размера в верхней области и в области плиток ниже, а маленькие плитки можно переключать между 1×1 и 2×1. Плитки, которые уже поддерживают несколько размеров (например, медиа), сохраняют свои размеры. Применяется после перезапуска SystemUI</string>
     <string name="qs_slider_percentage_properties">Настройки отображения процентов</string>
     <string name="qs_slider_percentage_size">Размер текста</string>
     <string name="qs_slider_percentage_color">Цвет текста</string>
