@@ -1407,6 +1407,8 @@
     <string name="side_volume_keep_wide_title">Giữ độ rộng thanh khi điều chỉnh âm lượng</string>
     <string name="qs_slider_percentage_title">Hiển thị phần trăm thanh trượt</string>
     <string name="qs_slider_percentage_summary">Hiển thị phần trăm trên thanh độ sáng và âm lượng, bao gồm bảng mở rộng</string>
+    <string name="qs_free_resize_title">Tự do đổi cỡ ô Trung tâm điều khiển</string>
+    <string name="qs_free_resize_summary">Ở chế độ chỉnh sửa Trung tâm điều khiển, hiện tay cầm đổi cỡ ở cả vùng trên và vùng ô bên dưới, cho phép ô nhỏ chuyển giữa 1×1 và 2×1. Các ô vốn hỗ trợ nhiều cỡ (như phương tiện) giữ nguyên lựa chọn cỡ của chúng. Áp dụng sau khi khởi động lại SystemUI</string>
     <string name="qs_slider_percentage_properties">Cài đặt thuộc tính phần trăm</string>
     <string name="qs_slider_percentage_size">Cỡ chữ</string>
     <string name="qs_slider_percentage_color">Màu chữ</string>

@@ -1432,6 +1432,8 @@
     <string name="side_volume_keep_wide_title">音量調整中もバーの太さを維持</string>
     <string name="qs_slider_percentage_title">スライダーのパーセント表示</string>
     <string name="qs_slider_percentage_summary">明るさと音量のスライダーにパーセントを表示します。展開パネルにも適用されます</string>
+    <string name="qs_free_resize_title">コントロールセンターのタイルを自由にサイズ変更</string>
+    <string name="qs_free_resize_summary">コントロールセンターの編集モードで、上部エリアと下部タイルエリアの両方にサイズ変更ハンドルを表示し、小さいタイルを 1×1 と 2×1 で切り替えられるようにします。メディアなど元から複数サイズに対応するタイルは元のサイズ選択のままです。システム UI の再起動後に反映されます</string>
     <string name="qs_slider_percentage_properties">パーセント表示の設定</string>
     <string name="qs_slider_percentage_size">文字サイズ</string>
     <string name="qs_slider_percentage_color">文字色</string>

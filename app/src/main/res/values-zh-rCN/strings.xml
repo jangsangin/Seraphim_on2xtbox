@@ -1481,6 +1481,8 @@
     <string name="side_volume_keep_wide_title">禁止调节时变为细条</string>
     <string name="qs_slider_percentage_title">进度条百分比显示</string>
     <string name="qs_slider_percentage_summary">在亮度、音量条上显示百分比，包含二级面板</string>
+    <string name="qs_free_resize_title">自由调整控制中心磁贴大小</string>
+    <string name="qs_free_resize_summary">在控制中心编辑模式下，上方区域和下方磁贴区域都显示调整大小的手柄，小磁贴可在 1×1 与 2×1 之间切换。媒体等原本支持多种尺寸的磁贴保持原有尺寸选项。重启系统界面后生效</string>
     <string name="qs_slider_percentage_properties">百分比属性设置</string>
     <string name="qs_slider_percentage_size">文字大小</string>
     <string name="qs_slider_percentage_color">文字颜色</string>

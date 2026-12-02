@@ -1407,6 +1407,8 @@
     <string name="side_volume_keep_wide_title">禁止调节时变为细条</string>
     <string name="qs_slider_percentage_title">进度条百分比显示</string>
     <string name="qs_slider_percentage_summary">在亮度、音量条上显示百分比，包含二级面板</string>
+    <string name="qs_free_resize_title">自由調整控制中心圖塊大小</string>
+    <string name="qs_free_resize_summary">在控制中心編輯模式下，上方區域與下方圖塊區域都顯示調整大小的控點，小圖塊可在 1×1 與 2×1 之間切換。媒體等原本支援多種尺寸的圖塊維持原有尺寸選項。重新啟動系統介面後生效</string>
     <string name="qs_slider_percentage_properties">百分比属性设置</string>
     <string name="qs_slider_percentage_size">文字大小</string>
     <string name="qs_slider_percentage_color">文字颜色</string>

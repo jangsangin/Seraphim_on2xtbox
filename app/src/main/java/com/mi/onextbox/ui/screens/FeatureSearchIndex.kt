@@ -263,6 +263,7 @@ internal object FeatureSearchIndex {
         Entry(FeaturePageMode.SystemUiControlCenter, R.string.feature_group_control_center),
         SharedFeatureDefinitions.qsCorner.searchEntry(),
         SharedFeatureDefinitions.qsPercentage.searchEntry(),
+        SharedFeatureDefinitions.qsFreeResize.searchEntry(),
         SharedFeatureDefinitions.sideVolumePercentage.searchEntry(),
         SharedFeatureDefinitions.sideVolumeKeepWide.searchEntry(),
         Entry(FeaturePageMode.SystemUiVolume, R.string.side_volume_group),

@@ -99,6 +99,9 @@ internal object SharedFeatureDefinitions {
     val qsPercentage = Toggle(R.string.qs_slider_percentage_title, R.string.qs_slider_percentage_summary,
         FeaturePageMode.SystemUiControlCenter, { QsSliderPercentageSettings.state(it).enabled },
         { context, enabled -> QsSliderPercentageSettings.setEnabled(context, enabled) }, preferenceKey = com.mi.onextbox.lsp.QsSliderPercentageSettings.ENABLED)
+    val qsFreeResize = Toggle(R.string.qs_free_resize_title, R.string.qs_free_resize_summary,
+        FeaturePageMode.SystemUiControlCenter, { com.mi.onextbox.lsp.QsFreeResizeSettings.enabled(it) },
+        { context, enabled -> com.mi.onextbox.lsp.QsFreeResizeSettings.set(context, enabled) }, preferenceKey = com.mi.onextbox.lsp.QsFreeResizeSettings.KEY)
     val sideVolumePercentage = Toggle(R.string.side_volume_percentage_title, R.string.side_volume_percentage_summary,
         FeaturePageMode.SystemUiVolume, { SideVolumePercentageSettings.state(it).enabled },
         { context, enabled -> SideVolumePercentageSettings.setEnabled(context, enabled) }, preferenceKey = com.mi.onextbox.lsp.SideVolumePercentageSettings.ENABLED)
@@ -156,6 +159,7 @@ internal object SharedFeatureDefinitions {
         networkIdentity,
         qsCorner,
         qsPercentage,
+        qsFreeResize,
         sideVolumePercentage,
         sideVolumeKeepWide,
         stackedSignal,

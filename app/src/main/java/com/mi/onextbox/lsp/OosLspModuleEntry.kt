@@ -270,6 +270,7 @@ class OosLspModuleEntry : XposedModule() {
                 DeviceSpaceLayoutWarmup.hook(classLoader)
                 if (processName == PACKAGE_SYSTEM_UI) QsRuntimeShaderCacheHooker.hook(classLoader)
                 QsTileCornerHooker.hook(classLoader)
+                com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("QsFreeResizeHooker.hook") { QsFreeResizeHooker.hook(classLoader) }
                 QsSliderPercentageHooker.hook(classLoader)
                 SideVolumePercentageHooker.hook(classLoader)
                 SideVolumeAppearanceHooker.hook(classLoader)
