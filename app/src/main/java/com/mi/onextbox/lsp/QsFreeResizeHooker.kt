@@ -18,7 +18,6 @@ internal object QsFreeResizeHooker {
     private const val GRID_CACHE = "com.oplus.systemui.plugins.qs.customize.viewmodel.model.GridDataCache"
     private const val SPAN_SIZE = "com.oplusos.systemui.common.model.SpanSize"
     private const val SPAN_CACHE = "com.oplusos.systemui.common.model.SpanCache"
-    private const val AREA_PROXY = "com.oplus.systemui.plugins.qs.customize.component.proxy.CellSizeChangeProxy"
     private const val DRAG_RESIZE = "com.oplus.systemui.plugins.qs.customize.view.animation.deform.DragResizeHelper"
     private const val LOCATION_ALG = "com.oplus.systemui.plugins.qs.customize.data.algorithm.LocationAlgHelper"
     private val installed = AtomicBoolean(false)
@@ -57,20 +56,6 @@ internal object QsFreeResizeHooker {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 if (!QsFreeResizeSettings.enabledXposed()) return
                 safely { param.args[0] = editMode.getBoolean(checkNotNull(param.thisObject)) }
-            }
-        })
-        // The top (personal) area is fixed to 4 rows while editing; give it room for every tile.
-        val areaProxy = ModernReflect.findClass(AREA_PROXY, loader)
-        val updateAreaRow = ModernReflect.findMethodExact(areaProxy, "updateAreaRow", arrayOf(Int::class.javaPrimitiveType!!))
-        val personal = areaProxy.getDeclaredField("isForPersonalArea").apply { isAccessible = true }
-        ModernHookRegistry.installCompat("qs-free-resize:rows", updateAreaRow, object : ModernMethodHook() {
-            override fun beforeHookedMethod(param: MethodHookParam) {
-                if (!QsFreeResizeSettings.enabledXposed()) return
-                safely {
-                    if (!personal.getBoolean(checkNotNull(param.thisObject))) return@safely
-                    val rows = param.args[0] as? Int ?: return@safely
-                    param.args[0] = QsFreeResizeRules.editRows(rows)
-                }
             }
         })
         // OEM bug: while measuring how far a tile can grow, DeformAlgHelper asks LocationAlgHelper about cells
