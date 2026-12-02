@@ -22,3 +22,11 @@ class QsFreeResizeRulesTest {
         assertNull(QsFreeResizeRules.expandedSizes(null, null))
     }
 }
+
+class QsFreeResizeRowsTest {
+    @Test fun onlyTheOemEditRowCountIsRaised() {
+        assertEquals(8, QsFreeResizeRules.editRows(4))
+        assertEquals(3, QsFreeResizeRules.editRows(3))   // rows actually used outside edit mode
+        assertEquals(6, QsFreeResizeRules.editRows(6))
+    }
+}

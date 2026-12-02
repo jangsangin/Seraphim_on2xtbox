@@ -14,6 +14,12 @@ internal object QsFreeResizeRules {
     private val TWO_X_ONE = Size(2, 1)
     private val SMALL_SIZES = listOf(ONE_X_ONE, TWO_X_ONE)
 
+    /** OEM edit mode asks for exactly 4 rows in the top area; allow 8 so every tile can move there. */
+    const val OEM_EDIT_ROWS = 4
+    const val FREE_EDIT_ROWS = 8
+
+    fun editRows(requested: Int): Int = if (requested == OEM_EDIT_ROWS) FREE_EDIT_ROWS else requested
+
     /**
      * New valid sizes for a tile, or null to keep the OEM list. Only single-size 1x1/2x1 tiles gain
      * the other small size; tiles that already offer several sizes (media, etc.) and larger blocks

@@ -3,6 +3,7 @@ package com.mi.onextbox.lsp
 import com.mi.onextbox.lsp.compat.ModernHookRegistry
 import com.mi.onextbox.lsp.compat.ModernMethodHook
 import com.mi.onextbox.lsp.compat.ModernReflect
+import io.github.libxposed.api.XposedInterface
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -17,6 +18,9 @@ internal object QsFreeResizeHooker {
     private const val GRID_CACHE = "com.oplus.systemui.plugins.qs.customize.viewmodel.model.GridDataCache"
     private const val SPAN_SIZE = "com.oplusos.systemui.common.model.SpanSize"
     private const val SPAN_CACHE = "com.oplusos.systemui.common.model.SpanCache"
+    private const val AREA_PROXY = "com.oplus.systemui.plugins.qs.customize.component.proxy.CellSizeChangeProxy"
+    private const val DRAG_RESIZE = "com.oplus.systemui.plugins.qs.customize.view.animation.deform.DragResizeHelper"
+    private const val LOCATION_ALG = "com.oplus.systemui.plugins.qs.customize.data.algorithm.LocationAlgHelper"
     private val installed = AtomicBoolean(false)
     private val reportedFailure = AtomicBoolean(false)
 
@@ -55,6 +59,45 @@ internal object QsFreeResizeHooker {
                 safely { param.args[0] = editMode.getBoolean(checkNotNull(param.thisObject)) }
             }
         })
+        // The top (personal) area is fixed to 4 rows while editing; give it room for every tile.
+        val areaProxy = ModernReflect.findClass(AREA_PROXY, loader)
+        val updateAreaRow = ModernReflect.findMethodExact(areaProxy, "updateAreaRow", arrayOf(Int::class.javaPrimitiveType!!))
+        val personal = areaProxy.getDeclaredField("isForPersonalArea").apply { isAccessible = true }
+        ModernHookRegistry.installCompat("qs-free-resize:rows", updateAreaRow, object : ModernMethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                if (!QsFreeResizeSettings.enabledXposed()) return
+                safely {
+                    if (!personal.getBoolean(checkNotNull(param.thisObject))) return@safely
+                    val rows = param.args[0] as? Int ?: return@safely
+                    param.args[0] = QsFreeResizeRules.editRows(rows)
+                }
+            }
+        })
+        // OEM bug: while measuring how far a tile can grow, DeformAlgHelper asks LocationAlgHelper about cells
+        // past the area edge and getLocTile throws ArrayIndexOutOfBounds (seen on device, SystemUI crash).
+        // A cell outside the area counts as occupied, so the tile simply cannot grow that way.
+        val locationAlg = ModernReflect.findClass(LOCATION_ALG, loader)
+        locationAlg.declaredMethods.filter { it.name == "isLocationUsed" && it.returnType == boolType }.forEach { method ->
+            ModernHookRegistry.installFast("qs-free-resize:bounds:${method.toGenericString()}", method, XposedInterface.Hooker { chain ->
+                try {
+                    chain.proceed()
+                } catch (_: IndexOutOfBoundsException) {
+                    true
+                }
+            })
+        }
+        // The OEM resize gesture is unfinished: never let it take SystemUI down, and log what failed.
+        val dragResize = ModernReflect.findClass(DRAG_RESIZE, loader)
+        dragResize.declaredMethods.filter { it.name == "onTouchEvent" || it.name == "onActionDown" }.forEach { method ->
+            ModernHookRegistry.installFast("qs-free-resize:guard:${method.name}", method, XposedInterface.Hooker { chain ->
+                try {
+                    chain.proceed()
+                } catch (error: Throwable) {
+                    HookLog.w(TAG, "Control Center resize gesture failed in ${method.name}; ignored", error)
+                    false
+                }
+            })
+        }
         ModernHookRegistry.installCompat("qs-free-resize:sizes", gridData, object : ModernMethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 if (!QsFreeResizeSettings.enabledXposed()) return
