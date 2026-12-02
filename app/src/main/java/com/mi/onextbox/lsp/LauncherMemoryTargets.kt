@@ -39,15 +39,16 @@ internal class LauncherMemoryTargets(val values: Array<*>) {
         fun resolve(loader: ClassLoader, apkPath: String): LauncherMemoryTargets {
             if (SystemAdaptationDetector.current() == SystemAdaptationVersion.ColorOs16) return resolveColorOs16(loader)
             System.loadLibrary("dexkit")
-            val bytes = ZipFile(apkPath).use { apk ->
+            // All dex files: launcher 17.6.3 keeps the memory manager and the clear-all panel in different ones.
+            val dexFiles = ZipFile(apkPath).use { apk ->
                 apk.entries().asSequence().filter { it.name.matches(Regex("classes\\d*\\.dex")) }
-                    .map { entry -> apk.getInputStream(entry).use { it.readBytes() } }
-                    .first { dex ->
-                        val strings = String(dex, Charsets.ISO_8859_1)
-                        strings.contains(ALLOW_KEY) && strings.contains(UPDATE_ANCHOR)
-                    }
+                    .map { entry -> apk.getInputStream(entry).use { it.readBytes() } }.toList()
             }
-            return DexKitBridge.create(arrayOf(bytes)).use { dex ->
+            check(dexFiles.any { dex ->
+                val strings = String(dex, Charsets.ISO_8859_1)
+                strings.contains(ALLOW_KEY) && strings.contains(UPDATE_ANCHOR)
+            }) { "Memory display strings not found" }
+            return DexKitBridge.create(dexFiles.toTypedArray()).use { dex ->
                 dex.setThreadNum(1)
                 val init = dex.findMethod {
                     matcher { usingStrings(ALLOW_KEY); paramTypes(Context::class.java.name); returnType = "void" }
