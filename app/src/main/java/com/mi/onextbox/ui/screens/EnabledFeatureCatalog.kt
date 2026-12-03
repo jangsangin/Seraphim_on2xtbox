@@ -36,6 +36,7 @@ internal object EnabledFeatureCatalog {
         SharedFeatureDefinitions.networkIdentity.catalogEntry(),
         SharedFeatureDefinitions.qsCorner.catalogEntry(),
         SharedFeatureDefinitions.qsPercentage.catalogEntry(),
+        SharedFeatureDefinitions.controlCentreGrid.catalogEntry(),
         SharedFeatureDefinitions.sideVolumePercentage.catalogEntry(),
         SharedFeatureDefinitions.sideVolumeKeepWide.catalogEntry(),
         SharedFeatureDefinitions.volumeSafetyWarning.catalogEntry(),

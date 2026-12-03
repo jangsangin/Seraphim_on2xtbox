@@ -2608,4 +2608,6 @@
     <string name="np_need_allow">需要允许</string>
     <string name="np_state_on">已开启</string>
     <string name="np_state_off">已关闭</string>
+    <string name="control_centre_grid_title">控制中心自由布局</string>
+    <string name="control_centre_grid_summary">将上方区域和磁贴区域合并为一个网格。点按铅笔后拖动磁贴可移动，拖动右下角手柄可调整大小。重启 SystemUI 后生效</string>
 </resources>

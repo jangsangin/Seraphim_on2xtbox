@@ -2559,4 +2559,6 @@
     <string name="np_need_allow">허용 필요</string>
     <string name="np_state_on">켜짐</string>
     <string name="np_state_off">꺼짐</string>
+    <string name="control_centre_grid_title">제어 센터 자유 배치</string>
+    <string name="control_centre_grid_summary">위쪽 영역과 타일 영역을 하나의 격자로 합칩니다. 연필을 누른 뒤 타일을 끌어 옮기고, 오른쪽 아래 손잡이를 끌어 크기를 바꿉니다. 시스템UI를 다시 시작하거나 재부팅하면 적용됩니다</string>
 </resources>

@@ -103,5 +103,7 @@ internal object SystemUiHookDispatcher {
         RuntimeDiagnostics.measure("FluidCloudMediaBlacklistHooker.hook") { FluidCloudMediaBlacklistHooker.hook(classLoader) }
         RuntimeDiagnostics.measure("FluidCloudRecentsHooker.hook") { FluidCloudRecentsHooker.hook(classLoader) }
         RuntimeDiagnostics.measure("StatusBarKeepHooker.hook") { StatusBarKeepHooker.hook(classLoader) }
+        // Last, so the positional hook IDs of the adapters above keep their order.
+        RuntimeDiagnostics.measure("ControlCentreGridHooker.hook") { ControlCentreGridHooker.hook(classLoader) }
     }
 }

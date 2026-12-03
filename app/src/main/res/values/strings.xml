@@ -2636,4 +2636,6 @@
     <string name="np_need_allow">Required</string>
     <string name="np_state_on">On</string>
     <string name="np_state_off">Off</string>
+    <string name="control_centre_grid_title">Control Centre grid</string>
+    <string name="control_centre_grid_summary">Show the top area and the tile area as one grid. Tap the pencil, drag a tile to move it, and drag its lower-right handle to resize it. Applies after SystemUI restarts</string>
 </resources>

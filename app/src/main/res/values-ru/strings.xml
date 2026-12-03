@@ -2564,4 +2564,6 @@
     <string name="np_need_allow">Требуется</string>
     <string name="np_state_on">Вкл.</string>
     <string name="np_state_off">Выкл.</string>
+    <string name="control_centre_grid_title">Свободная сетка Центра управления</string>
+    <string name="control_centre_grid_summary">Объединяет верхнюю область и область плиток в одну сетку. Нажмите карандаш, перетащите плитку, чтобы переместить её, или потяните маркер в правом нижнем углу, чтобы изменить размер. Применяется после перезапуска SystemUI</string>
 </resources>

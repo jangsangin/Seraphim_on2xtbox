@@ -2559,4 +2559,6 @@
     <string name="np_need_allow">許可が必要</string>
     <string name="np_state_on">オン</string>
     <string name="np_state_off">オフ</string>
+    <string name="control_centre_grid_title">コントロールセンターの自由配置</string>
+    <string name="control_centre_grid_summary">上部エリアとタイルエリアを1つのグリッドにまとめます。鉛筆をタップしてタイルをドラッグすると移動、右下のハンドルをドラッグするとサイズ変更できます。SystemUI の再起動後に適用されます</string>
 </resources>

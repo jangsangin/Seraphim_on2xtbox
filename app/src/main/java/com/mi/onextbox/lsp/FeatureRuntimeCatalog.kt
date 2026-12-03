@@ -15,6 +15,7 @@ internal object FeatureRuntimeCatalog {
         "QsTileCornerHooker.hook" to listOf("systemui_qs_tile_corner_enabled"),
         "ColorOs16SystemUI.qs-corners" to listOf("systemui_qs_tile_corner_enabled"),
         "QsSliderPercentageHooker.hook" to listOf("systemui_qs_slider_percentage_enabled"),
+        "ControlCentreGridHooker.hook" to listOf(ControlCentreGridSettings.KEY),
         "ColorOs16SystemUI.qs-percentage" to listOf("systemui_qs_slider_percentage_enabled"),
         "SideVolumePercentageHooker.hook" to listOf("systemui_side_volume_percentage_enabled"),
         "ColorOs16SystemUI.volume-percentage" to listOf("systemui_side_volume_percentage_enabled"),

@@ -2557,4 +2557,6 @@
     <string name="np_need_allow">Cần cho phép</string>
     <string name="np_state_on">Bật</string>
     <string name="np_state_off">Tắt</string>
+    <string name="control_centre_grid_title">Lưới Trung tâm điều khiển</string>
+    <string name="control_centre_grid_summary">Gộp vùng trên và vùng ô thành một lưới. Nhấn bút chì, kéo ô để di chuyển và kéo tay nắm ở góc dưới bên phải để đổi kích thước. Áp dụng sau khi khởi động lại SystemUI</string>
 </resources>

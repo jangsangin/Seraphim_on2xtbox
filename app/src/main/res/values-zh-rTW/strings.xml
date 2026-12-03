@@ -2558,4 +2558,6 @@
     <string name="np_need_allow">需要允許</string>
     <string name="np_state_on">已開啟</string>
     <string name="np_state_off">已關閉</string>
+    <string name="control_centre_grid_title">控制中心自由佈局</string>
+    <string name="control_centre_grid_summary">將上方區域和磁貼區域合併為一個網格。點按鉛筆後拖曳磁貼可移動，拖曳右下角控點可調整大小。重新啟動 SystemUI 後生效</string>
 </resources>
