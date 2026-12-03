@@ -27,7 +27,6 @@ object LauncherHooker {
         "com.android.launcher.bottomsearch.DomesticBottomSearch"
     private const val APP_FEATURE_UTILS_CLASS = "com.android.common.util.AppFeatureUtils"
     private const val FEATURE_OPTION_CLASS = "com.android.common.config.FeatureOption"
-    private const val QSB_AT_BOTTOM_FEATURE = "com.google.android.feature.qsb_at_bottom"
     private const val LAUNCHER_SETTINGS_FRAGMENT_CLASS =
         "com.android.launcher.settings.LauncherSettingsFragment"
     private const val SETTINGS_COMPAT_RUNNABLE_CLASS = "com.android.launcher.c0"
@@ -293,12 +292,7 @@ object LauncherHooker {
                 count += forceBooleanResult(domesticSupport.first, domesticSupport.second, classLoader)
             }
         } else if (mode == LspConfig.LAUNCHER_SEARCH_BAR_MODE_INTERNATIONAL) {
-            count += if (XposedHelpers.findClassIfExists(FEATURE_OPTION_CLASS, classLoader) != null) {
-                forceBooleanResult(FEATURE_OPTION_CLASS, "getHasQsbAtBottomFeature", classLoader)
-            } else {
-                // Launcher 17.6.3 obfuscates FeatureOption; its getter only reads this system feature.
-                forceSystemFeature(QSB_AT_BOTTOM_FEATURE, classLoader)
-            }
+            count += forceBooleanResult(FEATURE_OPTION_CLASS, "getHasQsbAtBottomFeature", classLoader)
         }
         return count
     }
@@ -497,29 +491,6 @@ object LauncherHooker {
             HookLog.w(TAG, "Failed to hook $key", error)
         }.getOrDefault(emptySet())
 
-        if (handles.isEmpty()) installedHookKeys.remove(key)
-        return handles.size
-    }
-
-    /** Reports [feature] as present to the launcher (PackageManager.hasSystemFeature, both overloads). */
-    private fun forceSystemFeature(feature: String, classLoader: ClassLoader?): Int {
-        val key = "hasSystemFeature#$feature"
-        if (!installedHookKeys.add(key)) return 0
-        val handles = runCatching {
-            val packageManager = XposedHelpers.findClass("android.app.ApplicationPackageManager", classLoader)
-            XposedBridge.hookAllMethods(
-                packageManager,
-                "hasSystemFeature",
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        if (param.args.firstOrNull() == feature) param.result = true
-                    }
-                },
-            )
-        }.onFailure { error ->
-            installedHookKeys.remove(key)
-            HookLog.w(TAG, "Failed to hook $key", error)
-        }.getOrDefault(emptySet())
         if (handles.isEmpty()) installedHookKeys.remove(key)
         return handles.size
     }
