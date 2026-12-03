@@ -2561,4 +2561,6 @@
     <string name="np_keep_secure">重新開機後自動保留權限：已開啟 ✓</string>
     <string name="np_keep_root">每次重新開機都會透過 Root 自動還原權限</string>
     <string name="np_keep_adb">如果重新開機後無障礙服務被關閉，請將手機連接電腦並執行一次下方指令。之後應用程式會自動重新開啟。\n\nadb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</string>
+    <string name="control_centre_grid_title">控制中心自由佈局</string>
+    <string name="control_centre_grid_summary">將上方區域和磁貼區域合併為一個網格。點按鉛筆後拖曳磁貼可移動，拖曳右下角控點可調整大小。重新啟動 SystemUI 後生效</string>
 </resources>

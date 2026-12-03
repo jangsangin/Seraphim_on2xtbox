@@ -2567,4 +2567,6 @@
     <string name="np_keep_secure">Сохранять разрешения после перезагрузки: вкл. ✓</string>
     <string name="np_keep_root">После каждой перезагрузки разрешения восстанавливаются через root</string>
     <string name="np_keep_adb">Если после перезагрузки спец. возможности отключаются, подключите телефон к ПК и один раз выполните команду ниже. После этого приложение будет включать их само.\n\nadb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</string>
+    <string name="control_centre_grid_title">Свободная сетка Центра управления</string>
+    <string name="control_centre_grid_summary">Объединяет верхнюю область и область плиток в одну сетку. Нажмите карандаш, перетащите плитку, чтобы переместить её, или потяните маркер в правом нижнем углу, чтобы изменить размер. Применяется после перезапуска SystemUI</string>
 </resources>

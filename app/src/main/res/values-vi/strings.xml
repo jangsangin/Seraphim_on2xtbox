@@ -2560,4 +2560,6 @@
     <string name="np_keep_secure">Giữ quyền sau khi khởi động lại: Bật ✓</string>
     <string name="np_keep_root">Quyền được khôi phục bằng root sau mỗi lần khởi động lại</string>
     <string name="np_keep_adb">Nếu Hỗ trợ tiếp cận bị tắt sau khi khởi động lại, hãy kết nối điện thoại với PC và chạy lệnh dưới đây một lần. Sau đó ứng dụng sẽ tự bật lại.\n\nadb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</string>
+    <string name="control_centre_grid_title">Lưới Trung tâm điều khiển</string>
+    <string name="control_centre_grid_summary">Gộp vùng trên và vùng ô thành một lưới. Nhấn bút chì, kéo ô để di chuyển và kéo tay nắm ở góc dưới bên phải để đổi kích thước. Áp dụng sau khi khởi động lại SystemUI</string>
 </resources>

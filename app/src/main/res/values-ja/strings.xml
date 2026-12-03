@@ -2562,4 +2562,6 @@
     <string name="np_keep_secure">再起動後も権限を自動維持：オン ✓</string>
     <string name="np_keep_root">再起動のたびに root で権限を自動復元します</string>
     <string name="np_keep_adb">再起動後にユーザー補助が解除される場合は、スマホをPCに接続して以下のコマンドを一度だけ実行してください。それ以降はアプリが自動で再びオンにします。\n\nadb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</string>
+    <string name="control_centre_grid_title">コントロールセンターの自由配置</string>
+    <string name="control_centre_grid_summary">上部エリアとタイルエリアを1つのグリッドにまとめます。鉛筆をタップしてタイルをドラッグすると移動、右下のハンドルをドラッグするとサイズ変更できます。SystemUI の再起動後に適用されます</string>
 </resources>

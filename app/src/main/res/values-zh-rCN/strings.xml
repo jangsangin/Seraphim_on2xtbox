@@ -2611,4 +2611,6 @@
     <string name="np_keep_secure">重启后自动保持权限：已开启 ✓</string>
     <string name="np_keep_root">每次重启后都会通过 Root 自动恢复权限</string>
     <string name="np_keep_adb">如果重启后无障碍服务被关闭，请将手机连接电脑并执行一次以下命令。之后应用会自动重新开启。\n\nadb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</string>
+    <string name="control_centre_grid_title">控制中心自由布局</string>
+    <string name="control_centre_grid_summary">将上方区域和磁贴区域合并为一个网格。点按铅笔后拖动磁贴可移动，拖动右下角手柄可调整大小。重启 SystemUI 后生效</string>
 </resources>

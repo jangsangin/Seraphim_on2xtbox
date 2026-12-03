@@ -2639,4 +2639,6 @@
     <string name="np_keep_secure">Keep permissions after reboot: On ✓</string>
     <string name="np_keep_root">Permissions are restored with root after every reboot</string>
     <string name="np_keep_adb">If accessibility gets turned off after a reboot, connect your phone to a PC and run the command below once. After that, the app will turn it back on by itself.\n\nadb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</string>
+    <string name="control_centre_grid_title">Control Centre grid</string>
+    <string name="control_centre_grid_summary">Show the top area and the tile area as one grid. Tap the pencil, drag a tile to move it, and drag its lower-right handle to resize it. Applies after SystemUI restarts</string>
 </resources>
