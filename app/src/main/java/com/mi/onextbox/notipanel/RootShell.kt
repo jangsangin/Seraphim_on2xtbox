@@ -35,4 +35,7 @@ object RootShell {
             done()
         }
     }
+
+    /** 미리 띄워두기 */
+    fun warmUp() = exec.execute { ensure() }
 }
