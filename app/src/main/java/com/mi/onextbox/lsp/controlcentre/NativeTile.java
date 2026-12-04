@@ -225,6 +225,18 @@ final class NativeTile implements TileSource {
     /** 순정 패널(미디어 카드) 재질: 배경화면 색에 맞춰 바뀌는 바탕 + 테마 층. */
     record PanelMaterial(Object base, Object theme, Drawable baseLayer, Drawable themeLayer) {}
 
+    /** 순정 미디어 타일이 쓰는 모서리 모양(외곽선). 없으면 null. */
+    android.view.ViewOutlineProvider panelOutline() {
+        SquareMaterial style = api.squareMaterial;
+        if (style == null) return null;
+        try {
+            Object outline = style.mediaValue.invoke(style.mediaOutline);
+            return outline instanceof android.view.ViewOutlineProvider provider ? provider : null;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            return null;
+        }
+    }
+
     /** 아무 뷰(폴더·펼친 카드)에 순정 패널 재질을 만든다. 테마가 그대로면 이전 것을 그대로 쓴다. */
     PanelMaterial panelMaterial(View host, PanelMaterial previous) {
         SquareMaterial style = api.squareMaterial;

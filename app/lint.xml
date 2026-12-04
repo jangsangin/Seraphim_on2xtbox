@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- The Control Centre grid (ported from immo.yamada) runs only in SystemUI, a platform app that is exempt
+         from the hidden-API list. Ignored here so its files can be updated verbatim from upstream. -->
+    <issue id="SoonBlockedPrivateApi">
+        <ignore path="src/main/java/com/mi/onextbox/lsp/controlcentre/**" />
+    </issue>
+</lint>

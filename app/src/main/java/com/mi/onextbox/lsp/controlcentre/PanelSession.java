@@ -607,6 +607,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         try {
             if (api.editing.getBoolean(controller) && !api.adding.getBoolean(controller)) {
                 api.sendIntent.invoke(model, api.removeIntent.newInstance(entry.data()), entry.target());
+            } else {
+                Log.w(ControlCentreModule.TAG, "Tile removal ignored outside stock edit mode: " + id);
             }
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(ControlCentreModule.TAG, "Unable to remove a tile", error);

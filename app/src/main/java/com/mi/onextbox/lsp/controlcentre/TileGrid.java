@@ -188,6 +188,13 @@ final class TileGrid extends ViewGroup {
             TileView view = tiles.get(source.id());
             if (!views.contains(view)) views.add(view);
         }
+        // 혹시 숨겨진 채 남은 타일이 없게 투명도를 되돌린다.
+        for (TileView view : tiles.values()) {
+            if (view != gesture && view.getAlpha() < 1f) {
+                view.animate().cancel();
+                view.setAlpha(1f);
+            }
+        }
         // 폴더에 들어 있는 타일은 views에서 빼고 폴더 타일로 대신한다.
         restoreFolders();
         views.sort(java.util.Comparator.comparing(view -> view.cell == null));
@@ -1590,6 +1597,170 @@ final class TileGrid extends ViewGroup {
         return true;
     }
 
+    /** 폴더 모서리 둥글기(순정 2×2 미디어 타일처럼 크게) */
+    private static final float FOLDER_ROUND = .27f;
+
+    /**
+     * 순정 타일과 같은 연속 곡률 모서리(스쿼클). 직선에서 곡선으로 부드럽게 이어진다.
+     * smoothing 0 = 일반 둥근 사각형, 0.6 = iOS·순정 느낌.
+     */
+    static void squirclePath(Path out, RectF rect, float radius, float smoothing) {
+        out.reset();
+        float w = rect.width(), h = rect.height();
+        if (w <= 0 || h <= 0) return;
+        float r = Math.max(0f, Math.min(radius, Math.min(w, h) / 2f));
+        if (r <= 0) {
+            out.addRect(rect, Path.Direction.CW);
+            return;
+        }
+        float limit = Math.min(w, h) / 2f / r - 1f;
+        float sm = Math.max(0f, Math.min(smoothing, limit));
+        float p = (1 + sm) * r;
+        double arcMeasure = 90 * (1 - sm);
+        float arcSection = (float) (Math.sin(Math.toRadians(arcMeasure / 2)) * r * Math.sqrt(2));
+        double angleAlpha = (90 - arcMeasure) / 2;
+        float p3p4 = (float) (r * Math.tan(Math.toRadians(angleAlpha / 2)));
+        double angleBeta = 45 * sm;
+        float c = (float) (p3p4 * Math.cos(Math.toRadians(angleBeta)));
+        float d = (float) (c * Math.tan(Math.toRadians(angleBeta)));
+        float b = (p - arcSection - c - d) / 3f;
+        float a = 2 * b;
+        // 시계 방향: 오른쪽 위, 오른쪽 아래, 왼쪽 아래, 왼쪽 위
+        float[][] corners = {
+                {rect.right, rect.top, 1, 0, 0, 1},
+                {rect.right, rect.bottom, 0, 1, -1, 0},
+                {rect.left, rect.bottom, -1, 0, 0, -1},
+                {rect.left, rect.top, 0, -1, 1, 0}};
+        RectF oval = new RectF();
+        out.moveTo(rect.left + p, rect.top);
+        for (float[] k : corners) {
+            float kx = k[0], ky = k[1], ux = k[2], uy = k[3], vx = k[4], vy = k[5];
+            float sx = kx - ux * p, sy = ky - uy * p;
+            out.lineTo(sx, sy);
+            float p1x = sx + ux * (a + b + c) + vx * d, p1y = sy + uy * (a + b + c) + vy * d;
+            out.cubicTo(sx + ux * a, sy + uy * a, sx + ux * (a + b), sy + uy * (a + b), p1x, p1y);
+            float cx = kx - ux * r + vx * r, cy = ky - uy * r + vy * r;
+            oval.set(cx - r, cy - r, cx + r, cy + r);
+            float start = (float) Math.toDegrees(Math.atan2(p1y - cy, p1x - cx));
+            out.arcTo(oval, start, (float) arcMeasure, false);
+            float p2x = kx + vx * (p - (a + b + c)) - ux * d, p2y = ky + vy * (p - (a + b + c)) - uy * d;
+            out.cubicTo(p2x + ux * d + vx * c, p2y + uy * d + vy * c,
+                    p2x + ux * d + vx * (b + c), p2y + uy * d + vy * (b + c),
+                    kx + vx * p, ky + vy * p);
+        }
+        out.close();
+    }
+
+    private static java.lang.reflect.Field outlinePathField;
+
+    /** 외곽선 제공자가 만든 모양을 Path로 꺼낸다(테두리 빛을 같은 곡선으로 그리기 위해). */
+    private static boolean outlinePath(View view, ViewOutlineProvider provider, Path out) {
+        Outline outline = new Outline();
+        try {
+            provider.getOutline(view, outline);
+        } catch (RuntimeException error) {
+            return false;
+        }
+        try {
+            if (outlinePathField == null) {
+                outlinePathField = Outline.class.getDeclaredField("mPath");
+                outlinePathField.setAccessible(true);
+            }
+            Object path = outlinePathField.get(outline);
+            if (path instanceof Path shape && !shape.isEmpty()) {
+                out.set(shape);
+                return true;
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // 숨은 필드를 못 읽으면 아래 둥근 사각형으로
+        }
+        Rect rect = new Rect();
+        if (outline.getRect(rect) && outline.getRadius() >= 0) {
+            out.reset();
+            out.addRoundRect(new RectF(rect), outline.getRadius(), outline.getRadius(), Path.Direction.CW);
+            return true;
+        }
+        return false;
+    }
+
+    private static void squircleOutline(View view, Outline outline, float radius) {
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            Path path = new Path();
+            squirclePath(path, new RectF(0, 0, view.getWidth(), view.getHeight()), radius, .6f);
+            if (!path.isEmpty()) {
+                outline.setPath(path);
+                return;
+            }
+        }
+        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+    }
+
+    /** 폴더 모양을 그대로 따라가는 은은한 테두리 빛(왼쪽 위가 밝고 아래로 갈수록 옅게). */
+    private void drawSoftRim(Canvas canvas, RectF rect, float radius, Paint paint, float strength) {
+        if (rect.width() <= 0 || rect.height() <= 0) return;
+        Shader previous = paint.getShader();
+        paint.setAntiAlias(true);
+        paint.setStyle(Paint.Style.STROKE);
+        float stroke = dp(1);
+        paint.setStrokeWidth(stroke);
+        int bright = Math.min(255, Math.round(64 * strength));
+        int faint = Math.min(255, Math.round(14 * strength));
+        int lower = Math.min(255, Math.round(30 * strength));
+        paint.setShader(new LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
+                new int[]{Color.argb(bright, 255, 255, 255), Color.argb(faint, 255, 255, 255),
+                        Color.argb(faint, 255, 255, 255), Color.argb(lower, 255, 255, 255)},
+                new float[]{0f, .4f, .75f, 1f}, Shader.TileMode.CLAMP));
+        float inset = stroke / 2f;
+        RectF line = new RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset);
+        squirclePath(rimPath, line, Math.max(0, radius - inset), .6f);
+        canvas.drawPath(rimPath, paint);
+        paint.setShader(previous);
+        paint.setStyle(Paint.Style.FILL);
+    }
+
+    private final Path rimPath = new Path();
+    private final Rect materialPadding = new Rect();
+
+    private static Drawable stackedMaterial(NativeTile.PanelMaterial material) {
+        return material.themeLayer() == null ? material.baseLayer()
+                : new LayerDrawable(new Drawable[]{material.baseLayer(), material.themeLayer()});
+    }
+
+    /**
+     * 순정 재질 바탕을 뷰 전체가 꽉 차게 그린다. 재질은 자기 테두리 안쪽으로 조금 들여 그리므로
+     * 여백만큼(최소 8dp) 바깥으로 키워 그리고, 넘친 부분은 뷰의 외곽선이 잘라 낸다.
+     */
+    private void drawMaterialFilled(Canvas canvas, Drawable drawable, float width, float height) {
+        if (drawable == null || width <= 0 || height <= 0) return;
+        materialPadding.setEmpty();
+        drawable.getPadding(materialPadding);
+        android.graphics.Insets optical = drawable.getOpticalInsets();
+        int extra = dp(8);
+        int left = Math.max(extra, Math.max(materialPadding.left, optical.left));
+        int top = Math.max(extra, Math.max(materialPadding.top, optical.top));
+        int right = Math.max(extra, Math.max(materialPadding.right, optical.right));
+        int bottom = Math.max(extra, Math.max(materialPadding.bottom, optical.bottom));
+        drawable.setBounds(-left, -top, Math.round(width) + right, Math.round(height) + bottom);
+        drawable.draw(canvas);
+    }
+
+    /** 주어진 모양 그대로 은은한 테두리 빛(바깥 절반은 외곽선에 잘리므로 2배 굵기). */
+    private void drawRimPath(Canvas canvas, Path shape, RectF bounds, Paint paint, float strength) {
+        Shader previous = paint.getShader();
+        paint.setAntiAlias(true);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(dp(2));
+        int bright = Math.min(255, Math.round(64 * strength));
+        int faint = Math.min(255, Math.round(14 * strength));
+        int lower = Math.min(255, Math.round(30 * strength));
+        paint.setShader(new LinearGradient(bounds.left, bounds.top, bounds.right, bounds.bottom,
+                new int[]{Color.argb(bright, 255, 255, 255), Color.argb(faint, 255, 255, 255),
+                        Color.argb(faint, 255, 255, 255), Color.argb(lower, 255, 255, 255)},
+                new float[]{0f, .4f, .75f, 1f}, Shader.TileMode.CLAMP));
+        canvas.drawPath(shape, paint);
+        paint.setShader(previous);
+        paint.setStyle(Paint.Style.FILL);
+    }
     private int backdropBlurRadius;
     private RenderEffect backdropBlur;
 
@@ -1680,11 +1851,8 @@ final class TileGrid extends ViewGroup {
     private void deleteFromFolder(FolderPanel panel, TileView member) {
         if (!member.source.removable()) return;
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-        // 목록이 갱신될 때까지 바로 사라진 것처럼 보이게 한다(삭제가 거부되면 되돌림).
-        member.animate().alpha(0f).setDuration(120).start();
-        postDelayed(() -> {
-            if (member.owner != null && member.getAlpha() < 1f) member.animate().alpha(1f).setDuration(120).start();
-        }, 1500);
+        // 미리 투명하게 숨기지 않는다: 순정 삭제가 거부되면 타일이 목록엔 남은 채 안 보이게 될 수 있음.
+        // 순정 목록이 갱신되면(submit) 그때 실제로 빠진다.
         remove.accept(member.source.id());
     }
 
@@ -1753,6 +1921,7 @@ final class TileGrid extends ViewGroup {
         NativeTile.PanelMaterial cardMaterial;
         boolean cardMaterialTried;
         float cardRadius;
+        boolean cardStock;
 
         FolderPanel(TileView folder, List<TileView> members, RectF startBox, Map<TileView, RectF> starts) {
             super(TileGrid.this.getContext());
@@ -1779,10 +1948,25 @@ final class TileGrid extends ViewGroup {
                 member.setPivotY(0);
                 addView(member, new FrameLayout.LayoutParams(Math.max(1, unit), Math.max(1, unit)));
             }
-            cardBackground = new View(getContext());
+            cardBackground = new View(getContext()) {
+                private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+                private final RectF bounds = new RectF();
+
+                @Override protected boolean verifyDrawable(Drawable who) {
+                    return super.verifyDrawable(who) || (cardMaterial != null && who == cardMaterial.baseLayer());
+                }
+
+                @Override protected void onDraw(Canvas canvas) {
+                    if (cardStock) return;
+                    if (cardMaterial != null) drawMaterialFilled(canvas, cardMaterial.baseLayer(), getWidth(), getHeight());
+                    bounds.set(.7f, .7f, getWidth() - .7f, getHeight() - .7f);
+                    drawSoftRim(canvas, bounds, cardRadius, rim, 1f);
+                }
+            };
+            cardBackground.setWillNotDraw(false);
             cardBackground.setOutlineProvider(new ViewOutlineProvider() {
                 @Override public void getOutline(View view, Outline outline) {
-                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), cardRadius);
+                    squircleOutline(view, outline, cardRadius);
                 }
             });
             cardBackground.setClipToOutline(true);
@@ -1797,18 +1981,24 @@ final class TileGrid extends ViewGroup {
                 cardMaterialTried = true;
                 NativeTile tile = anyNativeTile();
                 cardMaterial = tile == null ? null : tile.panelMaterial(cardBackground, null);
+                ViewOutlineProvider stock = tile == null ? null : tile.panelOutline();
+                if (cardMaterial != null && stock != null) {
+                    // 순정 외곽선 + 바탕·테마 층 그대로(접힌 폴더·미디어 타일과 같은 재질)
+                    cardStock = true;
+                    cardBackground.setOutlineProvider(stock);
+                    cardBackground.setBackground(stackedMaterial(cardMaterial));
+                }
                 if (cardMaterial != null) {
-                    Drawable material = cardMaterial.themeLayer() == null ? cardMaterial.baseLayer()
-                            : new LayerDrawable(new Drawable[]{cardMaterial.baseLayer(), cardMaterial.themeLayer()});
-                    cardBackground.setBackground(material);
+                    cardBackground.setClipToOutline(true);
                     cardBackground.setVisibility(VISIBLE);
                 }
             }
             if (cardMaterial == null) return;
-            cardRadius = lerp(startBox.width() * .2f, dp(32), Math.max(0f, Math.min(1f, t)));
+            cardRadius = lerp(startBox.width() * FOLDER_ROUND, dp(36), Math.max(0f, Math.min(1f, t)));
             cardBackground.layout(Math.round(box.left), Math.round(box.top), Math.round(box.right),
                     Math.round(box.bottom));
             cardBackground.invalidateOutline();
+            cardBackground.invalidate();
         }
 
         void animateTo(float target, long duration, Runnable end) {
@@ -1946,7 +2136,7 @@ final class TileGrid extends ViewGroup {
 
         @Override protected void onDraw(Canvas canvas) {
             float t = Math.max(0f, Math.min(1f, progress));
-            float radius = lerp(startBox.width() * .2f, dp(32), t);
+            float radius = lerp(startBox.width() * FOLDER_ROUND, dp(36), t);
             if (getParent() != TileGrid.this) {
                 // 화면 전체를 살짝 어둡게(순정 상세 화면처럼 뒤가 가라앉게)
                 canvas.drawColor(Color.argb(Math.round(70 * t), 0, 0, 0));
@@ -2689,6 +2879,11 @@ final class TileGrid extends ViewGroup {
                 @Override protected void onDraw(Canvas canvas) {
                     if (nativeView == null) drawFallback(canvas);
                 }
+
+                // 직접 그리는 순정 재질이 바뀌면(배경 색 변화 등) 다시 그리게 한다.
+                @Override protected boolean verifyDrawable(Drawable who) {
+                    return super.verifyDrawable(who) || (folderMaterial != null && who == folderMaterial.baseLayer());
+                }
             };
             material.setWillNotDraw(false);
             verticalContent.addView(material, new FrameLayout.LayoutParams(-1, -1));
@@ -3134,21 +3329,60 @@ final class TileGrid extends ViewGroup {
             return super.performAccessibilityAction(action, arguments);
         }
 
+        private boolean folderMaterialTried;
+        private NativeTile.PanelMaterial folderMaterial;
+        // 순정 미디어 타일 모서리(있으면 폴더도 똑같은 곡선)
+        private ViewOutlineProvider stockOutline;
+        private boolean stockLayers;
+        private final Path stockRim = new Path();
+
+        /**
+         * 폴더 바탕에 순정 패널 재질을 입힌다. 재질을 바탕 뷰 자체에 붙이고 그 뷰의 둥근 외곽선으로
+         * 자르므로 모서리가 매끄럽고, 재질의 테두리 빛도 같은 모양을 따라간다.
+         */
+        private boolean installFolderMaterial() {
+            if (!folderMaterialTried) {
+                NativeTile tile = anyNativeTile();
+                if (tile == null) return false;
+                folderMaterialTried = true;
+                stockOutline = tile.panelOutline();
+                if (stockOutline != null) {
+                    material.setOutlineProvider(stockOutline);
+                } else material.setOutlineProvider(new ViewOutlineProvider() {
+                    @Override public void getOutline(View view, Outline outline) {
+                        squircleOutline(view, outline, Math.min(view.getWidth(), view.getHeight()) * FOLDER_ROUND);
+                    }
+                });
+                folderMaterial = tile.panelMaterial(material, null);
+                if (folderMaterial != null) {
+                    material.setClipToOutline(true);
+                    if (stockOutline != null) {
+                        // 순정 미디어 타일과 같은 외곽선이면 바탕 층 + 테마 층(겉면 유리·빛)을 그대로 겹쳐
+                        // 미디어 타일과 똑같이 보이게 한다.
+                        stockLayers = true;
+                        material.setBackground(stackedMaterial(folderMaterial));
+                    }
+                }
+            }
+            return folderMaterial != null;
+        }
+
         private void drawFallback(Canvas canvas) {
             float w = getWidth(), h = getHeight();
             if (w == 0 || h == 0) return;
             if (source instanceof FolderSource) {
-                // 폴더 바탕: 반투명 유리 느낌의 둥근 사각형
-                float round = Math.min(w, h) * .2f;
+                // 폴더 바탕: 순정 2×2 타일과 같은 둥글기
+                float round = Math.min(w, h) * FOLDER_ROUND;
                 surface.set(0.7f, 0.7f, w - .7f, h - .7f);
-                if (drawPanelMaterial(canvas, this, surface, round, 1f)) {
-                    if (editing) {
-                        // 편집 중에는 테두리를 살짝 보여 폴더임을 알린다.
-                        paint.setStyle(Paint.Style.STROKE);
-                        paint.setStrokeWidth(dp(1));
-                        paint.setColor(0x66ffffff);
-                        canvas.drawRoundRect(surface, round, round, paint);
-                        paint.setStyle(Paint.Style.FILL);
+                if (installFolderMaterial()) {
+                    if (stockLayers) {
+                        // 순정 재질이 겉면과 빛까지 그린다. 편집 중에만 테두리를 살짝 더한다.
+                        if (editing && outlinePath(material, stockOutline, stockRim)) {
+                            drawRimPath(canvas, stockRim, surface, paint, 1.2f);
+                        }
+                    } else {
+                        drawMaterialFilled(canvas, folderMaterial.baseLayer(), w, h);
+                        drawSoftRim(canvas, surface, round, paint, editing ? 1.6f : 1f);
                     }
                 } else {
                     drawGlass(canvas, surface, round, paint, 0f, editing);

@@ -1,6 +1,5 @@
 package com.mi.onextbox.lsp.controlcentre;
 
-import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
@@ -55,8 +54,6 @@ final class NativeWidgets {
         private final Map<View, MediaSeekbarAppearance> largeAppearances = new WeakHashMap<>();
         private final Map<View, Float> sliderWidths = new WeakHashMap<>();
 
-        // Runs in SystemUI, a platform app exempt from the hidden-API list.
-        @SuppressLint("SoonBlockedPrivateApi")
         Api(ClassLoader loader, Class<?> model, Class<?> stub) throws ReflectiveOperationException {
             String holder = "com.oplus.systemui.plugins.qs.customize.view.viewholder.";
             Class<?> base = loader.loadClass(holder + "BaseEditableViewHolder");
