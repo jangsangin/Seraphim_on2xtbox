@@ -17,6 +17,8 @@ final class GridPreferences {
     private final Map<String, TileLayout.Position> positions = new HashMap<>();
     private final Set<String> manuallyPlaced = new HashSet<>();
     private final List<String> legacyOrder = new ArrayList<>();
+    // 폴더 id → 들어 있는 타일 id (순서 유지)
+    private final Map<String, List<String>> folders = new java.util.LinkedHashMap<>();
 
     GridPreferences(SharedPreferences preferences) {
         this.preferences = preferences;
@@ -53,6 +55,42 @@ final class GridPreferences {
         } catch (JSONException ignored) {
             legacyOrder.clear();
         }
+        try {
+            JSONObject savedFolders = new JSONObject(preferences.getString("folders", "{}"));
+            savedFolders.keys().forEachRemaining(id -> {
+                JSONArray members = savedFolders.optJSONArray(id);
+                if (members == null) return;
+                List<String> list = new ArrayList<>();
+                for (int i = 0; i < members.length(); i++) {
+                    String member = members.optString(i, null);
+                    if (member != null && !list.contains(member)) list.add(member);
+                }
+                if (list.size() >= 2) folders.put(id, list);
+            });
+        } catch (JSONException ignored) {
+            folders.clear();
+        }
+    }
+
+    Map<String, List<String>> folders() {
+        Map<String, List<String>> copy = new java.util.LinkedHashMap<>();
+        folders.forEach((id, members) -> copy.put(id, new ArrayList<>(members)));
+        return copy;
+    }
+
+    void saveFolders(Map<String, List<String>> next) {
+        if (folders.equals(next)) return;
+        JSONObject saved = new JSONObject();
+        try {
+            for (Map.Entry<String, List<String>> entry : next.entrySet()) {
+                saved.put(entry.getKey(), new JSONArray(entry.getValue()));
+            }
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        folders.clear();
+        next.forEach((id, members) -> folders.put(id, new ArrayList<>(members)));
+        preferences.edit().putString("folders", saved.toString()).apply();
     }
 
     TileLayout.Span size(String id, TileLayout.Span fallback) {
