@@ -221,6 +221,29 @@ final class NativeTile implements TileSource {
     }
 
     private record MediaMaterial(Object base, Object theme, Drawable baseLayer, Drawable themeLayer) {}
+
+    /** 순정 패널(미디어 카드) 재질: 배경화면 색에 맞춰 바뀌는 바탕 + 테마 층. */
+    record PanelMaterial(Object base, Object theme, Drawable baseLayer, Drawable themeLayer) {}
+
+    /** 아무 뷰(폴더·펼친 카드)에 순정 패널 재질을 만든다. 테마가 그대로면 이전 것을 그대로 쓴다. */
+    PanelMaterial panelMaterial(View host, PanelMaterial previous) {
+        SquareMaterial style = api.squareMaterial;
+        if (style == null) return null;
+        try {
+            Object base = style.mediaValue.invoke(style.mediaBackground);
+            Object theme = style.mediaValue.invoke(style.mediaTheme);
+            if (previous != null && previous.base() == base && previous.theme() == theme) return previous;
+            Drawable baseLayer = style.material(base, host, true);
+            if (baseLayer == null) return null;
+            Drawable themeLayer = style.material(theme, host, false);
+            baseLayer.setCallback(host);
+            if (themeLayer != null) themeLayer.setCallback(host);
+            return new PanelMaterial(base, theme, baseLayer, themeLayer);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(ControlCentreModule.TAG, "Unable to build the panel material", error);
+            return null;
+        }
+    }
     private final Map<View, MediaMaterial> squareMaterials = new IdentityHashMap<>();
     private int generation;
 
