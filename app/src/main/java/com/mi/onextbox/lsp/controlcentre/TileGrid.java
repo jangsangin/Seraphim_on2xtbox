@@ -1192,11 +1192,12 @@ final class TileGrid extends ViewGroup {
         if (members == null || unit <= 0) return;
         float w = folder.getWidth();
         if (w <= 0) return;
-        float pad = w * .07f;
-        float inner = w * .05f;
+        // 바깥 여백·원 사이 간격·작은 원 사이 간격을 모두 같은 값으로 둔다.
+        float pad = w * .06f;
+        float inner = pad;
         float big = (w - 2 * pad - inner) / 2f;
         boolean overflow = members.size() > FOLDER_BIG;
-        float miniGap = big * .1f;
+        float miniGap = inner;
         float mini = (big - miniGap) / 2f;
         for (int i = 0; i < members.size(); i++) {
             TileView member = members.get(i);
@@ -1902,8 +1903,8 @@ final class TileGrid extends ViewGroup {
         final TextPaint hint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         ValueAnimator animator;
         float progress;
-        // 펼친 카드가 화면 폭을 넘지 않도록 줄이는 비율(1 이하)
-        float fit = 1f;
+        // 펼친 카드 안 한 줄에 놓는 타일 수. 타일 크기·간격은 그리드의 1×1과 똑같이 두고 줄 수만 맞춘다.
+        int cols = 1;
         boolean closing;
         TileView dragging;
         float downX, downY;
@@ -2036,8 +2037,15 @@ final class TileGrid extends ViewGroup {
             return dp(22);
         }
 
+        // 편집 안내 문구 자리: 편집 여부와 관계없이 늘 같은 높이로 비워 두어
+        // 편집으로 바뀔 때 카드·타일 위치가 달라지지 않게 한다.
+        // 좌우 안쪽 여백(위아래는 pad())
+        private float padX() {
+            return dp(18);
+        }
+
         private int headerHeight() {
-            return editing ? dp(28) : 0;
+            return dp(8);
         }
 
         private float lerp(float a, float b, float t) {
@@ -2049,15 +2057,15 @@ final class TileGrid extends ViewGroup {
         float stepX, stepY;
 
         private float endX(int i) {
-            return contentLeft + (i % layout.columns) * stepX;
+            return contentLeft + (i % cols) * stepX;
         }
 
         private float endY(int i) {
-            return endBox.top + pad() + headerHeight() + (i / layout.columns) * stepY;
+            return endBox.top + pad() + headerHeight() + (i / cols) * stepY;
         }
 
         private float tileSize() {
-            return unit * fit;
+            return unit;
         }
 
         void applyProgress(float value) {
@@ -2074,14 +2082,24 @@ final class TileGrid extends ViewGroup {
                 TileView member = members.get(i);
                 if (member == dragging) continue;
                 RectF from = starts.get(member);
-                float fromX = from == null ? endX(i) : from.left - shift;
-                float fromY = from == null ? endY(i) : from.top - top;
+                // 접힌 폴더 안에서는 동그라미가 칸 전체를 채우고, 펼치면 그리드 1×1처럼 이름 자리만큼 작아진다.
+                // 두 상태의 동그라미 지름·중심을 그대로 이어서 움직여 열고 닫을 때 크기가 튀지 않게 한다.
+                float circleBase = compactCircle() > 0 ? compactCircle() : unit;
+                float endDiameter = circleBase;
+                float endCx = endX(i) + unit / 2f;
+                float endCy = endY(i) + circleBase / 2f;
                 float fromSize = from == null ? 0 : from.width();
-                float size = lerp(fromSize, tileSize(), Math.min(1f, t));
-                member.setScaleX(Math.max(.01f, size / unit));
-                member.setScaleY(Math.max(.01f, size / unit));
-                member.setTranslationX(lerp(fromX, endX(i), t) - member.getLeft());
-                member.setTranslationY(lerp(fromY, endY(i), t) - member.getTop());
+                float fromCx = from == null ? endCx : from.centerX() - shift;
+                float fromCy = from == null ? endCy : from.centerY() - top;
+                float k = Math.min(1f, t);
+                float diameter = lerp(fromSize, endDiameter, k);
+                float scale = Math.max(.01f, diameter / circleBase);
+                float cx = lerp(fromCx, endCx, t);
+                float cy = lerp(fromCy, endCy, t);
+                member.setScaleX(scale);
+                member.setScaleY(scale);
+                member.setTranslationX(cx - scale * unit / 2f - member.getLeft());
+                member.setTranslationY(cy - scale * circleBase / 2f - member.getTop());
                 member.setAlpha(fromSize <= 0 ? Math.min(1f, t * 1.6f) : 1f);
                 // 이름은 카드가 거의 펼쳐졌을 때 서서히 나타나고, 닫힐 때 먼저 서서히 사라진다.
                 if (member.tileNameHost != null) {
@@ -2102,7 +2120,12 @@ final class TileGrid extends ViewGroup {
 
         /** 펼친 카드 위치·크기. 순정 와이파이·미디어 상세처럼 화면 양옆 같은 여백, 세로는 화면 가운데. */
         void computeGeometry() {
-            int columns = layout.columns;
+            android.util.DisplayMetrics metricsForColumns = getResources().getDisplayMetrics();
+            // 카드는 기본 폭에서 필요하면 화면 가장자리 12dp까지 넓히고, 좌우 안쪽 여백을 줄여
+            // 그리드와 같은 크기·간격으로 한 줄에 4개가 들어가게 한다. 그래도 안 되면 줄 수를 줄인다.
+            float maxCardWidth = metricsForColumns.widthPixels - 2 * dp(12);
+            cols = Math.max(1, Math.min(layout.columns, (int) ((maxCardWidth - 2 * padX() + gap) / pitch())));
+            int columns = cols;
             int rows = Math.max(1, (members.size() + columns - 1) / columns);
             // 패널의 화면 위치: 아직 배치 전이면 붙은 부모의 위치(패널은 부모 왼쪽 위에 놓인다).
             int[] screen = new int[2];
@@ -2114,15 +2137,13 @@ final class TileGrid extends ViewGroup {
             android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
             int screenWidth = metrics.widthPixels;
             int screenHeight = Math.max(metrics.heightPixels, getHeight());
-            float margin = screenWidth * .068f;
-            float width = screenWidth - 2 * margin;
-            fit = Math.max(.5f, Math.min(1f, (width - 2 * pad()) / spanPixels(columns)));
-            float tile = unit * fit;
-            // 가로 간격: 카드 폭을 고르게 나누되 그리드 간격의 1.35배까지만 넓힌다.
-            float room = (width - 2 * pad() - tile) / Math.max(1, columns - 1);
-            stepX = Math.max(pitch() * fit, Math.min(room, pitch() * fit * 1.35f));
-            stepY = Math.max(pitch() * fit, stepX * 1.06f);
-            float nameRoom = tileNames ? gap * fit + dp(4) : 0;
+            float baseWidth = screenWidth * (1f - 2 * .068f);
+            float width = Math.min(maxCardWidth, Math.max(baseWidth, cols * pitch() - gap + 2 * padX()));
+            float margin = (screenWidth - width) / 2f;
+            float tile = unit;
+            stepX = pitch();
+            stepY = pitch();
+            float nameRoom = tileNames ? gap + dp(4) : 0;
             float height = (rows - 1) * stepY + tile + nameRoom + 2 * pad() + headerHeight();
             float x = margin - screen[0];
             float y = (screenHeight - height) / 2f - screen[1];
@@ -2131,7 +2152,8 @@ final class TileGrid extends ViewGroup {
                 y = Math.max(dp(4), Math.min(y, getHeight() - height - dp(4)));
             }
             endBox.set(x, y, x + width, y + height);
-            contentLeft = x + (width - (columns - 1) * stepX - tile) / 2f;
+            int usedColumns = Math.max(1, Math.min(columns, members.size()));
+            contentLeft = x + (width - (usedColumns - 1) * stepX - tile) / 2f;
         }
 
         @Override protected void onDraw(Canvas canvas) {
@@ -2203,9 +2225,9 @@ final class TileGrid extends ViewGroup {
             float half = (stepX - tileSize()) / 2f;
             int column = (int) Math.floor((x - endX(0) + half) / stepX);
             int row = (int) Math.floor((y - endY(0) + (stepY - tileSize()) / 2f) / stepY);
-            column = Math.max(0, Math.min(layout.columns - 1, column));
+            column = Math.max(0, Math.min(cols - 1, column));
             row = Math.max(0, row);
-            return Math.min(members.size() - 1, row * layout.columns + column);
+            return Math.min(members.size() - 1, row * cols + column);
         }
 
         /** 폴더 안에서 순서를 바꾸고 나머지 타일은 새 자리로 미끄러지게 한다. */
@@ -3376,13 +3398,11 @@ final class TileGrid extends ViewGroup {
                 surface.set(0.7f, 0.7f, w - .7f, h - .7f);
                 if (installFolderMaterial()) {
                     if (stockLayers) {
-                        // 순정 재질이 겉면과 빛까지 그린다. 편집 중에만 테두리를 살짝 더한다.
-                        if (editing && outlinePath(material, stockOutline, stockRim)) {
-                            drawRimPath(canvas, stockRim, surface, paint, 1.2f);
-                        }
+                        // 순정 재질이 겉면과 빛(테두리)까지 그린다. 편집 중에도 테두리를 더 얹지 않는다:
+                        // 순정 테두리와 곡률이 달라 모서리에서 선이 이중으로 겹쳐 보이기 때문.
                     } else {
                         drawMaterialFilled(canvas, folderMaterial.baseLayer(), w, h);
-                        drawSoftRim(canvas, surface, round, paint, editing ? 1.6f : 1f);
+                        drawSoftRim(canvas, surface, round, paint, 1f);
                     }
                 } else {
                     drawGlass(canvas, surface, round, paint, 0f, editing);
