@@ -1,4 +1,4 @@
-package com.mi.onextbox.lsp.controlcentre;
+package immo.controlcentre;
 
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -429,12 +429,20 @@ final class NativePluginTile implements TileSource {
                     nativeHeight = Math.max(nativeHeight, childHeight);
                 }
             }
+            float scaleX = width / (float) Math.max(1, nativeWidth);
+            float scaleY = height / (float) Math.max(1, nativeHeight);
+            // Never stretch the stock card: when its proportions differ from this cell, keep the width fit
+            // and let the card lay itself out for the cell's own height.
+            if (width > 0 && height > 0 && Math.abs(scaleX / Math.max(scaleY, 1e-3f) - 1f) > .08f) {
+                nativeHeight = Math.max(1, Math.round(height / scaleX));
+                scaleY = scaleX;
+            }
             tile.measure(MeasureSpec.makeMeasureSpec(nativeWidth, MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(nativeHeight, MeasureSpec.EXACTLY));
             tile.setPivotX(0);
             tile.setPivotY(0);
-            tile.setScaleX(width / (float) Math.max(1, nativeWidth));
-            tile.setScaleY(height / (float) Math.max(1, nativeHeight));
+            tile.setScaleX(scaleX);
+            tile.setScaleY(scaleY);
         }
 
         @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
@@ -539,6 +547,8 @@ final class NativePluginTile implements TileSource {
             stockPivotY = nativeView.getPivotY();
             addView(nativeView, new FrameLayout.LayoutParams(-1, -1));
             local.listen().invoke(owner, true);
+            // The catalog-built holder starts from the plug-in's last size, so lay it out for this cell explicitly.
+            if (api.sizing() != null) applySize(requestedSize);
             syncSize();
         }
 
