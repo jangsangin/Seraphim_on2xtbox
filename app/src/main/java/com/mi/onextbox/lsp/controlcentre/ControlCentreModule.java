@@ -116,9 +116,6 @@ public final class ControlCentreModule {
             stage = "registering page gesture hooks";
             installGridPaging(loader, hooks);
             stage = "registering editor and panel lifecycle hooks";
-            installRecommendedCatalog(api, hooks);
-            installCatalogOverflow(api, hooks);
-            installPluginEditing(api, hooks);
             hooks.add(hook(attach).intercept(chain -> {
                 Object result = chain.proceed();
                 ensureSession(api, chain.getThisObject());
@@ -194,82 +191,6 @@ public final class ControlCentreModule {
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             log(Log.WARN, TAG, "Unable to attach grid", error);
-        }
-    }
-
-    private void installPluginEditing(PanelSession.Api api, List<HookHandle> hooks) {
-        if (api.pluginTiles == null || api.pluginTiles.setEditing() == null) return;
-        try {
-            hooks.add(hook(api.pluginTiles.setEditing()).intercept(chain -> {
-                // The stock holder draws edit chrome only when it owns the tile.
-                if (Boolean.TRUE.equals(chain.getArg(0)) && NativePluginTile.isMounted(chain.getThisObject())) {
-                    return null;
-                }
-                return chain.proceed();
-            }));
-        } catch (RuntimeException | LinkageError unavailable) {
-            log(Log.DEBUG, TAG, "Plug-in editing hook is unavailable", unavailable);
-        }
-    }
-
-    private void installRecommendedCatalog(PanelSession.Api api, List<HookHandle> hooks) {
-        if (api.pluginTiles == null) return;
-        try {
-            Method enter = api.controller.getDeclaredMethod("enterAddingMode",
-                    boolean.class, boolean.class, android.os.Bundle.class);
-            hooks.add(hook(enter).intercept(chain -> {
-                if (!(boolean) chain.getArg(0) && chain.getArg(2) == null) {
-                    PanelSession session = swipeSession(chain.getThisObject());
-                    if (session != null && session.usePersonalCatalog()) {
-                        return chain.proceed(new Object[]{true, chain.getArg(1), null});
-                    }
-                }
-                return chain.proceed();
-            }));
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
-            log(Log.DEBUG, TAG, "The recommended tile catalog hook is unavailable", unavailable);
-        }
-    }
-
-    private void installCatalogOverflow(PanelSession.Api api, List<HookHandle> hooks) {
-        try {
-            Class<?> intent = api.sendIntent.getParameterTypes()[0];
-            Class<?> add = api.controller.getClassLoader().loadClass(intent.getName() + "$AddOneTileIntent");
-            Method tileInfo = add.getMethod("getGridTileInfo");
-            hooks.add(hook(api.sendIntent).intercept(chain -> {
-                Object request = chain.getArg(0);
-                if (chain.getArg(1) == api.targetPersonal && add.isInstance(request)) {
-                    for (PanelSession session : sessions.values()) {
-                        if (!session.usesUnifiedCatalog(chain.getThisObject())) continue;
-                        Object info;
-                        Object data;
-                        try {
-                            info = tileInfo.invoke(request);
-                            data = api.data.invoke(info);
-                        } catch (ReflectiveOperationException | RuntimeException unavailable) {
-                            break;
-                        }
-                        if (data != null && data.getClass().getSimpleName().equals("TilePreviewData")) {
-                            return chain.proceed(new Object[]{request, api.targetOther});
-                        }
-                        if (isDevicePreview(data) && session.addCatalogDevice(info)) return null;
-                        break;
-                    }
-                }
-                return chain.proceed();
-            }));
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
-            log(Log.DEBUG, TAG, "Catalog overflow routing unavailable", unavailable);
-        }
-    }
-
-    private boolean isDevicePreview(Object data) {
-        if (data == null || !data.getClass().getSimpleName().equals("ResourcePreviewData")) return false;
-        try {
-            Object spec = data.getClass().getMethod("getSpec").invoke(data);
-            return spec != null && NativePluginTile.DEVICE_SPEC.equals(spec.toString());
-        } catch (ReflectiveOperationException | RuntimeException unavailable) {
-            return false;
         }
     }
 
