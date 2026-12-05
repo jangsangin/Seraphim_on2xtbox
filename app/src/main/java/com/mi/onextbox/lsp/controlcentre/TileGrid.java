@@ -18,7 +18,6 @@ import android.text.TextUtils;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
 import android.view.Gravity;
-import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -502,9 +501,7 @@ final class TileGrid extends ViewGroup {
     private View liftedFolder;
 
     private boolean liftsGesture() {
-        // 크기를 바꾸는 타일은 따로 위로 올려 그리지 않는다. 따로 그리면 순정 유리 재질이 어두워지고
-        // 오른쪽 모서리가 각져 보인다(손을 떼면 정상). 끌어서 옮기는 타일만 위로 올려 그린다.
-        return !resizing && liftsChild(lifted);
+        return liftsChild(lifted);
     }
 
     private boolean liftsChild(View child) {
@@ -1502,8 +1499,7 @@ final class TileGrid extends ViewGroup {
      * 폴더 카드는 창 맨 위에 따로 붙어 있어서, 그대로 두면 패널이 사라진 뒤에도 홈 화면 위에 남는다.
      */
     void collapseFolderForPanelClose() {
-        // 뒤로가기로 패널이 닫힐 때는 애니메이션 없이 바로 걷어낸다(닫히는 동안 카드가 남아 보이지 않게).
-        if (openFolder != null) closeFolder();
+        if (openFolder != null && !openFolder.closing) requestCloseFolder();
     }
 
     /** 바로 닫는다(목록 갱신·편집 전환 등). */
@@ -1986,47 +1982,6 @@ final class TileGrid extends ViewGroup {
             cardBackground.setVisibility(GONE);
             cardBackground.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(cardBackground, 0, new FrameLayout.LayoutParams(0, 0));
-        }
-
-        // 뒤로가기: 먼저 펼친 폴더만 접고(편집 모드처럼), 한 번 더 누르면 제어 센터가 닫힌다.
-        private android.window.OnBackInvokedDispatcher backDispatcher;
-        private final android.window.OnBackInvokedCallback backCallback = () -> {
-            if (!closing && !retired && openFolder == this) requestCloseFolder();
-        };
-
-        @Override protected void onAttachedToWindow() {
-            super.onAttachedToWindow();
-            try {
-                backDispatcher = findOnBackInvokedDispatcher();
-                if (backDispatcher != null) {
-                    backDispatcher.registerOnBackInvokedCallback(
-                            android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, backCallback);
-                }
-            } catch (RuntimeException error) {
-                android.util.Log.w(ControlCentreModule.TAG, "Folder back handler unavailable", error);
-                backDispatcher = null;
-            }
-        }
-
-        @Override protected void onDetachedFromWindow() {
-            if (backDispatcher != null) {
-                try {
-                    backDispatcher.unregisterOnBackInvokedCallback(backCallback);
-                } catch (RuntimeException ignored) {
-                    // 이미 해제된 경우
-                }
-                backDispatcher = null;
-            }
-            super.onDetachedFromWindow();
-        }
-
-        // 콜백이 꺼진 창에서는 예전 방식의 뒤로가기 키로 온다.
-        @Override public boolean dispatchKeyEvent(KeyEvent event) {
-            if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && !retired && openFolder == this) {
-                if (event.getAction() == KeyEvent.ACTION_UP && !closing) requestCloseFolder();
-                return true;
-            }
-            return super.dispatchKeyEvent(event);
         }
 
         /** 바탕 뷰를 카드 자리·크기에 맞추고 순정 패널 재질을 입힌다(못 입히면 직접 그린 유리 사용). */
@@ -3293,8 +3248,6 @@ final class TileGrid extends ViewGroup {
                         MeasureSpec.makeMeasureSpec(b - y, MeasureSpec.EXACTLY));
             }
             layout(x, y, r, b);
-            // 크기를 바꾸는 동안 바탕 재질의 둥근 외곽선이 이전 크기로 남아 오른쪽이 각져 보이지 않게 매 프레임 다시 만든다.
-            material.invalidateOutline();
             invalidate();
         }
 
