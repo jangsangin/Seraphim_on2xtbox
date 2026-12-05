@@ -18,6 +18,7 @@ import android.text.TextUtils;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -501,7 +502,9 @@ final class TileGrid extends ViewGroup {
     private View liftedFolder;
 
     private boolean liftsGesture() {
-        return liftsChild(lifted);
+        // 크기를 바꾸는 타일은 따로 위로 올려 그리지 않는다. 따로 그리면 순정 유리 재질이 어두워지고
+        // 오른쪽 모서리가 각져 보인다(손을 떼면 정상). 끌어서 옮기는 타일만 위로 올려 그린다.
+        return !resizing && liftsChild(lifted);
     }
 
     private boolean liftsChild(View child) {
@@ -1983,6 +1986,47 @@ final class TileGrid extends ViewGroup {
             cardBackground.setVisibility(GONE);
             cardBackground.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(cardBackground, 0, new FrameLayout.LayoutParams(0, 0));
+        }
+
+        // 뒤로가기: 먼저 펼친 폴더만 접고(편집 모드처럼), 한 번 더 누르면 제어 센터가 닫힌다.
+        private android.window.OnBackInvokedDispatcher backDispatcher;
+        private final android.window.OnBackInvokedCallback backCallback = () -> {
+            if (!closing && !retired && openFolder == this) requestCloseFolder();
+        };
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            try {
+                backDispatcher = findOnBackInvokedDispatcher();
+                if (backDispatcher != null) {
+                    backDispatcher.registerOnBackInvokedCallback(
+                            android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, backCallback);
+                }
+            } catch (RuntimeException error) {
+                android.util.Log.w(ControlCentreModule.TAG, "Folder back handler unavailable", error);
+                backDispatcher = null;
+            }
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            if (backDispatcher != null) {
+                try {
+                    backDispatcher.unregisterOnBackInvokedCallback(backCallback);
+                } catch (RuntimeException ignored) {
+                    // 이미 해제된 경우
+                }
+                backDispatcher = null;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        // 콜백이 꺼진 창에서는 예전 방식의 뒤로가기 키로 온다.
+        @Override public boolean dispatchKeyEvent(KeyEvent event) {
+            if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && !retired && openFolder == this) {
+                if (event.getAction() == KeyEvent.ACTION_UP && !closing) requestCloseFolder();
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
         }
 
         /** 바탕 뷰를 카드 자리·크기에 맞추고 순정 패널 재질을 입힌다(못 입히면 직접 그린 유리 사용). */
