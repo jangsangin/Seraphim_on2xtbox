@@ -412,17 +412,21 @@ final class NativeTile implements TileSource {
             CharSequence label = (CharSequence) api.importantLabel.get(state);
             if (TextUtils.isEmpty(label)) label = (CharSequence) api.label.get(state);
             if (TextUtils.isEmpty(label)) label = (CharSequence) api.getLabel.invoke(tile);
-            CharSequence status = (CharSequence) api.secondary.get(state);
-            if (TextUtils.isEmpty(status)) status = (CharSequence) api.vendorDescription.get(state);
-            if (TextUtils.isEmpty(status)) status = (CharSequence) api.stateDescription.get(state);
             int value = api.state.getInt(state);
-            if (TextUtils.isEmpty(status)
-                    && (value == 0 || (api.toggleable != null && api.toggleable.getBoolean(state)) || api.toggleState.isInstance(state))) {
-                status = switch (value) {
-                    case 0 -> localized(context, "Unavailable", "Недоступно");
-                    case 2, 101 -> localized(context, "On", "Вкл.");
-                    default -> localized(context, "Off", "Выкл.");
-                };
+            boolean toggle = (api.toggleable != null && api.toggleable.getBoolean(state))
+                    || api.toggleState.isInstance(state);
+            boolean active = value == 2 || value == 101;
+            CharSequence status = (CharSequence) api.secondary.get(state);
+            // Like the stock panel: an off toggle shows no caption. labelDesc and stateDescription are
+            // accessibility strings, so they are only a fallback while the tile is on or not a toggle.
+            if (TextUtils.isEmpty(status) && (active || !toggle)) {
+                status = (CharSequence) api.vendorDescription.get(state);
+                if (TextUtils.isEmpty(status)) status = (CharSequence) api.stateDescription.get(state);
+            }
+            if (TextUtils.isEmpty(status)) {
+                if (value == 0) status = unavailableText(context);
+                else if (active && toggle) status = onText(context);
+                // An off toggle stays empty.
             }
             Object icon = api.icon.get(state);
             Supplier<?> supplier = (Supplier<?>) api.iconSupplier.get(state);
@@ -453,6 +457,45 @@ final class NativeTile implements TileSource {
             action.invoke(tile, api.fromView.invoke(api.expandableFactory, view));
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(ControlCentreModule.TAG, "System tile action failed", error);
+        }
+    }
+
+    private static String language(Context context) {
+        return context.getResources().getConfiguration().getLocales().get(0).getLanguage();
+    }
+
+    /** "On" caption for an active toggle: a built-in table first, then the system's own string. */
+    private static String onText(Context context) {
+        switch (language(context)) {
+            case "ko": return "켬";
+            case "ru": return "Вкл.";
+            case "en": return "On";
+            default: break;
+        }
+        android.content.res.Resources resources = context.getResources();
+        String[][] candidates = {
+                {"android", "switch_bar_on"},
+                {context.getPackageName(), "switch_bar_on"},
+                {"android", "capital_on"},
+        };
+        for (String[] candidate : candidates) {
+            int id = resources.getIdentifier(candidate[1], "string", candidate[0]);
+            if (id == 0) continue;
+            try {
+                String text = resources.getString(id);
+                if (!TextUtils.isEmpty(text)) return text;
+            } catch (android.content.res.Resources.NotFoundException missing) {
+                // Try the next candidate.
+            }
+        }
+        return "On";
+    }
+
+    private static String unavailableText(Context context) {
+        switch (language(context)) {
+            case "ko": return "사용할 수 없음";
+            case "ru": return "Недоступно";
+            default: return "Unavailable";
         }
     }
 
