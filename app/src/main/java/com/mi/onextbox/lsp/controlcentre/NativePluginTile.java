@@ -1,4 +1,4 @@
-package immo.controlcentre;
+package com.mi.onextbox.lsp.controlcentre;
 
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -287,14 +287,16 @@ final class NativePluginTile implements TileSource {
         private ViewGroup.LayoutParams params;
         private Object owner;
         private int index;
-        private float stockScaleX, stockScaleY, stockPivotX, stockPivotY;
+        private float stockScaleX, stockScaleY, stockPivotX, stockPivotY, stockTranslationX, stockTranslationY;
         private int actualCardRight, actualCardBottom;
         private boolean editing;
         private final Paint snapshotPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
         private ResizePreview resizePreview;
         private float resizeMix;
         private TileLayout.Span requestedSize;
-        private TileLayout.Span appliedSize = span;
+        // Unknown until the first mount: the stock plug-in may still hold another size (for example a
+        // 4x1 layout from before), so the requested size is always applied once when it is mounted.
+        private TileLayout.Span appliedSize;
 
         Host(TileLayout.Span size) {
             super(context);
@@ -429,20 +431,19 @@ final class NativePluginTile implements TileSource {
                     nativeHeight = Math.max(nativeHeight, childHeight);
                 }
             }
-            float scaleX = width / (float) Math.max(1, nativeWidth);
-            float scaleY = height / (float) Math.max(1, nativeHeight);
-            // Never stretch the stock card: when its proportions differ from this cell, keep the width fit
-            // and let the card lay itself out for the cell's own height.
-            if (width > 0 && height > 0 && Math.abs(scaleX / Math.max(scaleY, 1e-3f) - 1f) > .08f) {
-                nativeHeight = Math.max(1, Math.round(height / scaleX));
-                scaleY = scaleX;
-            }
+            // Keep the stock card's own aspect ratio (the 4x1 card is a wide pill) and centre it,
+            // rather than stretching X and Y independently, which squashes its contents.
+            float scale = Math.min(width / (float) Math.max(1, nativeWidth),
+                    height / (float) Math.max(1, nativeHeight));
+            if (!(scale > 0) || Float.isInfinite(scale)) scale = 1;
             tile.measure(MeasureSpec.makeMeasureSpec(nativeWidth, MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(nativeHeight, MeasureSpec.EXACTLY));
             tile.setPivotX(0);
             tile.setPivotY(0);
-            tile.setScaleX(scaleX);
-            tile.setScaleY(scaleY);
+            tile.setScaleX(scale);
+            tile.setScaleY(scale);
+            tile.setTranslationX(Math.max(0f, (width - nativeWidth * scale) / 2f));
+            tile.setTranslationY(Math.max(0f, (height - nativeHeight * scale) / 2f));
         }
 
         @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
@@ -512,6 +513,8 @@ final class NativePluginTile implements TileSource {
                     stockScaleY = nativeView.getScaleY();
                     stockPivotX = nativeView.getPivotX();
                     stockPivotY = nativeView.getPivotY();
+                    stockTranslationX = nativeView.getTranslationX();
+                    stockTranslationY = nativeView.getTranslationY();
                     tile = nativeView;
                     parent.removeView(nativeView);
                     addView(nativeView, new FrameLayout.LayoutParams(-1, -1));
@@ -545,10 +548,10 @@ final class NativePluginTile implements TileSource {
             stockScaleY = nativeView.getScaleY();
             stockPivotX = nativeView.getPivotX();
             stockPivotY = nativeView.getPivotY();
+            stockTranslationX = nativeView.getTranslationX();
+            stockTranslationY = nativeView.getTranslationY();
             addView(nativeView, new FrameLayout.LayoutParams(-1, -1));
             local.listen().invoke(owner, true);
-            // The catalog-built holder starts from the plug-in's last size, so lay it out for this cell explicitly.
-            if (api.sizing() != null) applySize(requestedSize);
             syncSize();
         }
 
@@ -574,12 +577,14 @@ final class NativePluginTile implements TileSource {
             nativeView.setScaleY(stockScaleY);
             nativeView.setPivotX(stockPivotX);
             nativeView.setPivotY(stockPivotY);
+            nativeView.setTranslationX(stockTranslationX);
+            nativeView.setTranslationY(stockTranslationY);
             MOUNTED_HOLDERS.remove(owner);
             if (nativeView.getParent() == this) removeView(nativeView);
             try {
                 if (nativeView.getParent() == null && home != null && owner != null
                         && (long) api.holderId().invoke(owner) == itemId) {
-                    if (!appliedSize.equals(span)) applySize(span);
+                    if (appliedSize != null && !appliedSize.equals(span)) applySize(span);
                     home.addView(nativeView, Math.min(Math.max(0, index), home.getChildCount()), params);
                     if (editing && api.setEditing() != null) api.setEditing().invoke(owner, true);
                 }
@@ -589,7 +594,7 @@ final class NativePluginTile implements TileSource {
             home = null;
             params = null;
             owner = null;
-            appliedSize = span;
+            appliedSize = null;
         }
 
         @Override protected void onDetachedFromWindow() {
