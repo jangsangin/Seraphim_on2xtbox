@@ -516,8 +516,7 @@ final class TileGrid extends ViewGroup {
     private View liftedFolder;
 
     private boolean liftsGesture() {
-        // 크기를 바꾸는 타일은 따로 위로 올려 그리지 않는다(어두워지고 모서리가 각져 보임).
-        return !resizing && liftsChild(lifted);
+        return liftsChild(lifted);
     }
 
     private boolean liftsChild(View child) {
@@ -835,6 +834,11 @@ final class TileGrid extends ViewGroup {
         // The plug-in lays out fixed-height native cards. Vertical spring travel clips their bottom edge.
         height = view.source instanceof NativePluginTile ? resizeStart.height()
                 : Math.max(minHeight - resizeOvertravel, Math.min(maxHeight + resizeOvertravel, height));
+        // 중간 크기(3칸)가 없는 플러그인 카드는 두 크기 사이를 짧은 구간에서 빠르게 넘어간다.
+        // 어정쩡한 폭에서 카드가 축소돼 보이거나 손잡이가 허공에 뜨는 일을 줄인다.
+        if (view.source instanceof NativePluginTile && minWidth < maxWidth) {
+            width = stepBetweenSizes(width, minWidth, maxWidth);
+        }
         float targetWidth = spanPixels(snap.columns()), targetHeight = spanPixels(snap.rows());
         boolean vacated = (targetWidth >= resizeStart.width() || width <= targetWidth + gap / 2f)
                 && (targetHeight >= resizeStart.height() || height <= targetHeight + gap / 2f);
@@ -853,6 +857,14 @@ final class TileGrid extends ViewGroup {
         moveFrame.set(resizeStart.left, resizeStart.top, resizeStart.left + width, resizeStart.top + height);
         view.place(moveFrame, false);
         view.placeActiveBadge();
+    }
+
+    /** 두 크기 사이 구간의 가운데 40%에서만 폭이 바뀌고, 나머지는 각 크기에 머문다. */
+    private static float stepBetweenSizes(float width, float min, float max) {
+        if (width <= min || width >= max) return width;
+        float t = (width - min) / (max - min);
+        float e = clampedProgress((t - .3f) / .4f);
+        return min + (max - min) * e * e * (3 - 2 * e);
     }
 
     private static float transitionPeak(float progress) {
