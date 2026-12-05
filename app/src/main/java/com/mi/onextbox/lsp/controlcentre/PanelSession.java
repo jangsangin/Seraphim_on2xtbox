@@ -38,6 +38,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         final Constructor<?> removeIntent;
         final Object targetPersonal, targetOther;
         final NativeTile.Api tileApi;
+        final NativePluginTile.Api pluginTiles;
         final NativeWidgets.Api widgets;
         final ResizeSpring.Api resize;
         final PanelAnimation animation;
@@ -108,6 +109,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             specialMode = special.getMethod("getSuperPowerSaveMode");
             flowValue = specialMode.getReturnType().getMethod("getValue");
             tileApi = new NativeTile.Api(loader);
+            pluginTiles = NativePluginTile.Api.resolve(loader, data.getDeclaringClass());
             widgets = new NativeWidgets.Api(loader, viewModel.getType(), stub.getType());
             resize = ResizeSpring.Api.resolve(loader);
             animation = new PanelAnimation(loader, controller, personalComponent.getType(), otherComponent.getType());
@@ -159,6 +161,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private Map<String, Entry> entries = Map.of();
     private Object lastState;
     private final Set<Class<?>> skippedTileTypes = new HashSet<>();
+    private NativePluginTile localDevice;
+    private boolean stockEditing;
     private boolean active;
     private boolean closed;
     private boolean landscape;
@@ -276,6 +280,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             }
 
             boolean editing = api.editing.getBoolean(controller);
+            stockEditing = editing;
             boolean adding = api.adding.getBoolean(controller);
             boolean resting = (boolean) api.fullyExpanded.invoke(controller)
                     && !api.tracking.getBoolean(controller) && !api.closing.getBoolean(controller);
@@ -315,6 +320,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             grid.setEditing(editing && !adding && !landscape && !locked);
             activate();
             reportGridStatus(locked ? "active on lock screen, actions require unlock" : "active");
+            grid.refreshPluginHosts(root.isShown() && tilePanel.isShown(), editing);
             grid.setListening(root.isShown() && tilePanel.isShown());
             if (root.isShown()) mirrorVerticalRows(editing, resting);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
@@ -370,6 +376,37 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     Object controller() { return controller; }
+
+    boolean usePersonalCatalog() {
+        return enabled && active && !landscape && !isLockScreenShowing()
+                && api.pluginTiles != null && api.pluginTiles.supportsRecommended();
+    }
+
+    boolean usesUnifiedCatalog(Object owner) throws IllegalAccessException {
+        return owner == model && active && enabled && api.adding.getBoolean(controller);
+    }
+
+    boolean addCatalogDevice(Object info) {
+        try {
+            NativePluginTile source = NativePluginTile.catalogDevice(api.pluginTiles, personal, model, info);
+            if (source == null) {
+                Log.w(ControlCentreModule.TAG, "My Devices catalog entry has no available stock plug-in");
+                return false;
+            }
+            if (!entries.containsKey(source.id())) {
+                preferences.setCatalogDevice(source.defaultSize());
+                Log.i(ControlCentreModule.TAG, "Added My Devices to the grid at "
+                        + source.defaultSize().columns() + "x" + source.defaultSize().rows());
+                localDevice = source;
+                lastState = null;
+                root.invalidate();
+            }
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            Log.w(ControlCentreModule.TAG, "Unable to add My Devices to the grid", unavailable);
+            return false;
+        }
+    }
 
     boolean wantsGridSwipe(Object owner, MotionEvent event) {
         return (owner == root || owner instanceof ViewGroup parent && isUnder(parent)) && wantsGridSwipe(event);
@@ -525,6 +562,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         scroll.setHorizontalSwipe(false);
         if (!active) return;
         active = false;
+        grid.refreshPluginHosts(false, stockEditing);
         swipeBound = false;
         nativeHorizontalSwipe = false;
         tilePanel.removeView(scroll);
@@ -557,6 +595,17 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private void readTiles(Object state) throws ReflectiveOperationException {
         Map<String, Entry> next = new LinkedHashMap<>();
         readEntries(state, next);
+        TileLayout.Span deviceSize = preferences.catalogDevice();
+        if (deviceSize != null && !next.containsKey(NativePluginTile.DEVICE_SPEC)) {
+            if (localDevice == null && api.pluginTiles != null) {
+                try {
+                    localDevice = NativePluginTile.restoreCatalogDevice(api.pluginTiles, personal, model, deviceSize);
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                    Log.d(ControlCentreModule.TAG, "My Devices plug-in is unavailable", unavailable);
+                }
+            }
+            if (localDevice != null) next.put(localDevice.id(), new Entry(localDevice, null, null));
+        }
         List<TileSource> sources = new ArrayList<>();
         next.values().forEach(entry -> sources.add(entry.source()));
         List<TileSource> previous = new ArrayList<>();
@@ -595,6 +644,16 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                             : new NativeWidgets.Slider(api.widgets, context, model, brightness, sliderPair);
                     result.put(id, new Entry(slider, value, target));
                 }
+            } else if (api.pluginTiles != null && api.pluginTiles.plugin().isInstance(data)) {
+                String id = (String) api.pluginTiles.spec().invoke(data);
+                if (id == null || id.isBlank()) continue;
+                boolean personalTile = target == api.targetPersonal;
+                View recycler = personalTile ? personal : landscape && landscapeOther != null ? landscapeOther : other;
+                Entry old = entries.get(id);
+                TileSource source = old != null && old.source() instanceof NativePluginTile plugin
+                        && plugin.wraps(data, recycler, value)
+                        ? old.source() : new NativePluginTile(api.pluginTiles, recycler, value, data, personalTile);
+                result.put(id, new Entry(source, value, target));
             } else if (skippedTileTypes.add(data.getClass())) {
                 Log.i(ControlCentreModule.TAG, "Skipping unsupported tile data: " + data.getClass().getName());
             }
@@ -606,7 +665,18 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (entry == null || !entry.source().removable() || !active || isLockScreenShowing()) return;
         try {
             if (api.editing.getBoolean(controller) && !api.adding.getBoolean(controller)) {
-                api.sendIntent.invoke(model, api.removeIntent.newInstance(entry.data()), entry.target());
+                if (entry.source() == localDevice) {
+                    preferences.setCatalogDevice(null);
+                    localDevice = null;
+                    lastState = null;
+                    root.invalidate();
+                } else {
+                    api.sendIntent.invoke(model, api.removeIntent.newInstance(entry.data()), entry.target());
+                }
+                if (entry.source() instanceof NativePluginTile) {
+                    preferences.setPluginSize(id, null);
+                    landscapePreferences.setPluginSize(id, null);
+                }
             } else {
                 Log.w(ControlCentreModule.TAG, "Tile removal ignored outside stock edit mode: " + id);
             }

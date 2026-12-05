@@ -97,6 +97,34 @@ final class GridPreferences {
         return sizes.getOrDefault(id, fallback);
     }
 
+    TileLayout.Span catalogDevice() {
+        return switch (preferences.getInt("catalog_my_devices", 0)) {
+            case 2 -> TileLayout.Span.WIDE;
+            case 4 -> TileLayout.Span.FULL_WIDE;
+            default -> null;
+        };
+    }
+
+    void setCatalogDevice(TileLayout.Span size) {
+        preferences.edit().putInt("catalog_my_devices", size == null ? 0 : size.columns()).apply();
+    }
+
+    TileLayout.Span pluginSize(String id, TileLayout.Span fallback) {
+        int columns = preferences.getInt("plugin_width_" + id, 0);
+        return switch (columns) {
+            case 2 -> TileLayout.Span.WIDE;
+            case 4 -> TileLayout.Span.FULL_WIDE;
+            default -> fallback;
+        };
+    }
+
+    void setPluginSize(String id, TileLayout.Span span) {
+        SharedPreferences.Editor editor = preferences.edit();
+        if (span == null) editor.remove("plugin_width_" + id);
+        else editor.putInt("plugin_width_" + id, span.columns());
+        editor.apply();
+    }
+
     TileLayout.Position position(String id) { return positions.get(id); }
     boolean manuallyPlaced(String id) { return manuallyPlaced.contains(id); }
     List<String> legacyOrder() { return legacyOrder; }
