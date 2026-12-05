@@ -1494,6 +1494,14 @@ final class TileGrid extends ViewGroup {
         panel.animateTo(0f, FOLDER_CLOSE_MS, this::closeFolder);
     }
 
+    /**
+     * 컨트롤 센터가 접히기 시작했을 때(뒤로가기 등) 펼쳐진 폴더도 같이 접는다.
+     * 폴더 카드는 창 맨 위에 따로 붙어 있어서, 그대로 두면 패널이 사라진 뒤에도 홈 화면 위에 남는다.
+     */
+    void collapseFolderForPanelClose() {
+        if (openFolder != null && !openFolder.closing) requestCloseFolder();
+    }
+
     /** 바로 닫는다(목록 갱신·편집 전환 등). */
     void closeFolder() {
         FolderPanel panel = openFolder;

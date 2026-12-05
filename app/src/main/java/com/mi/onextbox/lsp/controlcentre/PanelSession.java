@@ -239,6 +239,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     @Override public boolean onPreDraw() {
         if (closed) return true;
         try {
+            // Back gesture or swipe-up: fold an expanded folder together with the panel.
+            if (api.closing.getBoolean(controller)) grid.collapseFolderForPanelClose();
             String blocked = null;
             if (!enabled) blocked = "disabled in remote preferences";
             else if (isLockScreenShowing() && api.unlockFromQuickSettings == null) {
