@@ -218,6 +218,20 @@ final class TileGrid extends ViewGroup {
         }
     }
 
+    private TileLayout.Span savedSize(TileSource source, TileLayout.Span fallback) {
+        return source instanceof NativePluginTile
+                ? preferences.pluginSize(source.id(), fallback)
+                : preferences.size(source.id(), fallback);
+    }
+
+    void refreshPluginHosts(boolean mounted, boolean stockEditing) {
+        for (TileView view : views) {
+            if (view.source instanceof NativePluginTile plugin) {
+                plugin.refresh(view.nativeView, mounted, stockEditing);
+            }
+        }
+    }
+
     void setProfile(TileLayout layout, GridPreferences preferences) {
         cancelGesture();
         lastFullWidthResize = null;
@@ -226,7 +240,7 @@ final class TileGrid extends ViewGroup {
         List<TileLayout.Span> sizes = new ArrayList<>(views.size());
         List<TileLayout.Position> positions = new ArrayList<>(views.size());
         for (TileView view : views) {
-            sizes.add(view.source.allowedSize(preferences.size(view.source.id(), view.initialSize)));
+            sizes.add(view.source.allowedSize(savedSize(view.source, view.initialSize)));
             positions.add(preferences.position(view.source.id()));
             view.manuallyPlaced = preferences.manuallyPlaced(view.source.id());
         }
@@ -695,8 +709,14 @@ final class TileGrid extends ViewGroup {
             if (resizing) {
                 resizeMoved |= dragged;
                 updateSizeTarget(view, dx, dy);
-                float travelX = resistedTravel(dx, resizeStart.width(), spanPixels(snap.columns()));
-                float travelY = resistedTravel(dy, resizeStart.height(), spanPixels(snap.rows()));
+                float travelX, travelY;
+                if (view.source instanceof NativePluginTile && minWidth < maxWidth) {
+                    travelX = resistedSize(resizeStart.width() + dx, minWidth, maxWidth) - resizeStart.width();
+                    travelY = 0;
+                } else {
+                    travelX = resistedTravel(dx, resizeStart.width(), spanPixels(snap.columns()));
+                    travelY = resistedTravel(dy, resizeStart.height(), spanPixels(snap.rows()));
+                }
                 if (spring == null || !spring.follow(event, travelX - dx, travelY - dy)) {
                     drawDirectResizeFrame(view, travelX, travelY);
                 }
@@ -724,7 +744,17 @@ final class TileGrid extends ViewGroup {
                 }
                 if (settleResize(event)) return true;
             } else if (resizing) {
-                cycleSize(view);
+                if (view.source instanceof NativePluginTile && resizeChoices.size() == 2) {
+                    for (var choice : resizeChoices.entrySet()) {
+                        if (choice.getKey().equals(view.cell.span())) continue;
+                        snap = choice.getKey();
+                        resizeTargetLayout = choice.getValue();
+                        if (settleResize(event)) return true;
+                        break;
+                    }
+                } else {
+                    cycleSize(view);
+                }
             } else if (removing && !dragged) {
                 remove.accept(view.source.id());
             } else if (moving) {
@@ -802,7 +832,9 @@ final class TileGrid extends ViewGroup {
     private void drawResizeFrame(TileView view, float width, float height) {
         if (gesture != view || !Float.isFinite(width) || !Float.isFinite(height)) return;
         width = Math.max(minWidth - resizeOvertravel, Math.min(maxWidth + resizeOvertravel, width));
-        height = Math.max(minHeight - resizeOvertravel, Math.min(maxHeight + resizeOvertravel, height));
+        // The plug-in lays out fixed-height native cards. Vertical spring travel clips their bottom edge.
+        height = view.source instanceof NativePluginTile ? resizeStart.height()
+                : Math.max(minHeight - resizeOvertravel, Math.min(maxHeight + resizeOvertravel, height));
         float targetWidth = spanPixels(snap.columns()), targetHeight = spanPixels(snap.rows());
         boolean vacated = (targetWidth >= resizeStart.width() || width <= targetWidth + gap / 2f)
                 && (targetHeight >= resizeStart.height() || height <= targetHeight + gap / 2f);
@@ -813,6 +845,9 @@ final class TileGrid extends ViewGroup {
         float blur = Math.max(transitionPeak(widthPhase), transitionPeak(heightProgress));
         if (view.source instanceof NativeWidgets.Slider && view.nativeView != null) {
             view.source.resizeView(view.nativeView, snap);
+        }
+        if (minWidth < maxWidth && view.source instanceof NativePluginTile plugin) {
+            plugin.previewResize(view.nativeView, width, minWidth, maxWidth, view.cell.span());
         }
         view.blendResize(widthProgress, heightProgress, Math.round(blur * (dragBlur.length - 1)));
         moveFrame.set(resizeStart.left, resizeStart.top, resizeStart.left + width, resizeStart.top + height);
@@ -1059,6 +1094,7 @@ final class TileGrid extends ViewGroup {
         lastFullWidthResize = size.columns() == TileLayout.COLUMNS && previousSize.columns() == TileLayout.COLUMNS
                 ? new FullWidthResize(view, previousSize, List.copyOf(occupied), resized) : null;
         for (int i = 0; i < views.size(); i++) views.get(i).cell = resized.get(i);
+        if (view.source instanceof NativePluginTile) preferences.setPluginSize(view.source.id(), size);
         saveLayout();
         animateLayout = true;
         requestLayout();
@@ -1496,12 +1532,8 @@ final class TileGrid extends ViewGroup {
         panel.animateTo(0f, FOLDER_CLOSE_MS, this::closeFolder);
     }
 
-    /**
-     * 컨트롤 센터가 접히기 시작했을 때(뒤로가기 등) 펼쳐진 폴더도 같이 접는다.
-     * 폴더 카드는 창 맨 위에 따로 붙어 있어서, 그대로 두면 패널이 사라진 뒤에도 홈 화면 위에 남는다.
-     */
+    /** 제어 센터가 닫히기 시작할 때(스와이프·홈 등) 펼친 폴더 카드를 애니메이션 없이 바로 걷어낸다. */
     void collapseFolderForPanelClose() {
-        // 패널이 닫힐 때는 애니메이션 없이 폴더 카드를 바로 걷어낸다.
         if (openFolder != null) closeFolder();
     }
 
@@ -2933,7 +2965,7 @@ final class TileGrid extends ViewGroup {
         TileView(TileSource source) {
             super(TileGrid.this.getContext());
             this.source = source;
-            initialSize = source.allowedSize(preferences.size(source.id(), source.defaultSize()));
+            initialSize = source.allowedSize(savedSize(source, source.defaultSize()));
             manuallyPlaced = preferences.manuallyPlaced(source.id());
             setClipChildren(false);
             setClipToPadding(false);
@@ -3198,6 +3230,7 @@ final class TileGrid extends ViewGroup {
         void finishResizeVisual() {
             if (nativeView instanceof MediaTileLayout media) media.setResizing(false);
             if (source instanceof NativeWidgets.Slider && nativeView != null) source.resizeView(nativeView, cell.span());
+            if (source instanceof NativePluginTile plugin) plugin.finishResize(nativeView, cell.span());
             setResizeBlur(0);
             syncRenderer(cell.span());
             material.invalidate();

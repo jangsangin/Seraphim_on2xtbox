@@ -20,10 +20,6 @@ import java.util.function.Supplier;
 
 final class NativeTile implements TileSource {
     private static final String RINGER_MODE = "ringermode";
-    /** Bare on/off captions the system may supply; they are replaced by the tile's real state. */
-    private static final java.util.Set<String> PLAIN_ON_OFF = java.util.Set.of(
-            "on", "off", "켬", "끔", "켜짐", "꺼짐", "вкл.", "вкл", "выкл.", "выкл",
-            "开", "关", "开启", "关闭", "オン", "オフ");
 
     static final class Api {
         final Class<?> callback, toggleState;
@@ -432,19 +428,6 @@ final class NativeTile implements TileSource {
                 else if (active && toggle) status = onText(context);
                 // An off toggle stays empty.
             }
-            // Some system tiles hand over a bare on/off word (often English, or "켬" while the tile is
-            // off). Replace it by the tile's real state: "On" in the device language, or nothing.
-            if (!TextUtils.isEmpty(status) && value != 0) {
-                String word = status.toString().trim().toLowerCase(java.util.Locale.ROOT);
-                if (PLAIN_ON_OFF.contains(word)) status = active ? onText(context) : "";
-            }
-            // Stock behaviour for every on/off tile: nothing while it is off, whatever text the system
-            // supplied. (Unavailable tiles, state 0, and non-toggle tiles keep their own text.)
-            if (toggle && value != 0 && !active) status = "";
-            Log.d(ControlCentreModule.TAG, "Tile status: label=" + label + " state=" + value
-                    + " toggle=" + toggle + " secondary=" + api.secondary.get(state)
-                    + " labelDesc=" + api.vendorDescription.get(state)
-                    + " stateDescription=" + api.stateDescription.get(state) + " shown=" + status);
             Object icon = api.icon.get(state);
             Supplier<?> supplier = (Supplier<?>) api.iconSupplier.get(state);
             if (supplier != null) {
