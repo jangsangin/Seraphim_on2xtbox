@@ -194,6 +194,39 @@ final class MediaTileLayout extends FrameLayout {
         super.onMeasure(widthSpec, heightSpec);
     }
 
+    @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        // 크기를 바꾸는 동안 순정 미디어 배경이 이전 크기의 둥근 경로를 그대로 써서 오른쪽이 각져 보인다.
+        if (changed || resizing) {
+            invalidateBackgroundPath(player);
+            if (large != null) invalidateBackgroundPath(large);
+        }
+    }
+
+    private static void invalidateBackgroundPath(View view) {
+        try {
+            for (Class<?> type = view.getClass(); type != null; type = type.getSuperclass()) {
+                java.lang.reflect.Method getter = null;
+                for (java.lang.reflect.Method method : type.getDeclaredMethods()) {
+                    if (method.getName().equals("getTransitionDrawable") && method.getParameterCount() == 0) {
+                        getter = method;
+                        break;
+                    }
+                }
+                if (getter == null) continue;
+                getter.setAccessible(true);
+                Object drawable = getter.invoke(view);
+                if (drawable == null) return;
+                java.lang.reflect.Method invalidate = drawable.getClass().getMethod("invalidatePath");
+                invalidate.invoke(drawable);
+                if (drawable instanceof Drawable d) d.invalidateSelf();
+                return;
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // 순정 구현이 다르면 기존 동작을 그대로 둔다.
+        }
+    }
+
     private void updateArtworkLight(int width, int height) {
         if (artworkLight == null) return;
         float wideFraction = span.equals(TileLayout.Span.FULL_WIDE) ? 1 : 0;

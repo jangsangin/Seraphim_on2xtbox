@@ -1499,7 +1499,8 @@ final class TileGrid extends ViewGroup {
      * 폴더 카드는 창 맨 위에 따로 붙어 있어서, 그대로 두면 패널이 사라진 뒤에도 홈 화면 위에 남는다.
      */
     void collapseFolderForPanelClose() {
-        if (openFolder != null && !openFolder.closing) requestCloseFolder();
+        // 뒤로가기로 패널이 닫힐 때는 애니메이션 없이 바로 걷어낸다(닫히는 동안 카드가 남아 보이지 않게).
+        if (openFolder != null) closeFolder();
     }
 
     /** 바로 닫는다(목록 갱신·편집 전환 등). */
@@ -3248,6 +3249,8 @@ final class TileGrid extends ViewGroup {
                         MeasureSpec.makeMeasureSpec(b - y, MeasureSpec.EXACTLY));
             }
             layout(x, y, r, b);
+            // 크기를 바꾸는 동안 바탕 재질의 둥근 외곽선이 이전 크기로 남아 오른쪽이 각져 보이지 않게 매 프레임 다시 만든다.
+            material.invalidateOutline();
             invalidate();
         }
 

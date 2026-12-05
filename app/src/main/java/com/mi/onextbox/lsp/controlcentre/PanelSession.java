@@ -240,7 +240,11 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (closed) return true;
         try {
             // Back gesture or swipe-up: fold an expanded folder together with the panel.
-            if (api.closing.getBoolean(controller)) grid.collapseFolderForPanelClose();
+            // 닫히는 중이거나, 손으로 끌지 않는데도 완전히 펼쳐진 상태가 아니면(뒤로가기 등) 폴더 카드를 바로 걷어낸다.
+            if (api.closing.getBoolean(controller)
+                    || (!(boolean) api.fullyExpanded.invoke(controller) && !api.tracking.getBoolean(controller))) {
+                grid.collapseFolderForPanelClose();
+            }
             String blocked = null;
             if (!enabled) blocked = "disabled in remote preferences";
             else if (isLockScreenShowing() && api.unlockFromQuickSettings == null) {
