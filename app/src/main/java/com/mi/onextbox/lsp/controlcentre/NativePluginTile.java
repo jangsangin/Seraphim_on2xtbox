@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.HardwareRenderer;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.RenderNode;
 import android.hardware.HardwareBuffer;
@@ -291,6 +292,7 @@ final class NativePluginTile implements TileSource {
         private int actualCardRight, actualCardBottom;
         private boolean editing;
         private final Paint snapshotPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final Path pillClip = new Path();
         private ResizePreview resizePreview;
         private float resizeMix;
         private TileLayout.Span requestedSize;
@@ -362,13 +364,17 @@ final class NativePluginTile implements TileSource {
                 return;
             }
             int clip = canvas.save();
+            // Match the tile's pill shape so the right edge stays round while the size changes.
+            float radius = Math.min(getWidth(), getHeight()) / 2f;
+            pillClip.reset();
+            pillClip.addRoundRect(0, 0, getWidth(), getHeight(), radius, radius, Path.Direction.CW);
+            canvas.clipPath(pillClip);
             if (preview.previous() == null) {
                 fitPreview(canvas, preview.startWidth());
                 super.dispatchDraw(canvas);
                 canvas.restoreToCount(clip);
                 return;
             }
-            canvas.clipRect(0, 0, getWidth(), getHeight());
             if (resizeMix < 1) {
                 Bitmap previous = preview.previous();
                 int saved = canvas.save();
