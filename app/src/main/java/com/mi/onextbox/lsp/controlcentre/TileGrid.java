@@ -1570,8 +1570,9 @@ final class TileGrid extends ViewGroup {
                     member.setScaleX(scaleX / sx);
                     member.setScaleY(scaleY / sy);
                     member.setAlpha(i < FOLDER_PREVIEW_COUNT ? 1 : blendProgress((fraction - .17f) / .67f));
-                    // Names belong to the open card only: fade them out early while it folds into the thumbnails.
-                    member.tileNameHost.setAlpha(blendProgress((fraction - .6f) / .4f));
+                    // Opening keeps the names as they are; folding drops them in the first moments so no text
+                    // shrinks along with the card.
+                    member.tileNameHost.setAlpha(closing ? blendProgress((fraction - .88f) / .12f) : 1);
                     if (memberSpan.equals(TileLayout.Span.WIDE)) {
                         float wideAlpha = blendProgress((fraction - .22f) / .60f);
                         View compact = member.renderers[0];
