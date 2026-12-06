@@ -1,6 +1,7 @@
 package com.mi.onextbox.lsp.controlcentre;
 
 import android.content.Context;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.DrawableWrapper;
 import android.media.AudioManager;
@@ -423,7 +424,11 @@ final class NativeTile implements TileSource {
             Drawable shape = (Drawable) api.outline.transition.invoke(renderer);
             View background = (View) api.outline.backgroundView.invoke(renderer);
             if (background.getWidth() > 0 && background.getHeight() > 0) {
-                if (shape.getBounds().isEmpty()) {
+                // A renderer moved between parents keeps the bounds of its previous size (a folder surface
+                // handed back from the open card), which would clip the outline to square corners.
+                Rect bounds = shape.getBounds();
+                if (bounds.isEmpty() || bounds.width() != background.getWidth()
+                        || bounds.height() != background.getHeight()) {
                     shape.setBounds(0, 0, background.getWidth(), background.getHeight());
                 }
                 if (square) fallback = updateSquareMaterial(renderer, fallback);

@@ -2559,4 +2559,8 @@
     <string name="np_state_off">已關閉</string>
     <string name="control_centre_grid_title">控制中心自由佈局</string>
     <string name="control_centre_grid_summary">將上方區域同磁貼區域合併成一個網格。撳鉛筆之後拖動磁貼可以移動，拖動右下角控點可以調整大小。重新啟動 SystemUI 之後生效</string>
+    <string name="control_centre_grid_tile_names_title">控制中心磁貼名稱</string>
+    <string name="control_centre_grid_tile_names_summary">喺精簡磁貼下面顯示名稱，展開資料夾入面嘅磁貼都一樣。即時生效</string>
+    <string name="control_centre_grid_wide_folders_title">闊資料夾</string>
+    <string name="control_centre_grid_wide_folders_summary">展開資料夾時用兩欄闊磁貼代替精簡磁貼。下次展開資料夾時生效</string>
 </resources>

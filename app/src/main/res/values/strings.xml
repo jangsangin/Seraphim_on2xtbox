@@ -2638,4 +2638,8 @@
     <string name="np_state_off">Off</string>
     <string name="control_centre_grid_title">Control Centre grid</string>
     <string name="control_centre_grid_summary">Show the top area and the tile area as one grid. Tap the pencil, drag a tile to move it, and drag its lower-right handle to resize it. Applies after SystemUI restarts</string>
+    <string name="control_centre_grid_tile_names_title">Control Centre tile names</string>
+    <string name="control_centre_grid_tile_names_summary">Show the name under each compact tile, including tiles inside an open folder. Applies right away</string>
+    <string name="control_centre_grid_wide_folders_title">Wide folders</string>
+    <string name="control_centre_grid_wide_folders_summary">Open folders with wide tiles in two columns instead of compact ones. Applies the next time a folder opens</string>
 </resources>

@@ -152,6 +152,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private NativePluginTile localDevice;
     private final Set<Class<?>> skippedTileTypes = new HashSet<>();
     private boolean active;
+    // The ONextBox "tile names" switch (the stock ColorOS name setting no longer decides).
+    private boolean tileNames = true;
     private boolean stockEditing;
     private boolean closed;
     private boolean landscape;
@@ -209,7 +211,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         api.mountTop.setInt(mountParams, 0);
         settingsListener = (preferences, key) -> {
             if (key == null || PanelSettings.ENABLED.equals(key) || PanelSettings.CASCADE.equals(key)
-                    || PanelSettings.APPEARANCE.equals(key) || PanelSettings.WIDE_FOLDERS.equals(key)) {
+                    || PanelSettings.APPEARANCE.equals(key) || PanelSettings.WIDE_FOLDERS.equals(key)
+                    || PanelSettings.TILE_NAMES.equals(key)) {
                 root.post(applySettings);
             }
         };
@@ -226,6 +229,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             openingCascade = Math.max(0, Math.min(200, settings.getInt(PanelSettings.CASCADE, 100))) / 100f;
             grid.setAppearance(PanelSettings.readAppearance(settings));
             grid.setWideFolders(settings.getBoolean(PanelSettings.WIDE_FOLDERS, false));
+            tileNames = settings.getBoolean(PanelSettings.TILE_NAMES, true);
         } catch (RuntimeException error) {
             Log.w(ControlCentreModule.TAG, "Unable to read the grid setting", error);
         }
@@ -316,7 +320,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             boolean locked = isLockScreenShowing();
             scroll.setCatalogOpen(adding);
             grid.setLocked(locked);
-            grid.setTileNames(stockTileNamesEnabled());
+            grid.setTileNames(tileNames);
             grid.setEditing(editing && !adding && !landscape && !locked);
             activate();
             grid.refreshPluginHosts(root.isShown() && tilePanel.isShown(), editing);
@@ -334,15 +338,6 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (status.equals(lastGridStatus)) return;
         lastGridStatus = status;
         Log.i(ControlCentreModule.TAG, "Grid status: " + status);
-    }
-
-    private boolean stockTileNamesEnabled() {
-        if (api.tileNameFlow == null) return false;
-        try {
-            return Boolean.TRUE.equals(api.tileNameValue.invoke(api.tileNameFlow));
-        } catch (ReflectiveOperationException | RuntimeException unavailable) {
-            return false;
-        }
     }
 
     private boolean isLockScreenShowing() {

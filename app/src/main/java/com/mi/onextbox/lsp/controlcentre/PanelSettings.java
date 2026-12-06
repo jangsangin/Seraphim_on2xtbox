@@ -7,7 +7,7 @@ import java.util.List;
  * Keys and values of the Control Centre grid in ONextBox's LSPosed preferences (written by the ONextBox app,
  * read in SystemUI). The Yamada app's own settings screen, hot-reload requests and reset are not part of
  * ONextBox, so only the keys and the parsing of the stored values live here. Keys that the ONextBox app does
- * not write yet fall back to their defaults (stock radii, 100% icons, normal-width folders).
+ * not write fall back to their defaults (stock radii, 100% icons, normal-width folders, names shown).
  */
 public final class PanelSettings {
     /** Grid on/off: the ONextBox "Control Centre grid" switch. */
@@ -18,6 +18,8 @@ public final class PanelSettings {
     public static final String APPEARANCE = "systemui_control_centre_grid_appearance";
     /** Open folders at the full width of the grid. */
     public static final String WIDE_FOLDERS = "systemui_control_centre_grid_wide_folders";
+    /** Show the stock tile names under the compact tiles (and under folder members); absent means on. */
+    public static final String TILE_NAMES = "systemui_control_centre_grid_tile_names";
 
     private static final String RADIUS_FORMAT = "radius,";
     // 900 is divisible by both the old 90-degree scale and the 100-percent scale.

@@ -526,6 +526,12 @@ final class TileGrid extends ViewGroup {
                 && TileLayout.Span.SMALL.equals(span);
     }
 
+    /** Stock name under a compact tile inside an open folder (the folder cell reserves the room itself). */
+    private boolean showsFolderTileName(TileView view, TileLayout.Span span) {
+        return tileNames && view.inFolderPanel && view.source instanceof NativeTile
+                && TileLayout.Span.SMALL.equals(span);
+    }
+
     private int compactLabelInset() {
         return Math.min(unit / 4, Math.max(0, tileNameTop + tileNameLineHeight + dp(2) - gap));
     }
@@ -1230,6 +1236,8 @@ final class TileGrid extends ViewGroup {
         private final TileView folder;
         private final TileLayout.Span memberSpan;
         private final int memberHeight, cellWidth, columnLimit;
+        // Room under each compact member for its stock tile name (none in wide folders or with names off).
+        private final int labelSpace;
         private ValueAnimator sizeAnimation;
         private final Map<FrameLayout, Rect> previousCells = new LinkedHashMap<>();
         private float animatedWidth, animatedHeight;
@@ -1262,6 +1270,7 @@ final class TileGrid extends ViewGroup {
             super(TileGrid.this.getContext());
             this.folder = folder;
             memberSpan = wideFolders ? TileLayout.Span.WIDE : TileLayout.Span.SMALL;
+            labelSpace = tileNames && !wideFolders ? tileNameTop + tileNameLineHeight : 0;
             this.members = new ArrayList<>(members);
             anchorAlpha = folder.verticalContent.getAlpha();
             anchorAccessibility = folder.getImportantForAccessibility();
@@ -1332,18 +1341,20 @@ final class TileGrid extends ViewGroup {
                 member.updateTileName();
                 member.grip.setVisibility(INVISIBLE);
                 member.removeHandle.setVisibility(GONE);
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(cellWidth, side);
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(cellWidth, side + labelSpace);
                 params.setMargins(dp(5), dp(5), dp(5), dp(5));
                 FrameLayout cell = new FrameLayout(getContext());
                 cell.setClipChildren(false);
                 cells.add(cell);
                 row.addView(cell, params);
-                cell.addView(member, new FrameLayout.LayoutParams(-1, -1));
+                cell.addView(member, member.source instanceof NativeTile
+                        ? new FrameLayout.LayoutParams(-1, -1)
+                        : new FrameLayout.LayoutParams(-1, side, Gravity.TOP));
                 if (editing) addEditorHandle(cell, member);
             }
             card.addView(contents, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
             addView(card, new FrameLayout.LayoutParams(columns * (cellWidth + dp(10)) + dp(36),
-                    ((members.size() + columns - 1) / columns) * (side + dp(10)) + dp(36), Gravity.CENTER));
+                    ((members.size() + columns - 1) / columns) * (side + labelSpace + dp(10)) + dp(36), Gravity.CENTER));
             card.setAlpha(0);
         }
 
@@ -1438,7 +1449,7 @@ final class TileGrid extends ViewGroup {
             animatedHeight = card.getHeight();
             FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) card.getLayoutParams();
             params.width = columns * (cellWidth + dp(10)) + dp(36);
-            params.height = rows * (memberHeight + dp(10)) + dp(36);
+            params.height = rows * (memberHeight + labelSpace + dp(10)) + dp(36);
             card.setLayoutParams(params);
         }
 
@@ -1806,6 +1817,8 @@ final class TileGrid extends ViewGroup {
                 backdrop.removeView(surface);
                 preview.addView(surface, 0, new FrameLayout.LayoutParams(-1, -1));
                 preview.applyAppearance();
+                // Edit mode ends while the card is still folding: re-apply once the surface has its size back.
+                preview.post(preview::applyAppearance);
             }
             folder.verticalContent.setAlpha(anchorAlpha);
             folder.setImportantForAccessibility(anchorAccessibility);
@@ -2946,7 +2959,8 @@ final class TileGrid extends ViewGroup {
 
         void updateTileName() {
             if (!(source instanceof NativeTile)) return;
-            boolean visible = showsTileName(this, renderedSpan) && (this != gesture || !moving && !resizing);
+            boolean visible = (showsTileName(this, renderedSpan) || showsFolderTileName(this, renderedSpan))
+                    && (this != gesture || !moving && !resizing);
             tileNameHost.setVisibility(visible ? VISIBLE : INVISIBLE);
             if (visible) {
                 int tileState = state == null ? 1 : state.state();
@@ -3229,7 +3243,8 @@ final class TileGrid extends ViewGroup {
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
-            int reservedForLabel = showsTileName(this, renderedSpan) && (this != gesture || !resizing)
+            int reservedForLabel = (showsTileName(this, renderedSpan) || showsFolderTileName(this, renderedSpan))
+                    && (this != gesture || !resizing)
                     ? tileNameTop + tileNameLineHeight : 0;
             ((FrameLayout.LayoutParams) material.getLayoutParams()).bottomMargin = reservedForLabel;
             ((FrameLayout.LayoutParams) caption.getLayoutParams()).bottomMargin = reservedForLabel;
