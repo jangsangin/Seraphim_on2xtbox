@@ -1565,10 +1565,13 @@ final class TileGrid extends ViewGroup {
                     member.setTranslationX((fromX * (1 - p) + left * p - dx) / sx - left);
                     member.setTranslationY((fromY * (1 - p) + top * p - dy) / sy - top);
                     float scaleX = Math.max(.05f, thumbnail.width() / cell.getWidth() * (1 - p) + p);
-                    float scaleY = Math.max(.05f, thumbnail.height() / cell.getHeight() * (1 - p) + p);
+                    // The cell is taller than the tile by the room for its name; the tile body is what meets the thumbnail.
+                    float scaleY = Math.max(.05f, thumbnail.height() / memberHeight * (1 - p) + p);
                     member.setScaleX(scaleX / sx);
                     member.setScaleY(scaleY / sy);
                     member.setAlpha(i < FOLDER_PREVIEW_COUNT ? 1 : blendProgress((fraction - .17f) / .67f));
+                    // Names belong to the open card only: fade them out early while it folds into the thumbnails.
+                    member.tileNameHost.setAlpha(blendProgress((fraction - .6f) / .4f));
                     if (memberSpan.equals(TileLayout.Span.WIDE)) {
                         float wideAlpha = blendProgress((fraction - .22f) / .60f);
                         View compact = member.renderers[0];
@@ -1784,6 +1787,7 @@ final class TileGrid extends ViewGroup {
             member.setScaleY(1);
             member.setAlpha(1);
             member.caption.setAlpha(1);
+            member.tileNameHost.setAlpha(1);
             member.resetPivot();
         }
 
