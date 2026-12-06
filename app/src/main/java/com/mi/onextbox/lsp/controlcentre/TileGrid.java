@@ -11,6 +11,8 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.SystemClock;
+import android.text.Layout;
+import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -2832,6 +2834,9 @@ final class TileGrid extends ViewGroup {
         final RectF destination = new RectF();
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        StaticLayout wrappedLabel;
+        String wrappedLabelText;
+        int wrappedLabelWidth;
         final RectF surface = new RectF();
         final FrameLayout pageContent, verticalContent;
         final FrameLayout material;
@@ -3427,11 +3432,53 @@ final class TileGrid extends ViewGroup {
             float baseline = middle + (h - dp(34) - middle) * tall;
             float maxWidth = w - left - dp(12);
             int alpha = Math.round(255 * visible) << 24;
-            drawText(canvas, state.label(), left, baseline, maxWidth, sp(14),
-                    alpha | 0xf5f5f5, LABEL_FONT);
-            drawText(canvas, state.status(), left, baseline + dp(17), maxWidth, sp(12),
+            CharSequence status = state.status();
+            float statusBaseline = baseline + dp(17);
+            StaticLayout wrapped = inFolderPanel ? wrappedLabel(state.label(), maxWidth) : null;
+            if (wrapped != null && wrapped.getLineCount() > 1) {
+                // Wide folder tiles are narrow: wrap a long name onto a second line instead of
+                // cutting it short. Without a status the second line takes the status slot; with
+                // one, the block moves up (fully when bottom-anchored in tall tiles) to stay inside.
+                float extra = wrapped.getLineBaseline(wrapped.getLineCount() - 1) - wrapped.getLineBaseline(0);
+                float labelBaseline = TextUtils.isEmpty(status) ? baseline : baseline - extra * (.5f + .5f * tall);
+                text.setColor(alpha | 0xf5f5f5);
+                text.setTextSize(sp(14));
+                text.setTypeface(LABEL_FONT);
+                text.setTextAlign(Paint.Align.LEFT);
+                int save = canvas.save();
+                canvas.translate(left, labelBaseline - wrapped.getLineBaseline(0));
+                wrapped.draw(canvas);
+                canvas.restoreToCount(save);
+                statusBaseline = labelBaseline + extra + dp(17);
+            } else {
+                drawText(canvas, state.label(), left, baseline, maxWidth, sp(14),
+                        alpha | 0xf5f5f5, LABEL_FONT);
+            }
+            drawText(canvas, status, left, statusBaseline, maxWidth, sp(12),
                     (Math.round(255 * visible * .8f) << 24) | 0xe9edf2,
                     Typeface.DEFAULT);
+        }
+
+        /** Up to two lines of the tile name at this width, ellipsized only past the second line. */
+        private StaticLayout wrappedLabel(CharSequence label, float maxWidth) {
+            if (TextUtils.isEmpty(label) || maxWidth <= 0) return null;
+            int width = (int) maxWidth;
+            if (wrappedLabel != null && wrappedLabelWidth == width && TextUtils.equals(wrappedLabelText, label)) {
+                return wrappedLabel;
+            }
+            wrappedLabelText = label.toString();
+            wrappedLabelWidth = width;
+            // Lay out with the shared caption paint so the per-frame colour and alpha apply when drawn.
+            text.setTextSize(sp(14));
+            text.setTypeface(LABEL_FONT);
+            text.setTextAlign(Paint.Align.LEFT);
+            wrappedLabel = StaticLayout.Builder.obtain(wrappedLabelText, 0, wrappedLabelText.length(), text, width)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setIncludePad(false)
+                    .setMaxLines(2)
+                    .setEllipsize(TextUtils.TruncateAt.END)
+                    .build();
+            return wrappedLabel;
         }
 
         private void drawIcon(Canvas canvas, float w, float h, boolean compact, boolean active) {
