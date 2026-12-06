@@ -177,6 +177,9 @@ object SystemUiHooker {
         }
 
         SystemUiControlCenterHooks.hook(classLoader)
+        // Always on: only acts when a theme ships an oversized icon into the "my devices" panel.
+        runCatching { DeviceSpaceIconSizeGuard.hook() }
+            .onFailure { HookLog.w(TAG, "Device icon size guard unavailable", it) }
         if (LspConfig.isSystemUiForceNativeClipboardOverlayEnabledXposed()) {
             install("clipboard-overlay") { hookForceNativeClipboardOverlay(classLoader) }
         }
