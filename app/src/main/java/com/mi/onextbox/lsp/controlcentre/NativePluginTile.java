@@ -1,17 +1,11 @@
 package com.mi.onextbox.lsp.controlcentre;
 
 import android.content.Context;
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.HardwareRenderer;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.PixelFormat;
-import android.graphics.RenderNode;
-import android.hardware.HardwareBuffer;
-import android.media.Image;
-import android.media.ImageReader;
 import android.util.Log;
+import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.view.ViewOutlineProvider;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -238,6 +232,7 @@ final class NativePluginTile implements TileSource {
     void previewResize(View view, float width, int compactWidth, int expandedWidth, TileLayout.Span original) {
         if (!(view instanceof Host host) || host.tile == null || compactWidth == expandedWidth) return;
         int originalWidth = original.equals(TileLayout.Span.WIDE) ? compactWidth : expandedWidth;
+        host.previewFixedWidth = Math.max(compactWidth, expandedWidth);
         if (host.resizePreview == null && Math.abs(width - originalWidth) >= 1) {
             TileLayout.Span destination = original.equals(TileLayout.Span.WIDE)
                     ? TileLayout.Span.FULL_WIDE : TileLayout.Span.WIDE;
@@ -245,10 +240,9 @@ final class NativePluginTile implements TileSource {
             host.startPreview(originalWidth, destination, destinationWidth);
         }
         if (host.resizePreview != null) {
-            ResizePreview preview = host.resizePreview;
-            float fraction = (width - preview.startWidth()) / (preview.endWidth() - preview.startWidth());
-            float t = Math.max(0, Math.min(1, (fraction - .32f) / .36f));
-            host.resizeMix = t * t * (3 - 2 * t);
+            // Re-measure the live native view against the current drag bounds. Android
+            // coalesces these requests into the next frame; no bitmap or scale animation.
+            host.requestLayout();
             host.invalidate();
         }
     }
@@ -263,6 +257,11 @@ final class NativePluginTile implements TileSource {
         host.keepOpaque(400);
         host.requestLayout();
         host.invalidate();
+        // Keep the capsule clip through the resync so the stock card never flashes a square
+        // edge while it switches from the 4x1 to the 2x1 layout.
+        host.postDelayed(() -> {
+            if (host.resizePreview == null) host.setClipToOutline(false);
+        }, 250);
     }
 
     @Override public void stop() {}
@@ -283,7 +282,7 @@ final class NativePluginTile implements TileSource {
         }
     }
 
-    private record ResizePreview(Bitmap previous, int startWidth, int endWidth) {}
+    private record ResizePreview(int startWidth, int endWidth) {}
 
     private final class Host extends FrameLayout {
         private View tile;
@@ -294,10 +293,9 @@ final class NativePluginTile implements TileSource {
         private float stockScaleX, stockScaleY, stockPivotX, stockPivotY, stockTranslationX, stockTranslationY;
         private int actualCardRight, actualCardBottom;
         private boolean editing;
-        private final Paint snapshotPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
-        private final Path pillClip = new Path();
         private ResizePreview resizePreview;
-        private float resizeMix;
+        private float previewScale = 1f, previewOffsetX, previewOffsetY;
+        private int previewFixedWidth;
         // Fade guard: alpha of every view in the stock card right before setNewSize(), plus the
         // views that were actually seen fading afterwards. Only those views are held in place.
         private final Map<View, Float> alphaBaseline = new WeakHashMap<>();
@@ -307,6 +305,11 @@ final class NativePluginTile implements TileSource {
         // Resolved by name, never by number, so it survives firmware updates. If the name cannot be
         // resolved, every view that fades is held instead.
         private Integer fadeViewId;
+        // Where the stock capsule sits inside the card layout (native px), so the clip and rim
+        // follow the stock capsule edge instead of the Host bounds. cardHeight 0 = unknown.
+        private float cardInsetX, cardInsetY, cardHeight;
+        private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rimBounds = new RectF();
         private TileLayout.Span requestedSize;
         // Unknown until the first mount: the stock plug-in may still hold another size (for example a
         // 4x1 layout from before), so the requested size is always applied once when it is mounted.
@@ -316,42 +319,60 @@ final class NativePluginTile implements TileSource {
             super(context);
             requestedSize = size;
             setClipChildren(false);
+            // Clip through the outline (applied to the whole render node, so blur and
+            // backdrop layers inside the stock card are rounded too). Only enabled while
+            // resizing; it uses the stock capsule radius instead of a forced half-height.
+            setOutlineProvider(new ViewOutlineProvider() {
+                @Override public void getOutline(View view, Outline outline) {
+                    RectF r = capsuleRect(new RectF(), 0f);
+                    if (r.width() > 0 && r.height() > 0) {
+                        outline.setRoundRect(Math.round(r.left), Math.round(r.top), Math.round(r.right),
+                                Math.round(r.bottom), r.height() / 2f);
+                    }
+                }
+            });
+            rim.setStyle(Paint.Style.STROKE);
+            rim.setStrokeWidth(getResources().getDisplayMetrics().density);
+            rim.setColor(0x33ffffff);
+            setClipToOutline(false);
         }
 
         private void startPreview(int originalWidth, TileLayout.Span destination, int destinationWidth) {
             if (getWidth() <= 0 || getHeight() <= 0) return;
-            RenderNode previous = new RenderNode("My Devices resize");
-            previous.setPosition(0, 0, getWidth(), getHeight());
-            Canvas canvas = previous.beginRecording();
-            try {
-                canvas.translate(tile.getX(), tile.getY());
-                canvas.scale(tile.getScaleX(), tile.getScaleY());
-                tile.draw(canvas);
-            } catch (RuntimeException unavailable) {
-                Log.d(ControlCentreModule.TAG, "Unable to record the outgoing My Devices layout", unavailable);
-                resizePreview = new ResizePreview(null, originalWidth, destinationWidth);
-                return;
-            } finally {
-                previous.endRecording();
+            // Keep the real plug-in view attached. Its MATCH_PARENT bounds follow the
+            // Host while dragging, so the native pill background and child layout reflow.
+            // Remember how the card is scaled/placed right before the drag so the preview keeps
+            // exactly the same size. Switching to an unscaled layout here made the card jump
+            // slightly larger the moment the handle was pressed.
+            previewScale = tile.getScaleX() > 0 ? tile.getScaleX() : 1f;
+            previewOffsetX = tile.getTranslationX();
+            previewOffsetY = tile.getTranslationY();
+            readCardInsets();
+            // Always lay the card out with its widest (4x1) design while dragging. Previously a
+            // 2x1 card was stretched with its 2x1 layout and could vanish until release, while a
+            // 4x1 card dragged smaller stayed visible.
+            if (api.sizing() != null && !TileLayout.Span.FULL_WIDE.equals(appliedSize)) {
+                beginFadeGuard();
+                applySize(TileLayout.Span.FULL_WIDE);
+                actualCardRight = actualCardBottom = 0;
+                keepOpaque(400);
             }
-            Bitmap snapshot = renderSnapshot(previous, getWidth(), getHeight());
-            if (snapshot == null) {
-                resizePreview = new ResizePreview(null, originalWidth, destinationWidth);
-                return;
-            }
-            resizePreview = new ResizePreview(snapshot, originalWidth, destinationWidth);
-            resizeMix = 0;
-            requestedSize = destination;
-            beginFadeGuard();
-            syncSize();
-            keepOpaque(400);
+            resizePreview = new ResizePreview(originalWidth, destinationWidth);
+            setClipToOutline(true);
+            invalidateOutline();
+            requestLayout();
+            invalidate();
         }
+
+
+
 
         /**
          * The stock plug-in fades some of its views out and back in when setNewSize() changes the
-         * layout. Remember the alpha of every view before the resize, then watch which views the
-         * plug-in actually fades and hold only those at their original alpha for a short window.
-         * Views that never change alpha are not touched. Call right before the size change.
+         * layout. Instead of forcing a fixed set of views opaque, remember the alpha of every view
+         * before the resize, then watch which views the plug-in actually fades and hold only those
+         * at their original alpha for a short window. Views that never change alpha are not touched.
+         * Must be called right before the size change that causes the fade.
          */
         private void beginFadeGuard() {
             if (tile == null) return;
@@ -428,119 +449,127 @@ final class NativePluginTile implements TileSource {
             invalidate();
         }
 
-        private Bitmap renderSnapshot(RenderNode content, int width, int height) {
-            try (ImageReader reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2,
-                    HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE | HardwareBuffer.USAGE_GPU_COLOR_OUTPUT)) {
-                HardwareRenderer renderer = new HardwareRenderer();
-                try {
-                    renderer.setOpaque(false);
-                    renderer.setSurface(reader.getSurface());
-                    renderer.setContentRoot(content);
-                    renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw();
-                    try (Image image = reader.acquireNextImage()) {
-                        if (image == null) return null;
-                        try (HardwareBuffer buffer = image.getHardwareBuffer()) {
-                            return buffer == null ? null : Bitmap.wrapHardwareBuffer(buffer, null);
-                        }
-                    }
-                } finally {
-                    renderer.destroy();
+
+
+        /** The live capsule: stock card edge at the left/top/bottom, the Host's right edge at the end. */
+        private RectF capsuleRect(RectF out, float inset) {
+            float scale = previewScale > 0 ? previewScale : 1f;
+            if (cardHeight > 0) {
+                float left = previewOffsetX + cardInsetX * scale;
+                float top = previewOffsetY + cardInsetY * scale;
+                out.set(left, top, getWidth() - left, top + cardHeight * scale);
+            } else {
+                out.set(0, 0, getWidth(), getHeight());
+            }
+            out.inset(inset, inset);
+            return out;
+        }
+
+        private void readCardInsets() {
+            cardHeight = 0;
+            CardMetrics metrics = api.cardMetrics();
+            if (metrics == null || owner == null || tile == null) return;
+            try {
+                if (!(metrics.card().invoke(owner, 0) instanceof View card)
+                        || card.getWidth() <= 0 || card.getHeight() <= 0) return;
+                float x = 0, y = 0;
+                View current = card;
+                while (current != tile && current.getParent() instanceof View parent) {
+                    x += current.getX();
+                    y += current.getY();
+                    current = parent;
                 }
-            } catch (RuntimeException unavailable) {
-                Log.d(ControlCentreModule.TAG, "Unable to retain the outgoing My Devices layout", unavailable);
-                return null;
+                if (current != tile || x < 0 || y < 0 || card.getHeight() > getHeight() / Math.max(.1f, previewScale) + 1
+                        || y > card.getHeight()) return;
+                cardInsetX = x;
+                cardInsetY = y;
+                cardHeight = card.getHeight();
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                cardHeight = 0;
             }
         }
 
-        @Override protected void dispatchDraw(Canvas canvas) {
-            ResizePreview preview = resizePreview;
-            if (preview == null || !canvas.isHardwareAccelerated()) {
-                super.dispatchDraw(canvas);
-                return;
-            }
-            int clip = canvas.save();
-            // Match the tile's pill shape so the right edge stays round while the size changes.
-            float radius = Math.min(getWidth(), getHeight()) / 2f;
-            pillClip.reset();
-            pillClip.addRoundRect(0, 0, getWidth(), getHeight(), radius, radius, Path.Direction.CW);
-            canvas.clipPath(pillClip);
-            if (preview.previous() == null) {
-                fitPreview(canvas, preview.startWidth());
-                super.dispatchDraw(canvas);
-                canvas.restoreToCount(clip);
-                return;
-            }
-            if (resizeMix < 1) {
-                Bitmap previous = preview.previous();
-                int saved = canvas.save();
-                fitPreview(canvas, previous.getWidth());
-                snapshotPaint.setAlpha(Math.round((1 - resizeMix) * 255));
-                canvas.drawBitmap(previous, 0f, 0f, snapshotPaint);
-                canvas.restoreToCount(saved);
-            }
-            if (resizeMix > 0) {
-                int layer = canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), Math.round(resizeMix * 255));
-                fitPreview(canvas, preview.endWidth());
-                super.dispatchDraw(canvas);
-                canvas.restoreToCount(layer);
-            }
-            canvas.restoreToCount(clip);
+        @Override protected void dispatchDraw(android.graphics.Canvas canvas) {
+            super.dispatchDraw(canvas);
+            if (resizePreview == null) return;
+            // The stock rim is cut off with the clipped card; redraw it along the live capsule.
+            capsuleRect(rimBounds, rim.getStrokeWidth() / 2f);
+            canvas.drawRoundRect(rimBounds, rimBounds.height() / 2f, rimBounds.height() / 2f, rim);
         }
 
-        private void fitPreview(Canvas canvas, int contentWidth) {
-            float scale = Math.min(1, getWidth() / (float) Math.max(1, contentWidth));
-            canvas.translate(0, (1 - scale) * getHeight() / 2);
-            canvas.scale(scale, scale);
-        }
-
-        private int previewViewportWidth(int width) {
-            if (resizePreview == null) return width;
-            return resizePreview.previous() == null ? resizePreview.startWidth() : resizePreview.endWidth();
+        @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            if (resizePreview != null) invalidateOutline();
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
             super.onMeasure(widthSpec, heightSpec);
             if (tile == null) return;
-            int width = previewViewportWidth(getMeasuredWidth());
+            int width = getMeasuredWidth();
             int height = getMeasuredHeight();
+            if (resizePreview != null) {
+                // Keep the pre-drag scale: the card is laid out at the live Host size divided by
+                // that scale, so icons/text keep their size and only the free space grows.
+                float scale = previewScale;
+                // The card keeps one fixed layout (the widest size) and only the capsule opening
+                // changes: icons and text stay where they are and are revealed or hidden.
+                int fixedWidth = Math.max(width, previewFixedWidth);
+                int nativeW = Math.max(1, Math.round((fixedWidth - 2 * previewOffsetX) / scale));
+                int nativeH = Math.max(1, Math.round((height - 2 * previewOffsetY) / scale));
+                if (tile.getMeasuredWidth() != nativeW || tile.getMeasuredHeight() != nativeH) {
+                    tile.measure(MeasureSpec.makeMeasureSpec(nativeW, MeasureSpec.EXACTLY),
+                            MeasureSpec.makeMeasureSpec(nativeH, MeasureSpec.EXACTLY));
+                }
+                tile.setPivotX(0f);
+                tile.setPivotY(0f);
+                tile.setScaleX(scale);
+                tile.setScaleY(scale);
+                tile.setTranslationX(previewOffsetX);
+                tile.setTranslationY(previewOffsetY);
+                return;
+            }
             int nativeWidth = Math.max(width, actualCardRight);
             int nativeHeight = Math.max(height, actualCardBottom);
             CardMetrics metrics = api.cardMetrics();
-            if (metrics != null && owner != null) {
-                try {
-                    Object nativeSize = metrics.size().newInstance(requestedSize.columns(), requestedSize.rows());
-                    Object constraints = metrics.layout().invoke(owner, nativeSize);
-                    if (constraints != null) {
-                        nativeWidth = Math.max(nativeWidth, (int) metrics.width().invoke(constraints));
-                        int top = metrics.top() == null ? 0 : Math.max(0, (int) metrics.top().invoke(constraints));
-                        nativeHeight = Math.max(nativeHeight, (int) metrics.height().invoke(constraints) + top);
+                if (metrics != null && owner != null) {
+                    try {
+                        Object nativeSize = metrics.size().newInstance(requestedSize.columns(), requestedSize.rows());
+                        Object constraints = metrics.layout().invoke(owner, nativeSize);
+                        if (constraints != null) {
+                            nativeWidth = Math.max(nativeWidth, (int) metrics.width().invoke(constraints));
+                            int top = metrics.top() == null ? 0 : Math.max(0, (int) metrics.top().invoke(constraints));
+                            nativeHeight = Math.max(nativeHeight, (int) metrics.height().invoke(constraints) + top);
+                        }
+                    } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                        // The mounted contents still provide a fallback for a missing metrics contract.
                     }
-                } catch (ReflectiveOperationException | RuntimeException unavailable) {
-                    // The mounted contents still provide a fallback for a missing metrics contract.
                 }
-            }
-            if (resizePreview == null && tile instanceof ViewGroup container) {
-                for (int i = 0; i < container.getChildCount(); i++) {
-                    View child = container.getChildAt(i);
-                    if (child.getVisibility() == GONE) continue;
-                    int childWidth = child.getMeasuredWidth(), childHeight = child.getMeasuredHeight();
-                    if (child.getLayoutParams() instanceof MarginLayoutParams margins) {
-                        childWidth += Math.max(0, margins.leftMargin) + Math.max(0, margins.rightMargin);
-                        childHeight += Math.max(0, margins.topMargin) + Math.max(0, margins.bottomMargin);
+                if (tile instanceof ViewGroup container) {
+                    for (int i = 0; i < container.getChildCount(); i++) {
+                        View child = container.getChildAt(i);
+                        if (child.getVisibility() == GONE) continue;
+                        int childWidth = child.getMeasuredWidth(), childHeight = child.getMeasuredHeight();
+                        if (child.getLayoutParams() instanceof MarginLayoutParams margins) {
+                            childWidth += Math.max(0, margins.leftMargin) + Math.max(0, margins.rightMargin);
+                            childHeight += Math.max(0, margins.topMargin) + Math.max(0, margins.bottomMargin);
+                        }
+                        nativeWidth = Math.max(nativeWidth, childWidth);
+                        nativeHeight = Math.max(nativeHeight, childHeight);
                     }
-                    nativeWidth = Math.max(nativeWidth, childWidth);
-                    nativeHeight = Math.max(nativeHeight, childHeight);
-                }
             }
             // Keep the stock card's own aspect ratio (the 4x1 card is a wide pill) and centre it,
             // rather than stretching X and Y independently, which squashes its contents.
+            if (tile.getMeasuredWidth() != nativeWidth || tile.getMeasuredHeight() != nativeHeight) {
+                tile.measure(MeasureSpec.makeMeasureSpec(nativeWidth, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(nativeHeight, MeasureSpec.EXACTLY));
+            }
+            tile.setPivotX(0);
+            tile.setPivotY(0);
+            // Outside preview preserve the native card aspect ratio. During preview the
+            // early branch above has already returned with scaleX/scaleY fixed at 1.
             float scale = Math.min(width / (float) Math.max(1, nativeWidth),
                     height / (float) Math.max(1, nativeHeight));
             if (!(scale > 0) || Float.isInfinite(scale)) scale = 1;
-            tile.measure(MeasureSpec.makeMeasureSpec(nativeWidth, MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(nativeHeight, MeasureSpec.EXACTLY));
-            tile.setPivotX(0);
-            tile.setPivotY(0);
             tile.setScaleX(scale);
             tile.setScaleY(scale);
             tile.setTranslationX(Math.max(0f, (width - nativeWidth * scale) / 2f));
@@ -549,6 +578,8 @@ final class NativePluginTile implements TileSource {
 
         @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
             super.onLayout(changed, left, top, right, bottom);
+            // Do not cache stale stock-card geometry during an active resize.
+            if (resizePreview != null) return;
             CardMetrics metrics = api.cardMetrics();
             if (tile == null || owner == null || metrics == null) return;
             try {
@@ -562,7 +593,7 @@ final class NativePluginTile implements TileSource {
                     current = parent;
                 }
                 if (current != tile) return;
-                int viewportWidth = previewViewportWidth(getWidth());
+                int viewportWidth = getWidth();
                 boolean wider = measuredRight > tile.getMeasuredWidth() && measuredRight < viewportWidth * 2;
                 boolean taller = measuredBottom > tile.getMeasuredHeight() && measuredBottom < getHeight() * 2;
                 if (wider) actualCardRight = measuredRight;
@@ -663,6 +694,7 @@ final class NativePluginTile implements TileSource {
             guardWindows = 0;
             alphaBaseline.clear();
             fadedViews.clear();
+            setClipToOutline(false);
             if (local != null) {
                 try {
                     if (owner != null) local.listen().invoke(owner, false);

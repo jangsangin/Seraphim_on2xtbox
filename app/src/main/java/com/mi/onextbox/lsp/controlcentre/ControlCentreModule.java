@@ -114,13 +114,13 @@ public final class ControlCentreModule {
             stage = "registering animation hooks";
             api.animation.install(this, this::swipeSession, hooks);
             api.widgets.install(this, hooks);
+            installTileDialogAnchors(loader, hooks);
             stage = "registering page gesture hooks";
             installGridPaging(loader, hooks);
             stage = "registering editor and panel lifecycle hooks";
             installRecommendedCatalog(api, hooks);
             installCatalogOverflow(api, hooks);
             installPluginEditing(api, hooks);
-            installDetailDialogFolderGuard(loader, hooks);
             hooks.add(hook(attach).intercept(chain -> {
                 Object result = chain.proceed();
                 ensureSession(api, chain.getThisObject());
@@ -199,30 +199,37 @@ public final class ControlCentreModule {
         }
     }
 
-    /** 꾹 눌러 뜨는 순정 상세 창이 열리고 닫힐 때 펼친 폴더를 숨기고 다시 보여주도록 알린다. */
-    private void installDetailDialogFolderGuard(ClassLoader loader, List<HookHandle> hooks) {
+    private void installTileDialogAnchors(ClassLoader loader, List<HookHandle> hooks) {
+        String name = "com.oplus.systemui.viewdialog.ui.animation.DetailAnimationManager";
         try {
-            Class<?> animator = loader.loadClass("com.oplus.systemui.viewdialog.ui.animation.DetailAnimationManager");
+            Class<?> animator = loader.loadClass(name);
             Class<?> callback = loader.loadClass(
                     "com.oplusos.systemui.common.viewdialog.model.ViewDialogAnimationManager$AnimationCallBack");
             Method open = animator.getMethod("showDetailFromView", View.class, int.class,
                     loader.loadClass("kotlin.jvm.functions.Function0"), callback);
             Method close = animator.getMethod("hideDetailToView", View.class, String.class, int.class);
             hooks.add(hook(open).intercept(chain -> {
-                notifyDetailDialog(true);
-                return chain.proceed();
+                View anchor = visibleTileAnchor(chain.getArg(0));
+                if (anchor == null) return chain.proceed();
+                return chain.proceed(new Object[]{anchor, chain.getArg(1), chain.getArg(2), chain.getArg(3)});
             }));
             hooks.add(hook(close).intercept(chain -> {
-                notifyDetailDialog(false);
-                return chain.proceed();
+                View anchor = visibleTileAnchor(chain.getArg(0));
+                if (anchor == null) return chain.proceed();
+                return chain.proceed(new Object[]{anchor, chain.getArg(1), chain.getArg(2)});
             }));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
-            log(Log.DEBUG, TAG, "Native detail dialog hook is unavailable", unavailable);
+            log(Log.DEBUG, TAG, "Native detail animation anchor is unavailable", unavailable);
         }
     }
 
-    private void notifyDetailDialog(boolean open) {
-        for (PanelSession session : sessions.values()) session.setDetailDialogOpen(open);
+    private View visibleTileAnchor(Object source) {
+        if (!(source instanceof View stock) || !(stock.getTag() instanceof String spec)) return null;
+        for (PanelSession session : sessions.values()) {
+            View anchor = session.dialogAnchor(stock, spec);
+            if (anchor != null && anchor != stock) return anchor;
+        }
+        return null;
     }
 
     private void installPluginEditing(PanelSession.Api api, List<HookHandle> hooks) {
