@@ -35,6 +35,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         final Method normalState, personalTiles, otherTiles, data, spec, tile, sendIntent;
         final Method specialMode, flowValue;
         final Object specialModeProvider;
+        final Object tileNameFlow;
+        final Method tileNameValue;
         final Constructor<?> removeIntent;
         final Object targetPersonal, targetOther;
         final NativeTile.Api tileApi;
@@ -43,13 +45,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         final ResizeSpring.Api resize;
         final PanelAnimation animation;
         final NativeReflow reflow;
-        final ClassLoader loader;
-        // ColorOS "타일 이름 표시" 설정(없으면 null → 항상 표시)
-        final Object tileNameFlow;
-        final Method tileNameValue;
 
         Api(ClassLoader loader) throws ReflectiveOperationException {
-            this.loader = loader;
             controller = loader.loadClass(QS + "OplusQSRootViewComponent");
             root = ControlCentreModule.field(controller.getSuperclass(), "mView");
             stub = ControlCentreModule.field(controller, "stub");
@@ -108,33 +105,26 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             specialModeProvider = companion.getClass().getMethod("getInstance").invoke(companion);
             specialMode = special.getMethod("getSuperPowerSaveMode");
             flowValue = specialMode.getReturnType().getMethod("getValue");
+            Object names = null;
+            Method nameValue = null;
+            try {
+                Class<?> nameState = loader.loadClass(CUSTOM + "viewmodel.OplusSeparateTileNameState");
+                Object singleton = nameState.getField("Companion").get(null);
+                Object instance = singleton.getClass().getMethod("getInstance").invoke(singleton);
+                Method showNames = nameState.getMethod("getEnableShowTileName");
+                nameValue = showNames.getReturnType().getMethod("getValue");
+                names = showNames.invoke(instance);
+            } catch (ReflectiveOperationException | LinkageError unavailable) {
+                Log.d(ControlCentreModule.TAG, "Stock tile name setting unavailable", unavailable);
+            }
+            tileNameFlow = names;
+            tileNameValue = nameValue;
             tileApi = new NativeTile.Api(loader);
             pluginTiles = NativePluginTile.Api.resolve(loader, data.getDeclaringClass());
             widgets = new NativeWidgets.Api(loader, viewModel.getType(), stub.getType());
             resize = ResizeSpring.Api.resolve(loader);
             animation = new PanelAnimation(loader, controller, personalComponent.getType(), otherComponent.getType());
             reflow = NativeReflow.resolve(loader, personalComponent.getType());
-            Object nameFlow = null;
-            Method nameValue = null;
-            try {
-                Class<?> names = loader.loadClass(CUSTOM + "viewmodel.OplusSeparateTileNameState");
-                Object owner;
-                try {
-                    Object holder = names.getField("Companion").get(null);
-                    owner = holder.getClass().getMethod("getInstance").invoke(holder);
-                } catch (ReflectiveOperationException noCompanion) {
-                    owner = names.getField("INSTANCE").get(null);
-                }
-                Method enabled = owner.getClass().getMethod("getEnableShowTileName");
-                nameFlow = enabled.invoke(owner);
-                nameValue = enabled.getReturnType().getMethod("getValue");
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
-                Log.d(ControlCentreModule.TAG, "Stock tile name setting unavailable", unavailable);
-                nameFlow = null;
-                nameValue = null;
-            }
-            tileNameFlow = nameFlow;
-            tileNameValue = nameValue;
         }
     }
 
@@ -142,14 +132,13 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     private final Api api;
     private final Object controller, model, stub, personalMotion, otherMotion;
+    private final GridPreferences gridPreferences;
     private final FrameLayout root;
     private final ViewGroup tilePanel;
-    private final View personal, other, landscapeOther, indicator;
+    private final View personal, other, landscapeOther, indicator, indicatorDots, bottomIndicator;
     private final TileGrid.Pager scroll;
     private final TileGrid grid;
     private final NativeWidgets.SliderPair sliderPair;
-    private final GridPreferences preferences;
-    private final GridPreferences landscapePreferences;
     private final SharedPreferences settings;
     private final KeyguardManager keyguard;
     private final Rect box = new Rect();
@@ -160,10 +149,12 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private final int swipeOverflowTag;
     private Map<String, Entry> entries = Map.of();
     private Object lastState;
-    private final Set<Class<?>> skippedTileTypes = new HashSet<>();
     private NativePluginTile localDevice;
-    private boolean stockEditing;
+    private final Set<Class<?>> skippedTileTypes = new HashSet<>();
     private boolean active;
+    // The ONextBox "tile names" switch (the stock ColorOS name setting no longer decides).
+    private boolean tileNames = true;
+    private boolean stockEditing;
     private boolean closed;
     private boolean landscape;
     private String lastGridStatus;
@@ -176,6 +167,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private int normalTop;
     private int originalPersonalAccessibility, originalOtherAccessibility;
     private int personalVisibility, otherVisibility, landscapeOtherVisibility, indicatorVisibility;
+    private int indicatorDotsVisibility, bottomIndicatorVisibility;
     private int landscapeOtherAccessibility;
     private boolean originalClipChildren;
     private boolean originalClipPadding, nativeHorizontalSwipe;
@@ -196,21 +188,21 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         swipeOverflowTag = other.getResources().getIdentifier(PanelAnimation.SWIPE_OVERFLOW_TAG,
                 "id", "com.android.systemui");
         indicator = (View) api.indicator.get(controller);
+        indicatorDots = findStockView(indicator, "qs_page_indicator");
+        bottomIndicator = findStockView(root, "bottom_page_indicator");
         model = api.viewModel.get(personalController);
         Context context = root.getContext();
         sliderPair = NativeWidgets.SliderPair.create(api.widgets, other.getContext(), model);
         keyguard = context.getSystemService(KeyguardManager.class);
         Context storage = context.createDeviceProtectedStorageContext();
         this.settings = settings;
-        preferences = new GridPreferences(storage.getSharedPreferences(
+        gridPreferences = new GridPreferences(storage.getSharedPreferences(
                 "immo.controlcentre.systemui", Context.MODE_PRIVATE));
-        landscapePreferences = new GridPreferences(storage.getSharedPreferences(
-                "immo.controlcentre.systemui.landscape", Context.MODE_PRIVATE));
-        grid = new TileGrid(context, preferences, this::remove, api.resize, api.reflow,
+        grid = new TileGrid(context, gridPreferences, this::remove, api.resize, api.reflow,
                 api.reflow == null ? null : api.reflow.animator(personalController),
-                this::isLockScreenShowing, this::requestUnlock);
-        grid.useStockLabels(api.loader);
+                this::isLockScreenShowing, this::requestUnlock, api.controller.getClassLoader(), root);
         scroll = new TileGrid.Pager(context);
+        scroll.setStockSettingsButton(findStockView(root, "quicksettings_settings_button"));
         scroll.setId(View.generateViewId());
         scroll.addView(grid, new FrameLayout.LayoutParams(-1, -2));
         mountParams = (ViewGroup.MarginLayoutParams) api.mountLayout.newInstance(0, 0);
@@ -218,7 +210,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         api.mountRight.setInt(mountParams, 0);
         api.mountTop.setInt(mountParams, 0);
         settingsListener = (preferences, key) -> {
-            if (key == null || PanelSettings.ENABLED.equals(key) || PanelSettings.CASCADE.equals(key)) {
+            if (key == null || PanelSettings.ENABLED.equals(key) || PanelSettings.CASCADE.equals(key)
+                    || PanelSettings.APPEARANCE.equals(key) || PanelSettings.WIDE_FOLDERS.equals(key)
+                    || PanelSettings.TILE_NAMES.equals(key)) {
                 root.post(applySettings);
             }
         };
@@ -233,6 +227,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         try {
             enabled = settings.getBoolean(PanelSettings.ENABLED, false);
             openingCascade = Math.max(0, Math.min(200, settings.getInt(PanelSettings.CASCADE, 100))) / 100f;
+            grid.setAppearance(PanelSettings.readAppearance(settings));
+            grid.setWideFolders(settings.getBoolean(PanelSettings.WIDE_FOLDERS, false));
+            tileNames = settings.getBoolean(PanelSettings.TILE_NAMES, true);
         } catch (RuntimeException error) {
             Log.w(ControlCentreModule.TAG, "Unable to read the grid setting", error);
         }
@@ -243,8 +240,10 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     @Override public boolean onPreDraw() {
         if (closed) return true;
         try {
-            // 닫히는 중(스와이프·홈 등)이면 펼친 폴더 카드가 패널보다 오래 남지 않게 바로 걷어낸다.
-            if (api.closing.getBoolean(controller)) grid.collapseFolderForPanelClose();
+            // Back gesture or swipe-up: close an expanded folder together with the panel.
+            if (api.closing.getBoolean(controller)) {
+                grid.collapseFolderForPanelClose(!api.editing.getBoolean(controller));
+            }
             String blocked = null;
             if (!enabled) blocked = "disabled in remote preferences";
             else if (isLockScreenShowing() && api.unlockFromQuickSettings == null) {
@@ -266,8 +265,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 normalTop = 0;
                 landscape = landscapeNow;
                 grid.setProfile(landscape ? new TileLayout(6, 4)
-                                : new TileLayout(TileLayout.COLUMNS, TileLayout.ROWS_PER_PAGE),
-                        landscape ? landscapePreferences : preferences);
+                        : new TileLayout(TileLayout.COLUMNS, TileLayout.ROWS_PER_PAGE));
                 scroll.resetPosition();
             }
             Object state = api.normalState.invoke(model);
@@ -301,28 +299,32 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 if (!horizontalSwipe) deactivate();
                 return true;
             }
-            int width = Math.min(root.getWidth() - 2 * dp(32),
+            int width = Math.min(root.getWidth() - (landscape ? 0 : 2 * dp(32)),
                     tilePanel.getWidth() - tilePanel.getPaddingLeft() - tilePanel.getPaddingRight());
             if (width <= 0) {
                 reportGridStatus("waiting for a nonzero panel width");
                 return true;
             }
             int topMargin = Math.max(0, top - tilePanel.getPaddingTop());
-            if (mountParams.topMargin != topMargin || mountParams.height != bottom - top
+            int viewportHeight = bottom - top;
+            // Match the native panel's drawing area while measuring rows inside the resting insets.
+            int drawingHeight = Math.max(viewportHeight, root.getHeight() - panelTop - top);
+            scroll.setViewportHeight(viewportHeight);
+            if (mountParams.topMargin != topMargin || mountParams.height != drawingHeight
                     || mountParams.width != width) {
                 mountParams.topMargin = topMargin;
-                mountParams.height = bottom - top;
+                mountParams.height = drawingHeight;
                 mountParams.width = width;
                 if (active) scroll.setLayoutParams(mountParams);
             }
             boolean locked = isLockScreenShowing();
             scroll.setCatalogOpen(adding);
             grid.setLocked(locked);
-            grid.setTileNames(stockTileNamesEnabled());
+            grid.setTileNames(tileNames);
             grid.setEditing(editing && !adding && !landscape && !locked);
             activate();
-            reportGridStatus(locked ? "active on lock screen, actions require unlock" : "active");
             grid.refreshPluginHosts(root.isShown() && tilePanel.isShown(), editing);
+            reportGridStatus(locked ? "active on lock screen" : "active");
             grid.setListening(root.isShown() && tilePanel.isShown());
             if (root.isShown()) mirrorVerticalRows(editing, resting);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
@@ -373,8 +375,18 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         return Math.round(root.getResources().getDisplayMetrics().density * value);
     }
 
+    private static View findStockView(View parent, String name) {
+        int id = parent.getResources().getIdentifier(name, "id", "com.android.systemui");
+        return id == 0 ? null : parent.findViewById(id);
+    }
+
     boolean hasSwipeTargets(Object owner) {
         return owner == controller && active && enabled;
+    }
+
+    View dialogAnchor(View stock, String spec) {
+        if (!active || !enabled || !root.isShown() || stock.getRootView() != root.getRootView()) return null;
+        return grid.dialogAnchor(spec);
     }
 
     Object controller() { return controller; }
@@ -396,7 +408,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 return false;
             }
             if (!entries.containsKey(source.id())) {
-                preferences.setCatalogDevice(source.defaultSize());
+                gridPreferences.setCatalogDevice(source.defaultSize());
                 Log.i(ControlCentreModule.TAG, "Added My Devices to the grid at "
                         + source.defaultSize().columns() + "x" + source.defaultSize().rows());
                 localDevice = source;
@@ -415,7 +427,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     boolean wantsGridSwipe(MotionEvent event) {
-        return active && scroll.wantsPageSwipe(event);
+        return active && (grid.hasFolderTouch(event) || scroll.wantsPageSwipe(event));
     }
 
     void setNativeHorizontalSwipe(boolean activeSwipe) {
@@ -535,6 +547,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 landscapeOther.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             }
             indicatorVisibility = indicator.getVisibility();
+            if (landscape && indicatorDots != null) indicatorDotsVisibility = indicatorDots.getVisibility();
+            if (landscape && bottomIndicator != null) bottomIndicatorVisibility = bottomIndicator.getVisibility();
             originalClipChildren = tilePanel.getClipChildren();
             originalClipPadding = tilePanel.getClipToPadding();
             tilePanel.setClipChildren(false);
@@ -551,6 +565,10 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             landscapeOtherVisibility = hideStock(landscapeOther, landscapeOtherVisibility);
         }
         indicatorVisibility = hideStock(indicator, indicatorVisibility);
+        if (landscape) {
+            if (indicatorDots != null) indicatorDotsVisibility = hideStock(indicatorDots, indicatorDotsVisibility);
+            if (bottomIndicator != null) bottomIndicatorVisibility = hideStock(bottomIndicator, bottomIndicatorVisibility);
+        }
     }
 
     private int hideStock(View stock, int original) {
@@ -579,6 +597,10 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             landscapeOther.setImportantForAccessibility(landscapeOtherAccessibility);
         }
         indicator.setVisibility(indicatorVisibility);
+        if (landscape) {
+            if (indicatorDots != null) indicatorDots.setVisibility(indicatorDotsVisibility);
+            if (bottomIndicator != null) bottomIndicator.setVisibility(bottomIndicatorVisibility);
+        }
         grid.resetHorizontalTargets();
         grid.setListening(false);
     }
@@ -597,7 +619,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private void readTiles(Object state) throws ReflectiveOperationException {
         Map<String, Entry> next = new LinkedHashMap<>();
         readEntries(state, next);
-        TileLayout.Span deviceSize = preferences.catalogDevice();
+        TileLayout.Span deviceSize = gridPreferences.catalogDevice();
         if (deviceSize != null && !next.containsKey(NativePluginTile.DEVICE_SPEC)) {
             if (localDevice == null && api.pluginTiles != null) {
                 try {
@@ -668,31 +690,17 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         try {
             if (api.editing.getBoolean(controller) && !api.adding.getBoolean(controller)) {
                 if (entry.source() == localDevice) {
-                    preferences.setCatalogDevice(null);
+                    gridPreferences.setCatalogDevice(null);
                     localDevice = null;
                     lastState = null;
                     root.invalidate();
                 } else {
                     api.sendIntent.invoke(model, api.removeIntent.newInstance(entry.data()), entry.target());
                 }
-                if (entry.source() instanceof NativePluginTile) {
-                    preferences.setPluginSize(id, null);
-                    landscapePreferences.setPluginSize(id, null);
-                }
-            } else {
-                Log.w(ControlCentreModule.TAG, "Tile removal ignored outside stock edit mode: " + id);
+                if (entry.source() instanceof NativePluginTile) gridPreferences.setPluginSize(id, null);
             }
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(ControlCentreModule.TAG, "Unable to remove a tile", error);
-        }
-    }
-
-    private boolean stockTileNamesEnabled() {
-        if (api.tileNameFlow == null) return true;
-        try {
-            return !Boolean.FALSE.equals(api.tileNameValue.invoke(api.tileNameFlow));
-        } catch (ReflectiveOperationException | RuntimeException error) {
-            return true;
         }
     }
 }

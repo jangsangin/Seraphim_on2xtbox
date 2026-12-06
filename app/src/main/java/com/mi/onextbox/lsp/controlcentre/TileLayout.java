@@ -1,7 +1,9 @@
 package com.mi.onextbox.lsp.controlcentre;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -64,6 +66,27 @@ final class TileLayout {
         return placements;
     }
 
+    List<Cell> reflowFromPortrait(List<Span> spans, List<Position> portraitPositions, Set<Integer> controls) {
+        List<Integer> order = new ArrayList<>(spans.size());
+        for (int i = 0; i < spans.size(); i++) order.add(i);
+        order.sort(Comparator.<Integer>comparingInt(i -> controls.contains(i) ? 0 : 1)
+                .thenComparingInt(i -> portraitRank(portraitPositions.get(i))));
+        List<Cell> placements = new ArrayList<>(Collections.nCopies(spans.size(), null));
+        // A smaller tile may fill a gap left by an earlier tile spanning several cells.
+        for (int index : order) {
+            Cell cell = firstFree(spans.get(index), placements, 0, MAX_SAVED_ROWS);
+            if (cell == null) throw new IllegalStateException("Quick settings grid is full");
+            placements.set(index, cell);
+        }
+        return placements;
+    }
+
+    private static int portraitRank(Position position) {
+        if (position == null || position.row() < 0 || position.row() >= MAX_SAVED_ROWS
+                || position.column() < 0 || position.column() >= COLUMNS) return Integer.MAX_VALUE;
+        return position.row() * COLUMNS + position.column();
+    }
+
     private Cell firstFree(Span span, List<Cell> occupied, int start, int rowLimit) {
         for (int row = start / columns; row <= rowLimit - span.rows(); row++) {
             for (int column = row == start / columns ? start % columns : 0;
@@ -101,6 +124,114 @@ final class TileLayout {
                 && b.column() < a.column() + a.span().columns()
                 && a.row() < b.row() + b.span().rows()
                 && b.row() < a.row() + a.span().rows();
+    }
+
+    List<Cell> createFolder(List<Cell> occupied, Cell target, Cell dragged) {
+        int targetIndex = occupied.indexOf(target);
+        if (targetIndex < 0) return null;
+        int firstRow = page(target) * rowsPerPage;
+        int endRow = firstRow + rowsPerPage;
+        List<Cell> nearby = new ArrayList<>();
+        List<Cell> elsewhere = new ArrayList<>();
+        for (int row = firstRow; row < endRow - 1; row++) {
+            for (int column = 0; column < columns - 1; column++) {
+                Cell candidate = new Cell(new Position(column, row), Span.LARGE);
+                if (!isWithinGrid(candidate)) continue;
+                (overlaps(candidate, target) ? nearby : elsewhere).add(candidate);
+            }
+        }
+        Comparator<Cell> preference = Comparator
+                .comparingInt((Cell candidate) -> folderConflicts(occupied, target, candidate))
+                .thenComparingInt(candidate -> overlaps(candidate, dragged) ? 0 : 1)
+                .thenComparingInt(candidate -> Math.abs(candidate.row() - target.row())
+                        + Math.abs(candidate.column() - target.column()));
+        nearby.sort(preference);
+        elsewhere.sort(preference);
+
+        List<Cell> positions = placeFolderOnPage(occupied, targetIndex, nearby, false);
+        if (positions != null) return positions;
+        positions = placeFolderOnPage(occupied, targetIndex, nearby, true);
+        if (positions != null) return positions;
+        positions = placeFolderOnPage(occupied, targetIndex, elsewhere, false);
+        if (positions != null) return positions;
+        positions = placeFolderOnPage(occupied, targetIndex, elsewhere, true);
+        if (positions != null) return positions;
+        return nearby.isEmpty() ? null : afterMove(occupied, target, nearby.get(0));
+    }
+
+    private int folderConflicts(List<Cell> occupied, Cell target, Cell folder) {
+        int conflicts = 0;
+        for (Cell cell : occupied) {
+            if (!cell.equals(target) && overlaps(cell, folder)) conflicts++;
+        }
+        return conflicts;
+    }
+
+    private List<Cell> placeFolderOnPage(List<Cell> occupied, int targetIndex, List<Cell> candidates,
+                                         boolean repack) {
+        for (Cell folder : candidates) {
+            List<Cell> positions = new ArrayList<>(occupied);
+            positions.set(targetIndex, folder);
+            List<Integer> movable = new ArrayList<>();
+            int used = area(folder);
+            for (int i = 0; i < occupied.size(); i++) {
+                if (i == targetIndex) continue;
+                Cell cell = occupied.get(i);
+                if (page(cell) != page(folder)) continue;
+                used += area(cell);
+                if (repack || overlaps(cell, folder)) {
+                    positions.set(i, null);
+                    movable.add(i);
+                }
+            }
+            if (used > columns * rowsPerPage) return null;
+            movable.sort(Comparator.comparingInt((Integer i) -> -area(occupied.get(i))));
+            if (placeFolderNeighbors(occupied, positions, movable, 0, page(folder), new HashSet<>())) {
+                return positions;
+            }
+        }
+        return null;
+    }
+
+    private static int area(Cell cell) { return cell.span().columns() * cell.span().rows(); }
+
+    private boolean placeFolderNeighbors(List<Cell> occupied, List<Cell> positions, List<Integer> movable,
+                                         int next, int page, Set<Long> tried) {
+        if (next == movable.size()) return true;
+        if (!tried.add(folderPageMask(positions, page))) return false;
+        int index = movable.get(next);
+        Cell original = occupied.get(index);
+        int firstRow = page * rowsPerPage;
+        List<Cell> options = new ArrayList<>();
+        for (int row = firstRow; row <= firstRow + rowsPerPage - original.span().rows(); row++) {
+            for (int column = 0; column <= columns - original.span().columns(); column++) {
+                Cell candidate = new Cell(new Position(column, row), original.span());
+                if (isFree(candidate, positions, null)) options.add(candidate);
+            }
+        }
+        options.sort(Comparator.comparingInt(cell -> Math.abs(cell.row() - original.row())
+                + Math.abs(cell.column() - original.column())));
+        for (Cell option : options) {
+            positions.set(index, option);
+            if (placeFolderNeighbors(occupied, positions, movable, next + 1, page, tried)) return true;
+            // Once only the 1×1 tiles remain, every free cell is interchangeable for fit.
+            if (area(original) == 1) break;
+        }
+        positions.set(index, null);
+        return false;
+    }
+
+    private long folderPageMask(List<Cell> positions, int page) {
+        long mask = 0;
+        for (Cell cell : positions) {
+            if (cell == null || page(cell) != page) continue;
+            for (int row = pageRow(cell); row < pageRow(cell) + cell.span().rows(); row++) {
+                for (int col = cell.column(); col < cell.column() + cell.span().columns(); col++) {
+                    mask |= 1L << (row * columns + col);
+                }
+            }
+        }
+        return mask;
     }
 
     static Span resizeDetent(Span current, Set<Span> sizes, float columns, float rows) {
@@ -189,29 +320,7 @@ final class TileLayout {
     List<Cell> afterMove(List<Cell> occupied, Cell original, Cell target) {
         int towardOriginX = Integer.signum(original.column() - target.column());
         int towardOriginY = Integer.signum(original.row() - target.row());
-        List<Cell> pushed = displace(occupied, original, target, towardOriginX, towardOriginY);
-        return pushed != null ? pushed : reorder(occupied, original, target);
-    }
-
-    // 가까운 빈칸으로 밀어낼 수 없을 때: 겹친 타일부터 화면 순서대로 뒤쪽 빈자리로 흘려 보낸다.
-    private List<Cell> reorder(List<Cell> occupied, Cell original, Cell target) {
-        int self = occupied.indexOf(original);
-        if (self < 0 || !isWithinGrid(target)) return null;
-        List<Cell> placements = new ArrayList<>(occupied.size());
-        for (int i = 0; i < occupied.size(); i++) placements.add(null);
-        placements.set(self, target);
-        List<Integer> order = new ArrayList<>();
-        for (int i = 0; i < occupied.size(); i++) if (i != self) order.add(i);
-        order.sort(Comparator.comparingInt(i -> rank(occupied.get(i))));
-        for (int index : order) {
-            Cell old = occupied.get(index);
-            Cell destination = isFree(old, placements, null) ? old
-                    : firstFree(old.span(), placements, rank(old), MAX_SAVED_ROWS);
-            if (destination == null) destination = firstFree(old.span(), placements, 0, MAX_SAVED_ROWS);
-            if (destination == null) return null;
-            placements.set(index, destination);
-        }
-        return placements;
+        return displace(occupied, original, target, towardOriginX, towardOriginY);
     }
 
     private List<Cell> displace(List<Cell> occupied, Cell original, Cell target,

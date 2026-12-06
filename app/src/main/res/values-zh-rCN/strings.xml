@@ -2610,4 +2610,8 @@
     <string name="np_state_off">已关闭</string>
     <string name="control_centre_grid_title">控制中心自由布局</string>
     <string name="control_centre_grid_summary">将上方区域和磁贴区域合并为一个网格。点按铅笔后拖动磁贴可移动，拖动右下角手柄可调整大小。重启 SystemUI 后生效</string>
+    <string name="control_centre_grid_tile_names_title">控制中心磁贴名称</string>
+    <string name="control_centre_grid_tile_names_summary">在紧凑磁贴下方显示名称，展开文件夹内的磁贴同样适用。立即生效</string>
+    <string name="control_centre_grid_wide_folders_title">宽文件夹</string>
+    <string name="control_centre_grid_wide_folders_summary">展开文件夹时以两列宽磁贴代替紧凑磁贴。下次展开文件夹时生效</string>
 </resources>

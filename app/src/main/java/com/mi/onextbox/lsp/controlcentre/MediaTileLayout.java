@@ -22,12 +22,21 @@ final class MediaTileLayout extends FrameLayout {
     static final class Api {
         private final Constructor<?> constructor;
         private final Field left, top;
+        private final java.lang.reflect.Method resetCover;
 
         Api(ClassLoader loader) throws ReflectiveOperationException {
             Class<?> type = loader.loadClass("androidx.constraintlayout.widget.ConstraintLayout$LayoutParams");
             constructor = type.getConstructor(int.class, int.class);
             left = type.getField("leftToLeft");
             top = type.getField("topToTop");
+            java.lang.reflect.Method reset = null;
+            try {
+                reset = loader.loadClass("com.oplus.systemui.qs.media.OplusQsBaseMediaPanelView")
+                        .getMethod("resetCoverImg");
+            } catch (ReflectiveOperationException | LinkageError unavailable) {
+                // The default cover resource also works on older media panels.
+            }
+            resetCover = reset;
         }
 
         ViewGroup.MarginLayoutParams createParams() throws ReflectiveOperationException {
@@ -100,8 +109,12 @@ final class MediaTileLayout extends FrameLayout {
         geometry = null;
     }
 
-    View visiblePlayer() {
-        return large != null && span.equals(TileLayout.Span.FULL_LARGE) ? large : player;
+    float applyRadius(NativeTile.NativeOutline outline, java.lang.reflect.Method background,
+                      float requested, float fallback) throws ReflectiveOperationException {
+        float normal = outline.apply(background.invoke(player), requested, fallback);
+        if (large == null) return normal;
+        float expanded = outline.apply(background.invoke(large), requested, fallback);
+        return showingStockLarge ? expanded : normal;
     }
 
     boolean excludesFromLaunch(View view) {
@@ -191,7 +204,26 @@ final class MediaTileLayout extends FrameLayout {
                 android.util.Log.w(ControlCentreModule.TAG, "Unable to place media controls", error);
             }
         }
+        if (resizing || usesCustomLayout()) ensureCover(player, elements[COVER]);
+        if (largeAlpha > 0) ensureCover(large, find(large, "oplus_media_cover_image"));
         super.onMeasure(widthSpec, heightSpec);
+    }
+
+    private void ensureCover(View owner, View view) {
+        if (!(view instanceof android.widget.ImageView cover)) return;
+        if (cover.getDrawable() == null && api.resetCover != null) {
+            try {
+                api.resetCover.invoke(owner);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Try the native resource if this variant cannot reset the image.
+            }
+        }
+        if (cover.getDrawable() == null) {
+            int id = getResources().getIdentifier("ic_oplus_media_panel_cover_default",
+                    "drawable", "com.android.systemui");
+            if (id != 0) cover.setImageResource(id);
+        }
+        if (cover.getDrawable() != null && cover.getVisibility() != VISIBLE) cover.setVisibility(VISIBLE);
     }
 
     private void updateArtworkLight(int width, int height) {
@@ -243,6 +275,10 @@ final class MediaTileLayout extends FrameLayout {
                     : size.equals(TileLayout.Span.LARGE) ? measureStock(player, elements, width, height)
                     : size.columns() == TileLayout.COLUMNS ? wide(width, height, size.rows() == 2)
                     : compact(width, height, size);
+            if (layouts[i][COVER] == null) {
+                layouts[i][COVER] = size.columns() == TileLayout.COLUMNS
+                        ? wide(width, height, size.rows() == 2)[COVER] : compact(width, height, size)[COVER];
+            }
         }
         return new MediaResizeGeometry(layouts, unit, pitch);
     }
@@ -359,7 +395,7 @@ final class MediaTileLayout extends FrameLayout {
                 place(child, frame.left(), frame.top(), frame.width(), frame.height());
                 float visibility = resizing && i != COVER && artwork != null
                         ? frame.visibilityOutside(artwork, clearance) : 1;
-                child.setTransitionAlpha(resizing ? frame.alpha() * visibility : 1);
+                child.setTransitionAlpha(resizing && i != COVER ? frame.alpha() * visibility : 1);
             }
         }
     }

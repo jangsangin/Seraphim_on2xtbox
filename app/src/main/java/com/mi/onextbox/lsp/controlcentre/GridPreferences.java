@@ -7,6 +7,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -17,8 +18,6 @@ final class GridPreferences {
     private final Map<String, TileLayout.Position> positions = new HashMap<>();
     private final Set<String> manuallyPlaced = new HashSet<>();
     private final List<String> legacyOrder = new ArrayList<>();
-    // 폴더 id → 들어 있는 타일 id (순서 유지)
-    private final Map<String, List<String>> folders = new java.util.LinkedHashMap<>();
 
     GridPreferences(SharedPreferences preferences) {
         this.preferences = preferences;
@@ -55,42 +54,6 @@ final class GridPreferences {
         } catch (JSONException ignored) {
             legacyOrder.clear();
         }
-        try {
-            JSONObject savedFolders = new JSONObject(preferences.getString("folders", "{}"));
-            savedFolders.keys().forEachRemaining(id -> {
-                JSONArray members = savedFolders.optJSONArray(id);
-                if (members == null) return;
-                List<String> list = new ArrayList<>();
-                for (int i = 0; i < members.length(); i++) {
-                    String member = members.optString(i, null);
-                    if (member != null && !list.contains(member)) list.add(member);
-                }
-                if (list.size() >= 2) folders.put(id, list);
-            });
-        } catch (JSONException ignored) {
-            folders.clear();
-        }
-    }
-
-    Map<String, List<String>> folders() {
-        Map<String, List<String>> copy = new java.util.LinkedHashMap<>();
-        folders.forEach((id, members) -> copy.put(id, new ArrayList<>(members)));
-        return copy;
-    }
-
-    void saveFolders(Map<String, List<String>> next) {
-        if (folders.equals(next)) return;
-        JSONObject saved = new JSONObject();
-        try {
-            for (Map.Entry<String, List<String>> entry : next.entrySet()) {
-                saved.put(entry.getKey(), new JSONArray(entry.getValue()));
-            }
-        } catch (JSONException impossible) {
-            throw new IllegalStateException(impossible);
-        }
-        folders.clear();
-        next.forEach((id, members) -> folders.put(id, new ArrayList<>(members)));
-        preferences.edit().putString("folders", saved.toString()).apply();
     }
 
     TileLayout.Span size(String id, TileLayout.Span fallback) {
@@ -128,6 +91,42 @@ final class GridPreferences {
     TileLayout.Position position(String id) { return positions.get(id); }
     boolean manuallyPlaced(String id) { return manuallyPlaced.contains(id); }
     List<String> legacyOrder() { return legacyOrder; }
+
+    Map<String, List<String>> folders() {
+        Map<String, List<String>> result = new LinkedHashMap<>();
+        JSONObject saved = new JSONObject();
+        try {
+            saved = new JSONObject(preferences.getString("folders", "{}"));
+        } catch (JSONException ignored) {
+            // A damaged folder list leaves the individual tiles available.
+        }
+        JSONObject folders = saved;
+        saved.keys().forEachRemaining(id -> {
+            JSONArray members = folders.optJSONArray(id);
+            if (members == null || !id.startsWith("folder:")) return;
+            List<String> ids = new ArrayList<>();
+            for (int i = 0; i < members.length(); i++) {
+                String member = members.optString(i);
+                if (!member.isEmpty() && !ids.contains(member)) ids.add(member);
+            }
+            if (ids.size() >= 2) result.put(id, ids);
+        });
+        return result;
+    }
+
+    void saveFolders(Map<String, List<String>> folders) {
+        JSONObject saved = new JSONObject();
+        try {
+            for (var entry : folders.entrySet()) saved.put(entry.getKey(), new JSONArray(entry.getValue()));
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        preferences.edit().putString("folders", saved.toString()).apply();
+    }
+
+    void setFolderPosition(String id, TileLayout.Position position) {
+        positions.put(id, position);
+    }
 
     void saveLayout(Map<String, TileLayout.Cell> layout, Set<String> manual) {
         Map<String, TileLayout.Span> newSizes = new HashMap<>(sizes);

@@ -2559,4 +2559,8 @@
     <string name="np_state_off">Tắt</string>
     <string name="control_centre_grid_title">Lưới Trung tâm điều khiển</string>
     <string name="control_centre_grid_summary">Gộp vùng trên và vùng ô thành một lưới. Nhấn bút chì, kéo ô để di chuyển và kéo tay nắm ở góc dưới bên phải để đổi kích thước. Áp dụng sau khi khởi động lại SystemUI</string>
+    <string name="control_centre_grid_tile_names_title">Tên ô trong Trung tâm điều khiển</string>
+    <string name="control_centre_grid_tile_names_summary">Hiển thị tên bên dưới các ô nhỏ, kể cả ô trong thư mục đang mở. Áp dụng ngay</string>
+    <string name="control_centre_grid_wide_folders_title">Thư mục rộng</string>
+    <string name="control_centre_grid_wide_folders_summary">Mở thư mục với các ô rộng chia hai cột thay vì ô gọn. Áp dụng từ lần mở thư mục tiếp theo</string>
 </resources>

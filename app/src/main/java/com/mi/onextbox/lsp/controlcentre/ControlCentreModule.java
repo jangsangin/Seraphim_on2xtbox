@@ -5,6 +5,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.MotionEvent;
+import android.view.View;
 import android.widget.FrameLayout;
 import com.mi.onextbox.lsp.compat.ModernHookRuntime;
 import com.mi.onextbox.lsp.compat.ModernHotReloadSession;
@@ -113,6 +114,7 @@ public final class ControlCentreModule {
             stage = "registering animation hooks";
             api.animation.install(this, this::swipeSession, hooks);
             api.widgets.install(this, hooks);
+            installTileDialogAnchors(loader, hooks);
             stage = "registering page gesture hooks";
             installGridPaging(loader, hooks);
             stage = "registering editor and panel lifecycle hooks";
@@ -195,6 +197,39 @@ public final class ControlCentreModule {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             log(Log.WARN, TAG, "Unable to attach grid", error);
         }
+    }
+
+    private void installTileDialogAnchors(ClassLoader loader, List<HookHandle> hooks) {
+        String name = "com.oplus.systemui.viewdialog.ui.animation.DetailAnimationManager";
+        try {
+            Class<?> animator = loader.loadClass(name);
+            Class<?> callback = loader.loadClass(
+                    "com.oplusos.systemui.common.viewdialog.model.ViewDialogAnimationManager$AnimationCallBack");
+            Method open = animator.getMethod("showDetailFromView", View.class, int.class,
+                    loader.loadClass("kotlin.jvm.functions.Function0"), callback);
+            Method close = animator.getMethod("hideDetailToView", View.class, String.class, int.class);
+            hooks.add(hook(open).intercept(chain -> {
+                View anchor = visibleTileAnchor(chain.getArg(0));
+                if (anchor == null) return chain.proceed();
+                return chain.proceed(new Object[]{anchor, chain.getArg(1), chain.getArg(2), chain.getArg(3)});
+            }));
+            hooks.add(hook(close).intercept(chain -> {
+                View anchor = visibleTileAnchor(chain.getArg(0));
+                if (anchor == null) return chain.proceed();
+                return chain.proceed(new Object[]{anchor, chain.getArg(1), chain.getArg(2)});
+            }));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            log(Log.DEBUG, TAG, "Native detail animation anchor is unavailable", unavailable);
+        }
+    }
+
+    private View visibleTileAnchor(Object source) {
+        if (!(source instanceof View stock) || !(stock.getTag() instanceof String spec)) return null;
+        for (PanelSession session : sessions.values()) {
+            View anchor = session.dialogAnchor(stock, spec);
+            if (anchor != null && anchor != stock) return anchor;
+        }
+        return null;
     }
 
     private void installPluginEditing(PanelSession.Api api, List<HookHandle> hooks) {

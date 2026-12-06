@@ -1,14 +1,76 @@
 package com.mi.onextbox.lsp.controlcentre;
 
+import android.content.SharedPreferences;
+import java.util.List;
+
 /**
- * Keys of the Control Centre grid in ONextBox's LSPosed preferences (written by the ONextBox app, read in
- * SystemUI). The Yamada app's own settings screen, hot-reload requests and reset are not part of ONextBox.
+ * Keys and values of the Control Centre grid in ONextBox's LSPosed preferences (written by the ONextBox app,
+ * read in SystemUI). The Yamada app's own settings screen, hot-reload requests and reset are not part of
+ * ONextBox, so only the keys and the parsing of the stored values live here. Keys that the ONextBox app does
+ * not write fall back to their defaults (stock radii, 100% icons, normal-width folders, names shown).
  */
 public final class PanelSettings {
     /** Grid on/off: the ONextBox "Control Centre grid" switch. */
     public static final String ENABLED = "systemui_control_centre_grid_enabled";
     /** Opening cascade in percent (0..200); absent means 100, the system cascade. */
     public static final String CASCADE = "systemui_control_centre_grid_cascade";
+    /** Tile corner radii and icon size, stored as "radius,r0,r1,r2,r3,r4,r5,iconPercent". */
+    public static final String APPEARANCE = "systemui_control_centre_grid_appearance";
+    /** Open folders at the full width of the grid. */
+    public static final String WIDE_FOLDERS = "systemui_control_centre_grid_wide_folders";
+    /** Show the stock tile names under the compact tiles (and under folder members); absent means on. */
+    public static final String TILE_NAMES = "systemui_control_centre_grid_tile_names";
+
+    private static final String RADIUS_FORMAT = "radius,";
+    // 900 is divisible by both the old 90-degree scale and the 100-percent scale.
+    private static final int MAX_RADIUS = 900;
+
+    public record Appearance(List<Integer> radii, int iconPercent) {
+        float radiusFraction(TileLayout.Span span) {
+            int index = span == null ? -1 : TileLayout.SIZES.indexOf(span);
+            int radius = index >= 0 ? radii.get(index) : -1;
+            return radius < 0 ? -1 : radius / (float) MAX_RADIUS;
+        }
+
+        public float radiusPercent(int index) {
+            int radius = radii.get(index);
+            return radius < 0 ? -1 : radius / 9f;
+        }
+
+        public Appearance withRadiusPercent(int index, int percent) {
+            List<Integer> updated = new java.util.ArrayList<>(radii);
+            updated.set(index, percent < 0 ? -1 : Math.min(100, percent) * 9);
+            return new Appearance(List.copyOf(updated), iconPercent);
+        }
+    }
+    static final Appearance DEFAULT_APPEARANCE = new Appearance(List.of(-1, -1, -1, -1, -1, -1), 100);
 
     private PanelSettings() {}
+
+    public static Appearance defaultAppearance() { return DEFAULT_APPEARANCE; }
+
+    static Appearance readAppearance(SharedPreferences preferences) {
+        String stored = preferences.getString(APPEARANCE, "");
+        boolean radiusFormat = stored.startsWith(RADIUS_FORMAT);
+        String[] fields = (radiusFormat ? stored.substring(RADIUS_FORMAT.length()) : stored).split(",");
+        if (fields.length != 7 && (radiusFormat || fields.length != 9)) return DEFAULT_APPEARANCE;
+        try {
+            List<Integer> radii = new java.util.ArrayList<>(6);
+            for (int i = 0; i < 6; i++) {
+                int value = Integer.parseInt(fields[i]);
+                radii.add(radiusFormat ? boundedRadius(value) : legacyRadius(value));
+            }
+            if (fields.length == 9 && "1".equals(fields[6])) {
+                java.util.Collections.fill(radii, Math.max(0, legacyRadius(Integer.parseInt(fields[7]))));
+            }
+            return new Appearance(List.copyOf(radii),
+                    Math.max(75, Math.min(150, Integer.parseInt(fields[fields.length - 1]))));
+        } catch (NumberFormatException invalid) {
+            return DEFAULT_APPEARANCE;
+        }
+    }
+
+    private static int boundedRadius(int radius) { return radius < 0 ? -1 : Math.min(MAX_RADIUS, radius); }
+
+    private static int legacyRadius(int value) { return value < 0 ? -1 : Math.min(90, value) * 10; }
 }

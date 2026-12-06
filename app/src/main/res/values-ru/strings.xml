@@ -2566,4 +2566,8 @@
     <string name="np_state_off">Выкл.</string>
     <string name="control_centre_grid_title">Свободная сетка Центра управления</string>
     <string name="control_centre_grid_summary">Объединяет верхнюю область и область плиток в одну сетку. Нажмите карандаш, перетащите плитку, чтобы переместить её, или потяните маркер в правом нижнем углу, чтобы изменить размер. Применяется после перезапуска SystemUI</string>
+    <string name="control_centre_grid_tile_names_title">Названия плиток Центра управления</string>
+    <string name="control_centre_grid_tile_names_summary">Показывать название под каждой компактной плиткой, в том числе внутри открытой папки. Применяется сразу</string>
+    <string name="control_centre_grid_wide_folders_title">Широкие папки</string>
+    <string name="control_centre_grid_wide_folders_summary">Открывать папки с широкими плитками в два столбца вместо компактных. Применяется при следующем открытии папки</string>
 </resources>

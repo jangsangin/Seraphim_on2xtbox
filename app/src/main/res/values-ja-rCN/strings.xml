@@ -2559,4 +2559,8 @@
     <string name="np_state_off">オフ</string>
     <string name="control_centre_grid_title">コントロールセンターの自由配置</string>
     <string name="control_centre_grid_summary">上部エリアとタイルエリアを1つのグリッドにまとめます。鉛筆をタップしてタイルをドラッグすると移動、右下のハンドルをドラッグするとサイズ変更できます。SystemUI の再起動後に適用されます</string>
+    <string name="control_centre_grid_tile_names_title">コントロールセンターのタイル名表示</string>
+    <string name="control_centre_grid_tile_names_summary">小さいタイルの下に名前を表示します。開いたフォルダ内のタイルも同様です。すぐに反映されます</string>
+    <string name="control_centre_grid_wide_folders_title">ワイドフォルダ</string>
+    <string name="control_centre_grid_wide_folders_summary">フォルダを開いたとき、タイルをコンパクトではなく2列のワイド表示にします。次にフォルダを開いたときから反映されます</string>
 </resources>

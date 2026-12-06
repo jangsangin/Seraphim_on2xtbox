@@ -53,6 +53,9 @@ final class NativeWidgets {
         private final Map<View, WeakReference<MediaTileLayout>> launchElements = new WeakHashMap<>();
         private final Map<View, MediaSeekbarAppearance> largeAppearances = new WeakHashMap<>();
         private final Map<View, Float> sliderWidths = new WeakHashMap<>();
+        private final Map<ProgressBar, SliderContour> sliderContours = new WeakHashMap<>();
+        private final Map<View, Float> sliderRadii = new WeakHashMap<>();
+        private final Map<View, Float> stockSliderRadii = new WeakHashMap<>();
 
         Api(ClassLoader loader, Class<?> model, Class<?> stub) throws ReflectiveOperationException {
             String holder = "com.oplus.systemui.plugins.qs.customize.view.viewholder.";
@@ -167,9 +170,13 @@ final class NativeWidgets {
         void install(ControlCentreModule module, List<HookHandle> hooks) {
             installHorizontalSliderHooks(module, hooks);
             if (setSliderRadius != null) hooks.add(module.hook(setSliderRadius).intercept(chain -> {
-                Float widthProgress = sliderWidths.get(chain.getThisObject());
-                if (widthProgress == null || widthProgress == 0) return chain.proceed();
+                View view = (View) chain.getThisObject();
+                Float widthProgress = sliderWidths.get(view);
                 float stockRadius = (float) chain.getArg(0);
+                if (widthProgress != null) stockSliderRadii.put(view, stockRadius);
+                Float requested = sliderRadii.get(view);
+                if (requested != null) return chain.proceed(new Object[]{requested});
+                if (widthProgress == null || widthProgress == 0) return chain.proceed();
                 return chain.proceed(new Object[]{stockRadius * (1f - .21f * widthProgress)});
             }));
             hooks.add(module.hook(normalMediaLayout).intercept(chain -> {
@@ -251,10 +258,28 @@ final class NativeWidgets {
                 Class<?> mirror = loader.loadClass(
                         "com.oplus.systemui.statusbar.policy.OplusQsBrightnessSliderMirrorController");
                 Method show = mirror.getMethod("showMirror", View.class);
-                hooks.add(module.hook(show).intercept(chain ->
-                        horizontalSlider(chain.getArg(0)) ? null : chain.proceed()));
+                Field container = inheritedField(mirror, "mBrightnessMirror");
+                hooks.add(module.hook(show).intercept(chain -> {
+                    if (horizontalSlider(chain.getArg(0))) return null;
+                    float ratio = sliderContourRatio(chain.getArg(0));
+                    Object result = chain.proceed();
+                    if (container.get(chain.getThisObject()) instanceof View root) {
+                        applySliderContour(findSliderLayout(root), ratio, false);
+                    }
+                    return result;
+                }));
             } catch (ReflectiveOperationException | LinkageError unavailable) {
-                Log.w(ControlCentreModule.TAG, "Horizontal brightness mirror adapter unavailable", unavailable);
+                Log.w(ControlCentreModule.TAG, "Brightness mirror adapter unavailable", unavailable);
+            }
+            Method draw = optionalMethod(sliderSeekBar.getReturnType(), "onDraw", Canvas.class);
+            if (draw != null) {
+                hooks.add(module.hook(draw).intercept(chain -> {
+                    ProgressBar bar = (ProgressBar) chain.getThisObject();
+                    SliderContour contour = sliderContours.get(bar);
+                    if (contour == null || bar.getWidth() == 0 || bar.getHeight() == 0) return chain.proceed();
+                    contour.drawNative((Canvas) chain.getArg(0), bar, sliderMaterial);
+                    return null;
+                }));
             }
             try {
                 Class<?> manager = loader.loadClass("com.oplus.systemui.qs.slider.OplusQsSliderDetailAnimationManager");
@@ -269,8 +294,77 @@ final class NativeWidgets {
                 hooks.add(module.hook(hide).intercept(chain -> horizontalSlider(chain.getArg(0))
                         ? chain.proceed(new Object[]{null, chain.getArg(1), chain.getArg(2)})
                         : chain.proceed()));
+                Class<?> pair = loader.loadClass("kotlin.Pair");
+                Method animationViews = manager.getDeclaredMethod("getAnimationViews", View.class, pair);
+                Method source = animationViews.getReturnType().getMethod("getFromSlider");
+                Method detail = animationViews.getReturnType().getMethod("getDetailSlider");
+                hooks.add(module.hook(animationViews).intercept(chain -> {
+                    Object result = chain.proceed();
+                    if (result != null) {
+                        applySliderContour(detail.invoke(result), sliderContourRatio(source.invoke(result)), true);
+                    }
+                    return result;
+                }));
             } catch (ReflectiveOperationException | LinkageError unavailable) {
                 Log.w(ControlCentreModule.TAG, "Horizontal slider detail adapter unavailable", unavailable);
+            }
+        }
+
+        private static Field inheritedField(Class<?> type, String name) throws NoSuchFieldException {
+            for (Class<?> owner = type; owner != null; owner = owner.getSuperclass()) {
+                try {
+                    return ControlCentreModule.field(owner, name);
+                } catch (NoSuchFieldException absent) {
+                    // The mirror container belongs to a base controller on some builds.
+                }
+            }
+            throw new NoSuchFieldException(name);
+        }
+
+        private View findSliderLayout(View root) {
+            if (sliderSeekBar.getDeclaringClass().isInstance(root)) return root;
+            if (root instanceof ViewGroup group) {
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    View slider = findSliderLayout(group.getChildAt(i));
+                    if (slider != null) return slider;
+                }
+            }
+            return null;
+        }
+
+        private static float sliderContourRatio(Object candidate) {
+            if (candidate instanceof View slider && slider.getParent() instanceof SliderFrame frame
+                    && !frame.horizontal && frame.squircle) {
+                return frame.customRadius / Math.max(1, Math.min(frame.getWidth(), frame.getHeight()));
+            }
+            return -1;
+        }
+
+        private void applySliderContour(Object slider, float ratio, boolean detail) {
+            if (slider == null) return;
+            try {
+                if (!(sliderSeekBar.invoke(slider) instanceof ProgressBar bar)) return;
+                SliderContour current = sliderContours.get(bar);
+                if (current != null && current.ratio == ratio && current.detail == detail) return;
+                if (current != null) current.release();
+                if (ratio < 0) {
+                    sliderContours.remove(bar);
+                } else {
+                    SliderContour contour = new SliderContour(ratio);
+                    contour.detail = detail;
+                    contour.layout = new WeakReference<>((View) slider);
+                    sliderContours.put(bar, contour);
+                    bar.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                        @Override public void onViewAttachedToWindow(View view) {}
+                        @Override public void onViewDetachedFromWindow(View view) {
+                            contour.release();
+                            view.removeOnAttachStateChangeListener(this);
+                        }
+                    });
+                }
+                bar.invalidate();
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                Log.d(ControlCentreModule.TAG, "Transient slider contour unavailable", unavailable);
             }
         }
 
@@ -481,6 +575,7 @@ final class NativeWidgets {
         }
         @Override public boolean removable() { return false; }
         @Override public boolean nativeTouch(TileLayout.Span span) { return true; }
+        @Override public boolean nativeTouchOnKeyguard() { return brightness; }
         @Override public boolean reuseViewOnResize() { return true; }
 
         @Override public View resizeContent(View view) {
@@ -495,6 +590,24 @@ final class NativeWidgets {
         @Override public void updateShape(View view, float widthProgress) {
             SliderFrame frame = (SliderFrame) view;
             api.sliderWidths.put(frame.slider, frame.horizontal ? 0f : widthProgress);
+        }
+
+        void setRadius(View view, float radius, boolean squircle) {
+            SliderFrame frame = (SliderFrame) view;
+            frame.setRadius(radius, squircle);
+            if (api.setSliderRadius == null) return;
+            Float requested = radius >= 0 && !frame.horizontal ? radius : null;
+            Float previous = requested == null ? api.sliderRadii.remove(frame.slider)
+                    : api.sliderRadii.put(frame.slider, requested);
+            if (java.util.Objects.equals(previous, requested)) return;
+            Float stock = api.stockSliderRadii.get(frame.slider);
+            if (stock == null) stock = requested;
+            if (stock == null) return;
+            try {
+                api.setSliderRadius.invoke(frame.slider, stock);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // The next native layout can still apply the radius via the hook.
+            }
         }
 
         @Override public void resizeView(View view, TileLayout.Span span) {
@@ -546,6 +659,8 @@ final class NativeWidgets {
             frame.setHorizontal(false);
             frame.removeView(frame.slider);
             api.sliderWidths.remove(frame.slider);
+            api.sliderRadii.remove(frame.slider);
+            api.stockSliderRadii.remove(frame.slider);
             holder = null;
             if (acquiredFromPair) {
                 pair.release();
@@ -587,15 +702,102 @@ final class NativeWidgets {
             }
         }
 
-        Drawable create(Method method, SliderFrame host, Rect bounds, float radius)
-                throws ReflectiveOperationException {
+        Drawable create(Method method, View host, View slider, Rect bounds, float radius,
+                        float weight, boolean detail) throws ReflectiveOperationException {
             if (method.getParameterCount() == 1) return (Drawable) method.invoke(manager, host);
-            Object withStroke = stroke.invoke(host.slider);
+            boolean withStroke = Boolean.TRUE.equals(stroke.invoke(slider));
             if (method.getParameterCount() == 5) {
-                return (Drawable) method.invoke(manager, host, bounds, radius, 0f, withStroke);
+                return (Drawable) method.invoke(manager, host, bounds, radius, weight, withStroke);
             }
-            return (Drawable) method.invoke(manager, host, bounds, radius, 0f,
-                    withStroke, false, 1f);
+            return (Drawable) method.invoke(manager, host, bounds, radius, weight,
+                    withStroke, detail, 1f);
+        }
+    }
+
+    private static float sliderFraction(ProgressBar bar) {
+        if (bar == null) return 0;
+        float fraction = (bar.getProgress() - bar.getMin()) / (float) Math.max(1, bar.getMax() - bar.getMin());
+        return Math.max(0, Math.min(1, fraction));
+    }
+
+    private static final class SliderContour {
+        final float ratio;
+        private final Path path = new Path();
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int width, height;
+        private boolean detail;
+        private WeakReference<View> layout;
+        private final Rect nativeBounds = new Rect();
+        private Drawable nativeTrack, nativeFill;
+
+        SliderContour(float ratio) { this.ratio = ratio; }
+
+        void drawNative(Canvas canvas, ProgressBar bar, HorizontalSliderMaterial material) {
+            int w = bar.getWidth(), h = bar.getHeight();
+            View owner = layout == null ? null : layout.get();
+            if (material != null && owner != null && (nativeTrack == null || w != width || h != height)) {
+                release();
+                nativeBounds.set(0, 0, w, h);
+                float radius = Math.min(w, h) * ratio;
+                try {
+                    nativeTrack = material.create(material.background(), bar, owner, nativeBounds, radius, 3, detail);
+                    nativeFill = material.create(material.fill(), bar, owner, nativeBounds, radius, 3, detail);
+                    if (nativeTrack != null) nativeTrack.setBounds(nativeBounds);
+                    if (nativeFill != null) nativeFill.setBounds(nativeBounds);
+                } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                    release();
+                }
+            }
+            draw(canvas, w, h, sliderFraction(bar), nativeTrack, nativeFill,
+                    material != null && material.fill().getParameterCount() != 1);
+        }
+
+        void release() {
+            if (nativeTrack != null) nativeTrack.setVisible(false, false);
+            if (nativeFill != null) nativeFill.setVisible(false, false);
+            nativeTrack = nativeFill = null;
+        }
+
+        void draw(Canvas canvas, int w, int h, float fraction, Drawable track, Drawable fill, boolean shapedFill) {
+            if (w != width || h != height) {
+                width = w;
+                height = h;
+                updatePath(path, w, h, Math.min(w, h) * ratio);
+            }
+            paint.setStyle(Paint.Style.FILL);
+            if (track != null) track.draw(canvas);
+            else {
+                paint.setColor(0xd02e3036);
+                canvas.drawPath(path, paint);
+            }
+            if (fraction > 0) {
+                int fillClip = canvas.save();
+                canvas.clipRect(0, h * (1 - fraction), w, h);
+                if (fill != null) {
+                    if (!shapedFill) canvas.clipPath(path);
+                    fill.draw(canvas);
+                } else {
+                    paint.setColor(0xfff4f6fb);
+                    canvas.drawPath(path, paint);
+                }
+                canvas.restoreToCount(fillClip);
+            }
+        }
+
+        static void updatePath(Path path, float w, float h, float radius) {
+            path.reset();
+            float r = Math.min(radius, Math.min(w, h) / 2);
+            float control = r * .84f;
+            path.moveTo(r, 0);
+            path.lineTo(w - r, 0);
+            path.cubicTo(w - r + control, 0, w, r - control, w, r);
+            path.lineTo(w, h - r);
+            path.cubicTo(w, h - r + control, w - r + control, h, w - r, h);
+            path.lineTo(r, h);
+            path.cubicTo(r - control, h, 0, h - r + control, 0, h - r);
+            path.lineTo(0, r);
+            path.cubicTo(0, r - control, r - control, 0, r, 0);
+            path.close();
         }
     }
 
@@ -605,11 +807,14 @@ final class NativeWidgets {
         private final HorizontalSliderMaterial material;
         private final Matrix touchTransform = new Matrix();
         private final Rect trackBounds = new Rect();
+        private final Rect iconBounds = new Rect();
         private final Path trackShape = new Path();
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private Drawable track, fill;
         private boolean materialFailed;
-        private boolean horizontal;
+        private boolean horizontal, squircle;
+        private SliderContour contour;
+        private float customRadius = -1;
 
         SliderFrame(View slider, View icon, ProgressBar progress, HorizontalSliderMaterial material,
                 TileLayout.Span span) {
@@ -627,9 +832,31 @@ final class NativeWidgets {
         void setHorizontal(boolean horizontal) {
             if (this.horizontal == horizontal) return;
             this.horizontal = horizontal;
-            if (!horizontal) releaseMaterial();
+            releaseMaterial();
             requestLayout();
             invalidate();
+        }
+
+        void setRadius(float radius, boolean squircle) {
+            if (customRadius == radius && this.squircle == squircle) return;
+            customRadius = radius;
+            this.squircle = squircle;
+            releaseMaterial();
+            updateTrackShape();
+            invalidate();
+        }
+
+        private float trackRadius() { return customRadius < 0 ? getHeight() / 2f : customRadius; }
+
+        private void updateTrackShape() {
+            trackShape.reset();
+            float w = getWidth(), h = getHeight();
+            float radius = trackRadius();
+            if (horizontal || !squircle) {
+                trackShape.addRoundRect(0, 0, w, h, radius, radius, Path.Direction.CW);
+                return;
+            }
+            contour = new SliderContour(radius / Math.max(1, Math.min(w, h)));
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -645,48 +872,60 @@ final class NativeWidgets {
                 // Translate the input axis only. Native drawing and blur stay in screen coordinates.
                 touchTransform.setRotate(-90);
                 touchTransform.postTranslate(0, getWidth());
-                trackBounds.set(0, 0, getWidth(), getHeight());
-                trackShape.reset();
-                float radius = getHeight() / 2f;
-                trackShape.addRoundRect(0, 0, getWidth(), getHeight(), radius, radius, Path.Direction.CW);
             }
+            trackBounds.set(0, 0, getWidth(), getHeight());
+            updateTrackShape();
             if (changed) releaseMaterial();
         }
 
         @Override protected void dispatchDraw(Canvas canvas) {
-            if (!horizontal) {
+            if (!horizontal && !squircle) {
                 super.dispatchDraw(canvas);
                 return;
             }
             if (trackBounds.isEmpty()) return;
             ensureMaterial();
-            float fraction = progress == null ? 0 : (progress.getProgress() - progress.getMin())
-                    / (float) Math.max(1, progress.getMax() - progress.getMin());
-            float filled = getWidth() * Math.max(0, Math.min(1, fraction));
-            float radius = getHeight() / 2f;
+            float fraction = sliderFraction(progress);
+            if (!horizontal && contour != null) {
+                contour.draw(canvas, getWidth(), getHeight(), fraction, track, fill,
+                        material != null && material.fill().getParameterCount() != 1);
+                drawSliderIcon(canvas);
+                return;
+            }
+            int trackClip = canvas.save();
+            canvas.clipPath(trackShape);
             if (track != null) {
                 track.draw(canvas);
             } else {
                 paint.setColor(0x663b414a);
-                canvas.drawRoundRect(0, 0, getWidth(), getHeight(), radius, radius, paint);
+                canvas.drawPath(trackShape, paint);
             }
-            if (filled > 0) {
+            if (fraction > 0) {
                 int save = canvas.save();
-                canvas.clipRect(0, 0, filled, getHeight());
-                canvas.clipPath(trackShape);
+                if (horizontal) canvas.clipRect(0, 0, getWidth() * fraction, getHeight());
+                else canvas.clipRect(0, getHeight() * (1 - fraction), getWidth(), getHeight());
                 if (fill != null) {
                     fill.draw(canvas);
                 } else {
                     paint.setColor(0xfff4f6fb);
-                    canvas.drawRect(0, 0, filled, getHeight(), paint);
+                    canvas.drawPath(trackShape, paint);
                 }
                 canvas.restoreToCount(save);
             }
-            if (icon != null && icon.getWidth() > 0 && icon.getHeight() > 0) {
+            canvas.restoreToCount(trackClip);
+            drawSliderIcon(canvas);
+        }
+
+        private void drawSliderIcon(Canvas canvas) {
+            if (icon != null && icon.isShown() && icon.getWidth() > 0 && icon.getHeight() > 0) {
                 int save = canvas.save();
-                float left = radius - icon.getWidth() / 2f;
-                float top = radius - icon.getHeight() / 2f;
-                canvas.translate(left, top);
+                if (horizontal) {
+                    canvas.translate((getHeight() - icon.getWidth()) / 2f, (getHeight() - icon.getHeight()) / 2f);
+                } else {
+                    iconBounds.set(0, 0, icon.getWidth(), icon.getHeight());
+                    offsetDescendantRectToMyCoords(icon, iconBounds);
+                    canvas.translate(iconBounds.left, iconBounds.top);
+                }
                 icon.draw(canvas);
                 canvas.restoreToCount(save);
             }
@@ -695,8 +934,10 @@ final class NativeWidgets {
         private void ensureMaterial() {
             if (material == null || materialFailed || track != null || !isAttachedToWindow()) return;
             try {
-                track = material.create(material.background(), this, trackBounds, getHeight() / 2f);
-                fill = material.create(material.fill(), this, trackBounds, getHeight() / 2f);
+                float radius = trackRadius();
+                float weight = horizontal ? 0 : 3;
+                track = material.create(material.background(), this, slider, trackBounds, radius, weight, false);
+                fill = material.create(material.fill(), this, slider, trackBounds, radius, weight, false);
                 for (Drawable layer : new Drawable[]{track, fill}) {
                     if (layer == null) continue;
                     layer.setCallback(this);
@@ -725,7 +966,7 @@ final class NativeWidgets {
 
         @Override public void onDescendantInvalidated(View child, View target) {
             super.onDescendantInvalidated(child, target);
-            if (horizontal) invalidate();
+            if (horizontal || squircle) invalidate();
         }
 
         @Override protected void onDetachedFromWindow() {
@@ -792,12 +1033,11 @@ final class NativeWidgets {
             ((MediaTileLayout) view).setSpan(span);
         }
 
-        float cornerRadius(View view, float fallback) {
-            if (api.mediaBackground == null || templates.squareMaterial == null) return fallback;
+        float cornerRadius(View view, float requested, float fallback) {
+            if (api.mediaBackground == null || templates.outline == null) return fallback;
             try {
-                Object drawable = api.mediaBackground.invoke(((MediaTileLayout) view).visiblePlayer());
-                Object path = templates.squareMaterial.pathProvider().invoke(drawable);
-                return (float) templates.squareMaterial.mediaRadius().invoke(path, drawable);
+                return ((MediaTileLayout) view).applyRadius(templates.outline, api.mediaBackground,
+                        requested, fallback);
             } catch (ReflectiveOperationException | RuntimeException error) {
                 return fallback;
             }
