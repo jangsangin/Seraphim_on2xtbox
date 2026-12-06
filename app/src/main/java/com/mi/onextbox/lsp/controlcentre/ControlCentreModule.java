@@ -5,6 +5,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.MotionEvent;
+import android.view.View;
 import android.widget.FrameLayout;
 import com.mi.onextbox.lsp.compat.ModernHookRuntime;
 import com.mi.onextbox.lsp.compat.ModernHotReloadSession;
@@ -119,6 +120,7 @@ public final class ControlCentreModule {
             installRecommendedCatalog(api, hooks);
             installCatalogOverflow(api, hooks);
             installPluginEditing(api, hooks);
+            installDetailDialogFolderGuard(loader, hooks);
             hooks.add(hook(attach).intercept(chain -> {
                 Object result = chain.proceed();
                 ensureSession(api, chain.getThisObject());
@@ -195,6 +197,32 @@ public final class ControlCentreModule {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             log(Log.WARN, TAG, "Unable to attach grid", error);
         }
+    }
+
+    /** 꾹 눌러 뜨는 순정 상세 창이 열리고 닫힐 때 펼친 폴더를 숨기고 다시 보여주도록 알린다. */
+    private void installDetailDialogFolderGuard(ClassLoader loader, List<HookHandle> hooks) {
+        try {
+            Class<?> animator = loader.loadClass("com.oplus.systemui.viewdialog.ui.animation.DetailAnimationManager");
+            Class<?> callback = loader.loadClass(
+                    "com.oplusos.systemui.common.viewdialog.model.ViewDialogAnimationManager$AnimationCallBack");
+            Method open = animator.getMethod("showDetailFromView", View.class, int.class,
+                    loader.loadClass("kotlin.jvm.functions.Function0"), callback);
+            Method close = animator.getMethod("hideDetailToView", View.class, String.class, int.class);
+            hooks.add(hook(open).intercept(chain -> {
+                notifyDetailDialog(true);
+                return chain.proceed();
+            }));
+            hooks.add(hook(close).intercept(chain -> {
+                notifyDetailDialog(false);
+                return chain.proceed();
+            }));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            log(Log.DEBUG, TAG, "Native detail dialog hook is unavailable", unavailable);
+        }
+    }
+
+    private void notifyDetailDialog(boolean open) {
+        for (PanelSession session : sessions.values()) session.setDetailDialogOpen(open);
     }
 
     private void installPluginEditing(PanelSession.Api api, List<HookHandle> hooks) {

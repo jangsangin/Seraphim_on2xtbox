@@ -240,11 +240,34 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         root.invalidate();
     }
 
+    private volatile boolean detailDialogOpen;
+    private volatile long detailOpenedAt;
+
+    /** 순정 상세 창이 열리고 닫힐 때 불린다: 열리면 펼친 폴더를 숨기고, 닫히면 다시 보여준다. */
+    void setDetailDialogOpen(boolean open) {
+        detailDialogOpen = open;
+        if (open) detailOpenedAt = android.os.SystemClock.uptimeMillis();
+        grid.post(() -> {
+            if (open) grid.hideFolderForDialog();
+            else grid.showFolderAfterDialog();
+        });
+    }
+
     @Override public boolean onPreDraw() {
         if (closed) return true;
         try {
+            boolean closingNow = api.closing.getBoolean(controller);
+            if (detailDialogOpen) {
+                // 닫힘 훅을 거치지 않고 상세 창이 사라진 경우(바깥 터치 등)를 대비한 보험.
+                long elapsed = android.os.SystemClock.uptimeMillis() - detailOpenedAt;
+                if ((!closingNow && (boolean) api.fullyExpanded.invoke(controller) && elapsed > 700) || elapsed > 8000) {
+                    detailDialogOpen = false;
+                    grid.showFolderAfterDialog();
+                }
+            }
             // 닫히는 중(스와이프·홈 등)이면 펼친 폴더 카드가 패널보다 오래 남지 않게 바로 걷어낸다.
-            if (api.closing.getBoolean(controller)) grid.collapseFolderForPanelClose();
+            // 상세 창이 떠 있는 동안에는 폴더를 닫지 않고 숨겼다가 다시 보여준다.
+            if (closingNow && !detailDialogOpen) grid.collapseFolderForPanelClose();
             String blocked = null;
             if (!enabled) blocked = "disabled in remote preferences";
             else if (isLockScreenShowing() && api.unlockFromQuickSettings == null) {

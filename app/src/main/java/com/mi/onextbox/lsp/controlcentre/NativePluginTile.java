@@ -19,6 +19,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.Consumer;
@@ -257,7 +258,9 @@ final class NativePluginTile implements TileSource {
         if (host.resizePreview == null) return;
         host.resizePreview = null;
         host.requestedSize = size;
+        host.beginFadeGuard();
         host.syncSize();
+        host.keepOpaque(400);
         host.requestLayout();
         host.invalidate();
     }
@@ -295,6 +298,15 @@ final class NativePluginTile implements TileSource {
         private final Path pillClip = new Path();
         private ResizePreview resizePreview;
         private float resizeMix;
+        // Fade guard: alpha of every view in the stock card right before setNewSize(), plus the
+        // views that were actually seen fading afterwards. Only those views are held in place.
+        private final Map<View, Float> alphaBaseline = new WeakHashMap<>();
+        private final Set<View> fadedViews = Collections.newSetFromMap(new WeakHashMap<>());
+        private int guardWindows;
+        // The only view the stock plug-in was seen fading (logcat: com.android.systemui:id/row_layout).
+        // Resolved by name, never by number, so it survives firmware updates. If the name cannot be
+        // resolved, every view that fades is held instead.
+        private Integer fadeViewId;
         private TileLayout.Span requestedSize;
         // Unknown until the first mount: the stock plug-in may still hold another size (for example a
         // 4x1 layout from before), so the requested size is always applied once when it is mounted.
@@ -330,7 +342,90 @@ final class NativePluginTile implements TileSource {
             resizePreview = new ResizePreview(snapshot, originalWidth, destinationWidth);
             resizeMix = 0;
             requestedSize = destination;
+            beginFadeGuard();
             syncSize();
+            keepOpaque(400);
+        }
+
+        /**
+         * The stock plug-in fades some of its views out and back in when setNewSize() changes the
+         * layout. Remember the alpha of every view before the resize, then watch which views the
+         * plug-in actually fades and hold only those at their original alpha for a short window.
+         * Views that never change alpha are not touched. Call right before the size change.
+         */
+        private void beginFadeGuard() {
+            if (tile == null) return;
+            if (guardWindows == 0) {
+                alphaBaseline.clear();
+                fadedViews.clear();
+            }
+            recordAlpha(tile);
+        }
+
+        private void recordAlpha(View view) {
+            // putIfAbsent: a view already recorded by a running window may be mid-fade now.
+            alphaBaseline.putIfAbsent(view, view.getAlpha());
+            if (view instanceof ViewGroup group) {
+                for (int i = 0; i < group.getChildCount(); i++) recordAlpha(group.getChildAt(i));
+            }
+        }
+
+        private String resourceName(View view) {
+            if (view.getId() == View.NO_ID) return "none";
+            try {
+                return view.getResources().getResourcePackageName(view.getId()) + ":id/"
+                        + view.getResources().getResourceEntryName(view.getId());
+            } catch (RuntimeException unavailable) {
+                return "?";
+            }
+        }
+
+        private int fadeViewId() {
+            if (fadeViewId == null) {
+                fadeViewId = tile == null ? 0 : tile.getResources().getIdentifier(
+                        "row_layout", "id", "com.android.systemui");
+            }
+            return fadeViewId;
+        }
+
+        private void holdFadedViews(View view) {
+            // A view that appeared after the snapshot has no baseline; assume it is meant to be opaque.
+            Float recorded = alphaBaseline.get(view);
+            float expected = recorded != null ? recorded : 1f;
+            int target = fadeViewId();
+            if ((target == 0 || view.getId() == target) && view.getAlpha() != expected) {
+                if (fadedViews.add(view)) {
+                    Log.d(ControlCentreModule.TAG, "Stock plug-in fades " + view.getClass().getName()
+                            + " (id=" + view.getId() + ", name=" + resourceName(view) + ") from " + expected);
+                }
+                view.setAlpha(expected);
+            }
+            if (view instanceof ViewGroup group) {
+                for (int i = 0; i < group.getChildCount(); i++) holdFadedViews(group.getChildAt(i));
+            }
+        }
+
+        private void keepOpaque(long millis) {
+            if (tile == null) return;
+            final long until = android.os.SystemClock.uptimeMillis() + millis;
+            guardWindows++;
+            getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                @Override public boolean onPreDraw() {
+                    if (tile == null || android.os.SystemClock.uptimeMillis() > until) {
+                        android.view.ViewTreeObserver observer = getViewTreeObserver();
+                        if (observer.isAlive()) observer.removeOnPreDrawListener(this);
+                        if (--guardWindows <= 0) {
+                            guardWindows = 0;
+                            alphaBaseline.clear();
+                            fadedViews.clear();
+                        }
+                        return true;
+                    }
+                    holdFadedViews(tile);
+                    return true;
+                }
+            });
+            invalidate();
         }
 
         private Bitmap renderSnapshot(RenderNode content, int width, int height) {
@@ -565,6 +660,9 @@ final class NativePluginTile implements TileSource {
             if (tile == null && owner == null) return;
             View nativeView = tile;
             resizePreview = null;
+            guardWindows = 0;
+            alphaBaseline.clear();
+            fadedViews.clear();
             if (local != null) {
                 try {
                     if (owner != null) local.listen().invoke(owner, false);
