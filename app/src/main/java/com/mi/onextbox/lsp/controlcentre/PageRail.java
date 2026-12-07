@@ -2,6 +2,7 @@ package com.mi.onextbox.lsp.controlcentre;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -204,6 +205,10 @@ final class PageRail extends View {
                 if (Math.abs(event.getY() - downY) > slop) {
                     movedAway = true;
                     removeCallbacks(longPress);
+                    if (pendingDelete >= 0) {
+                        pendingDelete = -1;
+                        invalidate();
+                    }
                 }
                 follow(event.getY(), items);
                 return true;
@@ -215,7 +220,15 @@ final class PageRail extends View {
                     pager.endStack(scrubbedPanel);
                     animateScrub(0);
                 }
-                if (tracking && event.getActionMasked() == MotionEvent.ACTION_UP
+                if (pendingDelete >= 0) {
+                    int panel = pendingDelete;
+                    pendingDelete = -1;
+                    if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                        boolean removed = host.removePanel(panel);
+                        performHapticFeedback(removed ? HapticFeedbackConstants.CONFIRM
+                                : HapticFeedbackConstants.REJECT);
+                    }
+                } else if (tracking && event.getActionMasked() == MotionEvent.ACTION_UP
                         && trackedItem >= 0 && trackedItem < items.size()) {
                     release(items.get(trackedItem));
                 }
@@ -259,17 +272,18 @@ final class PageRail extends View {
         }
     }
 
+    /** Extra panel marked for removal by a long press: lifting the finger on it removes it. */
+    private int pendingDelete = -1;
+
     private void onLongPress() {
         if (!tracking || movedAway || trackedItem < 0 || trackedItem >= items.size()) return;
         Item item = items.get(trackedItem);
         if (item.kind() != Kind.PANEL) return;
-        boolean removed = host.removePanel(item.panel());
-        performHapticFeedback(removed ? HapticFeedbackConstants.LONG_PRESS : HapticFeedbackConstants.REJECT);
-        // The gesture is spent: lifting the finger must not act on the mark now under it.
-        trackedItem = -1;
-        movedAway = true;
+        pendingDelete = item.panel();
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         invalidate();
     }
+
 
     /** How strongly the wave lifts a mark {@code distance} pixels from its centre: 1 at the centre. */
     private float wave(float distance) {
@@ -320,7 +334,16 @@ final class PageRail extends View {
             float x = markX - WAVE_DP * density * active;
             float size = (6.5f + 1.5f * selected + 5.5f * active) * density;
             String icon = iconOf(item);
-            if (icon.equals("dot")) canvas.drawCircle(x, cy, size * .5f, marks);
+            if (item.panel() >= 0 && item.panel() == pendingDelete) {
+                // Marked for removal: a red disc with a cross; lifting the finger here removes the panel.
+                marks.setColor(0xffff453a);
+                canvas.drawCircle(x, cy, size * 1.05f, marks);
+                strokes.setColor(Color.WHITE);
+                strokes.setStrokeWidth(size * .22f);
+                float arm = size * .42f;
+                canvas.drawLine(x - arm, cy - arm, x + arm, cy + arm, strokes);
+                canvas.drawLine(x - arm, cy + arm, x + arm, cy - arm, strokes);
+            } else if (icon.equals("dot")) canvas.drawCircle(x, cy, size * .5f, marks);
             else drawIcon(canvas, icon, x, cy, size);
         }
         if (settling || tracking || scrubAnimator != null && scrubAnimator.isRunning()) postInvalidateOnAnimation();

@@ -840,13 +840,17 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
         @Override public boolean removePanel(int index) {
             if (!active || closed || railPanels.isEmpty()) return false;
-            RailPanel last = railPanels.get(railPanels.size() - 1);
-            if (scroll.viewOfPanel(index) != last) return false;
-            railPanels.remove(last);
-            scroll.removePanelView(last);
-            last.dispose();
+            View view = scroll.viewOfPanel(index);
+            int position = railPanels.indexOf(view);
+            if (position < 0) return false;
+            RailPanel removed = railPanels.remove(position);
+            scroll.removePanelView(removed);
+            removed.dispose();
+            // Later panels move up one place: their saved layouts move with them.
+            for (int i = position; i < railPanels.size(); i++) copyLayout(railLayout(i + 1), railLayout(i));
             railLayout(railPanels.size()).edit().clear().apply();
             saveRailPanels();
+            rebuildRailPanels();
             return true;
         }
     }
@@ -857,6 +861,36 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private Map<String, NativeTile> railTiles() {
         if (railTilePool == null) railTilePool = new RailTilePool(api.tileApi, other.getContext());
         return railTilePool.tiles(stockTiles());
+    }
+
+    private static void copyLayout(SharedPreferences from, SharedPreferences to) {
+        SharedPreferences.Editor editor = to.edit().clear();
+        for (var entry : from.getAll().entrySet()) {
+            Object value = entry.getValue();
+            String key = entry.getKey();
+            if (value instanceof String text) editor.putString(key, text);
+            else if (value instanceof Integer number) editor.putInt(key, number);
+            else if (value instanceof Long number) editor.putLong(key, number);
+            else if (value instanceof Float number) editor.putFloat(key, number);
+            else if (value instanceof Boolean flag) editor.putBoolean(key, flag);
+            else if (value instanceof java.util.Set<?> set) {
+                java.util.Set<String> strings = new java.util.HashSet<>();
+                for (Object item : set) strings.add(String.valueOf(item));
+                editor.putStringSet(key, strings);
+            }
+        }
+        editor.commit();
+    }
+
+    /** Recreates the extra panels from what is saved, so each one reads its layout under its new place. */
+    private void rebuildRailPanels() {
+        for (RailPanel panel : railPanels) {
+            scroll.removePanelView(panel);
+            panel.dispose();
+        }
+        railPanels.clear();
+        railPanelsLoaded = false;
+        ensureRailPanels();
     }
 
     /** Tiles of the main panel that are stock quick tiles, in stock order. */
