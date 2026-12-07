@@ -76,6 +76,11 @@ final class RailExpandedPlayer extends View {
     };
     private final MediaSessionManager.OnActiveSessionsChangedListener sessionsChanged = list -> pickController();
     private final Runnable ticker = this::tick;
+    // While nothing plays here, look now and then for another app that started playing.
+    private final Runnable repick = () -> {
+        pickController();
+        tick();
+    };
 
     RailExpandedPlayer(Context context) {
         super(context);
@@ -108,7 +113,11 @@ final class RailExpandedPlayer extends View {
 
     @Override public void onVisibilityAggregated(boolean visible) {
         super.onVisibilityAggregated(visible);
-        if (visible) tick();
+        if (visible) {
+            // Another app may have started playing while the panel was hidden: follow it, like the stock player.
+            pickController();
+            tick();
+        }
     }
 
     void setListening(boolean on) {
@@ -132,19 +141,52 @@ final class RailExpandedPlayer extends View {
         MediaController best = null;
         try {
             List<MediaController> active = sessions.getActiveSessions(null);
+            // The app that is playing wins (the current one if it still plays); otherwise keep the current one.
+            MediaController current = null, first = null;
             for (MediaController candidate : active) {
+                if (first == null) first = candidate;
+                boolean same = controller != null && candidate.getSessionToken().equals(controller.getSessionToken());
+                if (same) current = candidate;
                 PlaybackState state = candidate.getPlaybackState();
-                if (state != null && state.getState() == PlaybackState.STATE_PLAYING) {
+                if (state != null && state.getState() == PlaybackState.STATE_PLAYING && (best == null || same)) {
                     best = candidate;
-                    break;
                 }
-                if (best == null) best = candidate;
             }
+            if (best == null) best = current != null ? current : first;
         } catch (RuntimeException error) {
             Log.w(ControlCentreModule.TAG, "Rail media: unable to read sessions", error);
         }
         if (best != null && controller != null && best.getSessionToken().equals(controller.getSessionToken())) return;
         setController(best);
+    }
+
+    private Drawable appIcon;
+    private String appIconPackage;
+    private final Path badgeClip = new Path();
+
+    /** The playing app's icon in the artwork's top right corner, like the stock badge. */
+    private void drawAppBadge(Canvas canvas) {
+        String packageName = controller != null ? controller.getPackageName() : null;
+        if (packageName == null) return;
+        if (!packageName.equals(appIconPackage)) {
+            appIconPackage = packageName;
+            try {
+                appIcon = getContext().getPackageManager().getApplicationIcon(packageName);
+            } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException missing) {
+                appIcon = null;
+            }
+        }
+        if (appIcon == null) return;
+        float size = 30 * dp, inset = 14 * dp;
+        float left = art.right - inset - size, top = art.top + inset;
+        canvas.save();
+        badgeClip.reset();
+        badgeClip.addRoundRect(left, top, left + size, top + size, 8 * dp, 8 * dp, Path.Direction.CW);
+        canvas.clipPath(badgeClip);
+        appIcon.setBounds(Math.round(left), Math.round(top), Math.round(left + size), Math.round(top + size));
+        appIcon.setAlpha(255);
+        appIcon.draw(canvas);
+        canvas.restore();
     }
 
     private void setController(MediaController next) {
@@ -240,8 +282,10 @@ final class RailExpandedPlayer extends View {
 
     private void tick() {
         handler.removeCallbacks(ticker);
+        handler.removeCallbacks(repick);
         invalidate();
         if (listening && playing() && isShown()) handler.postDelayed(ticker, TICK_MS);
+        else if (listening && isShown()) handler.postDelayed(repick, 1500);
     }
 
     private float volume() {
@@ -277,8 +321,9 @@ final class RailExpandedPlayer extends View {
         float cardHeight = Math.min(height, preferredHeight(width));
         float top = (height - cardHeight) / 2;
         card.set(0, top, width, top + cardHeight);
-        // Like the stock expanded player: artwork over the top half, the controls spaced in the rest.
-        float artSize = Math.min(width, cardHeight * .54f);
+        // Like the stock expanded player: the artwork fills the card's full width from its top edge, and the
+        // controls are spaced in the rest.
+        float artSize = Math.min(width, cardHeight * .62f);
         v = dp * Math.max(.7f, Math.min(1.15f, (cardHeight - artSize) / (330 * dp)));
         art.set((width - artSize) / 2, top, (width + artSize) / 2, top + artSize);
 
@@ -312,6 +357,7 @@ final class RailExpandedPlayer extends View {
             canvas.drawRoundRect(rect, 24 * dp, 24 * dp, paint);
             drawNote(canvas, rect.centerX(), rect.centerY(), rect.width() * 0.32f);
         }
+        drawAppBadge(canvas);
         canvas.restore();
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(Math.max(1, dp * 0.6f));
