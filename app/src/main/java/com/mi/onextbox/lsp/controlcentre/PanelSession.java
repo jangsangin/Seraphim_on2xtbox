@@ -777,6 +777,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     private boolean stockEditingNow;
+    private boolean repairedStockAdd;
     private final java.util.List<View> hiddenStockAdd = new java.util.ArrayList<>();
 
     /**
@@ -793,9 +794,27 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 view.setEnabled(true);
             }
             hiddenStockAdd.clear();
+            if (stockEditingNow && !repairedStockAdd) {
+                // An earlier build could leave the "+" transparent for the rest of the SystemUI process. Once
+                // the stock edit-mode entry animation is over, bring a still transparent "+" back.
+                repairedStockAdd = true;
+                root.postDelayed(() -> {
+                    if (closed || !stockEditingNow || !hiddenStockAdd.isEmpty()) return;
+                    java.util.List<View> found = new java.util.ArrayList<>();
+                    findStockAddButtons(root, found, true);
+                    for (View view : found) {
+                        if (view.getAlpha() < .01f || !view.isEnabled()) {
+                            view.setAlpha(1);
+                            view.setEnabled(true);
+                            Log.i(ControlCentreModule.TAG, "Rail: restored the stock edit button");
+                        }
+                    }
+                }, 700);
+            }
+            if (!stockEditingNow) repairedStockAdd = false;
             return;
         }
-        if (hiddenStockAdd.isEmpty()) findStockAddButtons(root, hiddenStockAdd);
+        if (hiddenStockAdd.isEmpty()) findStockAddButtons(root, hiddenStockAdd, false);
         for (View view : hiddenStockAdd) {
             view.setAlpha(0);
             view.setEnabled(false);
@@ -803,7 +822,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     /** Small clickable stock views in the top left corner above the grid: the edit-mode "+" button. */
-    private void findStockAddButtons(View view, java.util.List<View> out) {
+    private void findStockAddButtons(View view, java.util.List<View> out, boolean quiet) {
         if (view == scroll || view == rail || view.getVisibility() != View.VISIBLE) return;
         if (view.isClickable() && view.getWidth() > 0 && view.getWidth() < dp(120) && view.getHeight() < dp(90)) {
             Rect bounds = new Rect(0, 0, view.getWidth(), view.getHeight());
@@ -818,12 +837,12 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 } catch (RuntimeException missing) {
                     name = "";
                 }
-                Log.i(ControlCentreModule.TAG, "Rail: hiding stock edit button " + view.getClass().getName() + " " + name);
+                if (!quiet) Log.i(ControlCentreModule.TAG, "Rail: hiding stock edit button " + view.getClass().getName() + " " + name);
                 return;
             }
         }
         if (view instanceof android.view.ViewGroup group) {
-            for (int i = 0; i < group.getChildCount(); i++) findStockAddButtons(group.getChildAt(i), out);
+            for (int i = 0; i < group.getChildCount(); i++) findStockAddButtons(group.getChildAt(i), out, quiet);
         }
     }
 
@@ -881,6 +900,10 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             Rect grid = new Rect(0, 0, scroll.getWidth(), scroll.getHeight());
             root.offsetDescendantRectToMyCoords(scroll, grid);
             collectHeader(root, grid.top, fadedHeader);
+            // Views already invisible (the stock edit "+" hidden over the media panel, the status bar hidden in
+            // edit mode) are left alone, so their hidden state is never "restored" over the stock one.
+            fadedHeader.removeIf(view -> hiddenStockAdd.contains(view)
+                    || view.getAlpha() == 0 && !headerAlpha.containsKey(view));
             for (View view : fadedHeader) {
                 headerAlpha.putIfAbsent(view, view.getAlpha());
                 view.animate().cancel();
@@ -888,11 +911,15 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             }
         } else {
             for (View view : fadedHeader) {
-                Float alpha = headerAlpha.remove(view);
+                Float alpha = headerAlpha.get(view);
                 view.animate().cancel();
-                view.animate().alpha(alpha != null ? alpha : 1).setDuration(220).start();
+                // The original alpha is kept until the fade-in completes: a scrub that starts again mid-fade
+                // must not take the half-faded value as the one to return to.
+                view.animate().alpha(alpha != null ? alpha : 1).setDuration(220)
+                        .withEndAction(() -> headerAlpha.remove(view)).start();
             }
             fadedHeader.clear();
+            updateStockAddButton();
         }
     }
 
@@ -1020,6 +1047,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private void unmountRail() {
         stockEditingNow = false;
         if (!fadedHeader.isEmpty()) fadeHeader(false);
+        // Whatever happens next, the stock edit "+" must not stay hidden after the rail goes away.
+        updateStockAddButton();
         scroll.setAlpha(1);
         scroll.setRailShown(false);
         scroll.setStackMode(false);
