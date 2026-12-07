@@ -94,7 +94,7 @@ final class RailExpandedPlayer extends View {
     }
 
     /** Height the player wants for a panel {@code width} wide. */
-    int preferredHeight(int width) { return Math.round(width + 330 * dp); }
+    int preferredHeight(int width) { return Math.round(width * 1.72f); }
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -277,7 +277,9 @@ final class RailExpandedPlayer extends View {
         float cardHeight = Math.min(height, preferredHeight(width));
         float top = (height - cardHeight) / 2;
         card.set(0, top, width, top + cardHeight);
-        float artSize = Math.min(width, cardHeight - 330 * dp);
+        // Like the stock expanded player: artwork over the top half, the controls spaced in the rest.
+        float artSize = Math.min(width, cardHeight * .54f);
+        v = dp * Math.max(.7f, Math.min(1.15f, (cardHeight - artSize) / (330 * dp)));
         art.set((width - artSize) / 2, top, (width + artSize) / 2, top + artSize);
 
         // The card: translucent glass with a thin edge.
@@ -322,24 +324,24 @@ final class RailExpandedPlayer extends View {
         float textWidth = contentRight - contentLeft;
         CharSequence name = songTitle != null ? songTitle : noMediaText();
         canvas.drawText(TextUtils.ellipsize(name, title, textWidth, TextUtils.TruncateAt.END).toString(),
-                width / 2f, art.bottom - 4 * dp, title);
+                width / 2f, art.bottom - 4 * v, title);
         if (!TextUtils.isEmpty(songArtist)) {
             canvas.drawText(TextUtils.ellipsize(songArtist, subtitle, textWidth, TextUtils.TruncateAt.END).toString(),
-                    width / 2f, art.bottom + 28 * dp, subtitle);
+                    width / 2f, art.bottom + 28 * v, subtitle);
         }
 
         // Progress.
-        progressY = art.bottom + 72 * dp;
+        progressY = art.bottom + 72 * v;
         long duration = duration();
         float fraction = scrubFraction >= 0 ? scrubFraction : duration > 0 ? position() / (float) duration : 0;
         drawBar(canvas, progressY, fraction, touchTarget == TARGET_PROGRESS ? 8 * dp : 4 * dp, 0xffe9e6ff);
         small.setTextAlign(Paint.Align.LEFT);
-        canvas.drawText(time((long) (fraction * duration)), contentLeft, progressY + 30 * dp, small);
+        canvas.drawText(time((long) (fraction * duration)), contentLeft, progressY + 30 * v, small);
         small.setTextAlign(Paint.Align.RIGHT);
-        canvas.drawText(time(duration), contentRight, progressY + 30 * dp, small);
+        canvas.drawText(time(duration), contentRight, progressY + 30 * v, small);
 
         // Transport.
-        controlsY = art.bottom + 150 * dp;
+        controlsY = art.bottom + 150 * v;
         float step = (contentRight - contentLeft) / 4;
         int white = controller != null ? Color.WHITE : 0x66ffffff;
         drawAction(canvas, leftAction, contentLeft + 8 * dp, controlsY, white);
@@ -352,7 +354,7 @@ final class RailExpandedPlayer extends View {
         drawAction(canvas, rightAction, contentRight - 8 * dp, controlsY, white);
 
         // Volume.
-        volumeY = art.bottom + 230 * dp;
+        volumeY = art.bottom + 230 * v;
         drawSpeaker(canvas, contentLeft + 8 * dp, volumeY, 1);
         drawSpeaker(canvas, contentRight - 14 * dp, volumeY, 2);
         float saveLeft = contentLeft, saveRight = contentRight;
@@ -366,7 +368,7 @@ final class RailExpandedPlayer extends View {
         volumeBarRight = volumeRight;
 
         // Media output.
-        outputY = art.bottom + 295 * dp;
+        outputY = art.bottom + 295 * v;
         CharSequence output = outputText();
         float textW = small.measureText(output.toString()) * 1.15f;
         float pillW = textW + 76 * dp;
@@ -387,6 +389,8 @@ final class RailExpandedPlayer extends View {
     }
 
     private float volumeBarLeft, volumeBarRight;
+    /** Spacing unit for the controls under the artwork. */
+    private float v = 1;
 
     private void drawBar(Canvas canvas, float y, float fraction, float thickness, int color) {
         fraction = Math.max(0, Math.min(1, fraction));

@@ -259,9 +259,11 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (closed) return true;
         try {
             // Back gesture or swipe-up: close an expanded folder together with the panel.
-            if (api.closing.getBoolean(controller)) {
+            boolean closingNow = api.closing.getBoolean(controller);
+            if (closingNow) {
                 grid.collapseFolderForPanelClose(!api.editing.getBoolean(controller));
             }
+            updateCloseFade(closingNow);
             String blocked = null;
             if (!enabled) blocked = "disabled in remote preferences";
             else if (isLockScreenShowing() && api.unlockFromQuickSettings == null) {
@@ -632,11 +634,43 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         }
         // Follow the grid through the stock opening and closing motion.
         rail.setTranslationY(scroll.getTranslationY());
-        rail.setAlpha(horizontalSwipe ? 0 : 1);
+        railSwipeHidden = horizontalSwipe;
+        applyCloseFade();
         scroll.setRailShown(true);
         rail.invalidate();
         stockEditingNow = editing;
         updateStockAddButton();
+    }
+
+    private boolean railSwipeHidden, wasClosing;
+    private float closeFade = 1;
+    private android.animation.ValueAnimator closeAnimator;
+
+    /**
+     * The stock close (back gesture, swipe up) fades the main grid's rows itself, but not the rail or a rail
+     * panel shown instead of the grid; fade those out with it so they don't linger.
+     */
+    private void updateCloseFade(boolean closingNow) {
+        if (closingNow == wasClosing) return;
+        wasClosing = closingNow;
+        if (closeAnimator != null) closeAnimator.cancel();
+        if (!closingNow) {
+            closeFade = 1;
+            applyCloseFade();
+            return;
+        }
+        closeAnimator = android.animation.ValueAnimator.ofFloat(closeFade, 0);
+        closeAnimator.setDuration(140);
+        closeAnimator.addUpdateListener(animation -> {
+            closeFade = (float) animation.getAnimatedValue();
+            applyCloseFade();
+        });
+        closeAnimator.start();
+    }
+
+    private void applyCloseFade() {
+        rail.setAlpha(railSwipeHidden ? 0 : closeFade);
+        scroll.setAlpha(scroll.showsPanelView() ? closeFade : 1);
     }
 
     private boolean stockEditingNow;
@@ -799,6 +833,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     private void unmountRail() {
         stockEditingNow = false;
+        scroll.setAlpha(1);
         scroll.setRailShown(false);
         scroll.setStackMode(false);
         releaseRailMedia();

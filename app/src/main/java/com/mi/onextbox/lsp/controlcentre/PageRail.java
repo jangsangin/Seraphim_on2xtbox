@@ -132,7 +132,8 @@ final class PageRail extends View {
         return switch (item.kind()) {
             case MEDIA -> "music";
             case ADD -> "add";
-            case MAIN -> icons.isEmpty() ? "heart" : icons.get(0);
+            // Further pages of the main panel are part of it: small dots under its mark.
+            case MAIN -> item.page() > 0 ? "dot" : icons.isEmpty() ? "heart" : icons.get(0);
             case PANEL -> {
                 int order = 0;
                 for (Item other : items) {
@@ -272,7 +273,6 @@ final class PageRail extends View {
         if (count == 0) return;
         float progress = pager.panelProgress();
         float markX = (restMarkDp() + (SCRUB_MARK_DP - restMarkDp()) * scrub) * density;
-        float dotX = DOT_DP * density;
         float first = firstMark(count);
         if (emphasis.length != count) emphasis = new float[count];
         long now = android.os.SystemClock.uptimeMillis();
@@ -314,13 +314,6 @@ final class PageRail extends View {
                     right, 0, 0x00ffffff, (Math.round(46 * strength) << 24) | 0xffffff,
                     android.graphics.Shader.TileMode.CLAMP));
             canvas.drawPath(glowShape, glow);
-
-            // The dot column and the knob.
-            for (int i = 0; i < count; i++) {
-                if (current.get(i).kind() == Kind.ADD) continue;
-                marks.setColor((Math.round(120 * strength) << 24) | 0xffffff);
-                canvas.drawCircle(dotX, first + step() * i, 3.6f * density * strength, marks);
-            }
         }
         for (int i = 0; i < count; i++) {
             Item item = current.get(i);
@@ -333,16 +326,12 @@ final class PageRail extends View {
             int alpha = Math.round(115 + (255 - 115) * Math.max(selected, lift * .6f));
             marks.setColor((alpha << 24) | 0xffffff);
             strokes.setColor(marks.getColor());
-            // Marks near the finger bulge left and grow; the chosen one grows most.
+            // Marks near the finger bulge left and grow a little; no separate dots or knob.
             float x = markX - WAVE_DP * density * lift;
-            float size = (6.5f + 1.5f * selected + 2.2f * lift + 1.8f * selected * strength) * density;
+            float size = (6.5f + 1.5f * selected + 3.4f * lift) * density;
             String icon = iconOf(item);
             if (icon.equals("dot")) canvas.drawCircle(x, cy, size * .5f, marks);
             else drawIcon(canvas, icon, x, cy, size);
-        }
-        if (tracking && fingerY >= 0) {
-            knob.setColor((Math.round(235 * strength) << 24) | 0xffffff);
-            canvas.drawCircle(dotX, fingerY, 8.5f * density, knob);
         }
         if (settling || tracking || scrubAnimator != null && scrubAnimator.isRunning()) postInvalidateOnAnimation();
         else lastFrame = 0;

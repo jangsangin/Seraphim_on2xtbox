@@ -623,6 +623,26 @@ final class NativeTile implements TileSource {
         }
     }
 
+    /** The tile's current stock icon, for the rail panel's add sheet; null when it cannot be read. */
+    Drawable currentIcon() {
+        try {
+            Object state = api.getState.invoke(tile);
+            Object icon = state == null ? null : api.icon.get(state);
+            Supplier<?> supplier = state == null ? null : (Supplier<?>) api.iconSupplier.get(state);
+            if (supplier != null) {
+                Object dynamic = supplier.get();
+                if (dynamic != null) icon = dynamic;
+            }
+            Drawable drawable = icon == null ? null : (Drawable) api.iconDrawable.invoke(icon, context);
+            if (drawable == null) return null;
+            Drawable.ConstantState original = drawable.getConstantState();
+            if (original != null) drawable = original.newDrawable(context.getResources());
+            return drawable.mutate();
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            return null;
+        }
+    }
+
     CharSequence currentLabel() {
         try {
             return readLabel(api.getState.invoke(tile));
