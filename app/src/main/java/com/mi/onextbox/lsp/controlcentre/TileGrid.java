@@ -2700,6 +2700,9 @@ final class TileGrid extends ViewGroup {
             return viewOfPanel(panel) == mediaPage && mediaPage != null ? PageRail.Kind.MEDIA : PageRail.Kind.PANEL;
         }
 
+        /** True while a rail panel view (media or extra panel) is on screen instead of the main grid. */
+        boolean showsPanelView() { return stackMode && showingView != null; }
+
         int currentPanel() { return showingView != null ? panelOfView(showingView) : panelOfPage(page); }
 
         /** Position in panels, for the rail's marks. */
