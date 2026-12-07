@@ -991,14 +991,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (railMedia != null || railMediaFailed) return;
         // The expanded player like the stock full-screen one; the stock large player if media sessions fail.
         try {
-            // The stock expanded player's own layout first, then the drawn look-alike.
-            StockExpandedPlayer stock = StockExpandedPlayer.create(other.getContext());
-            if (stock != null) {
-                railMedia = new RailMediaPanel(root.getContext(), stock, () -> scroll.viewportHeight());
-                scroll.setMediaPage(railMedia);
-                Log.i(ControlCentreModule.TAG, "Page rail media panel created from the stock expanded layout");
-                return;
-            }
+            // The stock expanded page inflated on its own has none of the stock dialog's set-up (glass,
+            // button sizes, session binding), so it looked opaque and empty; the drawn copy matches the stock
+            // expanded player more closely.
             RailExpandedPlayer expanded = new RailExpandedPlayer(other.getContext());
             railMedia = new RailMediaPanel(root.getContext(), expanded, () -> scroll.viewportHeight());
         } catch (RuntimeException | LinkageError error) {

@@ -147,6 +147,35 @@ final class RailExpandedPlayer extends View {
         setController(best);
     }
 
+    private Drawable appIcon;
+    private String appIconPackage;
+    private final Path badgeClip = new Path();
+
+    /** The playing app's icon in the artwork's top right corner, like the stock badge. */
+    private void drawAppBadge(Canvas canvas) {
+        String packageName = controller != null ? controller.getPackageName() : null;
+        if (packageName == null) return;
+        if (!packageName.equals(appIconPackage)) {
+            appIconPackage = packageName;
+            try {
+                appIcon = getContext().getPackageManager().getApplicationIcon(packageName);
+            } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException missing) {
+                appIcon = null;
+            }
+        }
+        if (appIcon == null) return;
+        float size = 30 * dp, inset = 14 * dp;
+        float left = art.right - inset - size, top = art.top + inset;
+        canvas.save();
+        badgeClip.reset();
+        badgeClip.addRoundRect(left, top, left + size, top + size, 8 * dp, 8 * dp, Path.Direction.CW);
+        canvas.clipPath(badgeClip);
+        appIcon.setBounds(Math.round(left), Math.round(top), Math.round(left + size), Math.round(top + size));
+        appIcon.setAlpha(255);
+        appIcon.draw(canvas);
+        canvas.restore();
+    }
+
     private void setController(MediaController next) {
         if (controller != null) controller.unregisterCallback(callback);
         controller = next;
@@ -277,8 +306,9 @@ final class RailExpandedPlayer extends View {
         float cardHeight = Math.min(height, preferredHeight(width));
         float top = (height - cardHeight) / 2;
         card.set(0, top, width, top + cardHeight);
-        // Like the stock expanded player: artwork over the top half, the controls spaced in the rest.
-        float artSize = Math.min(width, cardHeight * .54f);
+        // Like the stock expanded player: the artwork fills the card's full width from its top edge, and the
+        // controls are spaced in the rest.
+        float artSize = Math.min(width, cardHeight * .62f);
         v = dp * Math.max(.7f, Math.min(1.15f, (cardHeight - artSize) / (330 * dp)));
         art.set((width - artSize) / 2, top, (width + artSize) / 2, top + artSize);
 
@@ -312,6 +342,7 @@ final class RailExpandedPlayer extends View {
             canvas.drawRoundRect(rect, 24 * dp, 24 * dp, paint);
             drawNote(canvas, rect.centerX(), rect.centerY(), rect.width() * 0.32f);
         }
+        drawAppBadge(canvas);
         canvas.restore();
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(Math.max(1, dp * 0.6f));
