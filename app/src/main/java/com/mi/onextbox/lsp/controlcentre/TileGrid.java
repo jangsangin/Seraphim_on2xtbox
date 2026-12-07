@@ -358,6 +358,18 @@ final class TileGrid extends ViewGroup {
 
     int pageCount() { return pageCount; }
 
+    /** Bounds of the tiles on {@code page} in grid coordinates, or false when the page has none. */
+    boolean pageContentBounds(int page, RectF out) {
+        boolean any = false;
+        for (TileView view : views) {
+            if (view.cell == null || layout.page(view.cell) != page || view.destination.isEmpty()) continue;
+            if (!any) out.set(view.destination);
+            else out.union(view.destination);
+            any = true;
+        }
+        return any;
+    }
+
 
     View dialogAnchor(String spec) {
         TileView tile = tiles.get(spec);
@@ -2565,7 +2577,7 @@ final class TileGrid extends ViewGroup {
 
         // ---- Page rail panels -------------------------------------------------------------------------
         // With the rail on, the panels are the main grid page, the media panel (when there is one) and the
-        // extra grid pages. While the finger is on the rail the panel shrinks and steps aside to the left;
+        // extra grid pages. While the finger is on the rail the panel shrinks in the centre;
         // moving to another mark swaps the small panel for that one with a short vertical cross-fade (no
         // neighbours shown). The panel is drawn live from the real views each frame, so media progress keeps
         // moving. When the finger lifts, the chosen panel springs back to full size. Horizontal page swipes
@@ -2575,6 +2587,8 @@ final class TileGrid extends ViewGroup {
         private float swap = 1;
         private ValueAnimator swapAnimator;
         private View mediaPage, showingView;
+        /** Told whenever the panel on screen changes. */
+        Runnable panelChanged;
         private final List<View> panelViews = new ArrayList<>();
         private boolean stackMode, stackDrawing;
         private float stackScale = 1, stackPosition;
@@ -2588,6 +2602,7 @@ final class TileGrid extends ViewGroup {
                 cancelStack();
                 showingView = null;
             }
+            updatePanelTouch();
             invalidate();
         }
 
@@ -2627,6 +2642,22 @@ final class TileGrid extends ViewGroup {
         }
 
         int panelCount() { return pageCount() + (mediaPage != null ? 1 : 0) + panelViews.size(); }
+
+        /** Lets only the panel on screen take touches; the main grid gets them when no panel view is shown. */
+        private void updatePanelTouch() {
+            if (panelChanged != null) panelChanged.run();
+            for (int i = 1; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                boolean on = stackMode && child == showingView;
+                if (child instanceof RailPanel panel) panel.setTouchable(on);
+                else if (child instanceof RailMediaPanel media) media.setTouchable(on);
+            }
+        }
+
+        @Override public void onViewAdded(View child) {
+            super.onViewAdded(child);
+            updatePanelTouch();
+        }
 
         /**
          * Panels in rail order: grid page 1, the media panel, the main grid's other pages, then the extra
@@ -2745,6 +2776,7 @@ final class TileGrid extends ViewGroup {
         private void commitPanel(int panel) {
             View view = viewOfPanel(panel);
             showingView = view;
+            updatePanelTouch();
             if (view == null) showPage(pageOfPanel(panel), false);
             stackPosition = panel;
             invalidate();
@@ -2800,8 +2832,7 @@ final class TileGrid extends ViewGroup {
             int width = getWidth(), viewport = viewportHeight();
             float density = getResources().getDisplayMetrics().density;
             float shrink = Math.max(0, Math.min(1, (1 - stackScale) / (1 - STACK_SCALE)));
-            // The small panel steps aside to the left, making room for the enlarged rail.
-            float shiftX = -.075f * width * shrink;
+            float shiftX = 0;
             float centerX = getScrollX() + width / 2f, centerY = viewport * .5f;
             float travel = 36 * density;
             stackDrawing = true;
@@ -2819,6 +2850,17 @@ final class TileGrid extends ViewGroup {
             postInvalidateOnAnimation();
         }
 
+        private final RectF contentBox = new RectF();
+
+        /** Bounds of a panel's tiles in panel coordinates (0 at the panel's left edge). */
+        private boolean contentBounds(View view, int gridPage, RectF out) {
+            if (view instanceof RailPanel railPanel) return railPanel.contentBounds(out);
+            if (view != null) return false;
+            if (!grid().pageContentBounds(gridPage, out)) return false;
+            out.offset(-grid().pageOffset(gridPage), 0);
+            return true;
+        }
+
         private void drawPanel(Canvas canvas, long drawingTime, int panel, float dx, float dy, float alpha,
                                float centerX, float centerY, int width, int viewport) {
             if (alpha <= 0 || panel < 0 || panel >= panelCount()) return;
@@ -2826,6 +2868,13 @@ final class TileGrid extends ViewGroup {
             int gridPage = pageOfPanel(panel);
             if (view == null && gridPage < 0) return;
             float margin = 24 * getResources().getDisplayMetrics().density;
+            // The small panel is centred on its tiles, wherever they sit in the panel, and grows back to its
+            // real place as it returns to full size.
+            float shrink = Math.max(0, Math.min(1, (1 - stackScale) / (1 - STACK_SCALE)));
+            if (shrink > 0 && contentBounds(view, gridPage, contentBox)) {
+                dx += (centerX - (getScrollX() + contentBox.centerX())) * shrink;
+                dy += (centerY - contentBox.centerY()) * shrink;
+            }
             int save = canvas.save();
             canvas.translate(dx, dy);
             canvas.scale(stackScale, stackScale, centerX, centerY);
@@ -3143,6 +3192,7 @@ final class TileGrid extends ViewGroup {
             indicatorAlpha = 0;
             cancelStack();
             showingView = null;
+            updatePanelTouch();
             showPage(0, false);
         }
 

@@ -1006,18 +1006,28 @@ final class NativeWidgets {
         private final Object element, size;
         final View view;
 
-        private StandalonePlayer(Api api, Object element, Object size, View view) {
+        /** Rows of the stock player: 4 when the stock plugin made a 4x4 player, else 2. */
+        final int rows;
+
+        private StandalonePlayer(Api api, Object element, Object size, View view, int rows) {
             this.api = api;
             this.element = element;
             this.size = size;
             this.view = view;
+            this.rows = rows;
         }
 
+        /** Asks the stock plugin for a 4x4 (expanded) player first, then for the 4x2 large player. */
         static StandalonePlayer create(Api api, Object stub, Context context) {
+            StandalonePlayer tall = create(api, stub, context, 4);
+            return tall != null ? tall : create(api, stub, context, 2);
+        }
+
+        private static StandalonePlayer create(Api api, Object stub, Context context, int rows) {
             api.inflatingLargePlayer.set(true);
             try {
                 Object media = api.bindMedia.invoke(stub, "media", context);
-                Object size = api.mediaSize.newInstance(4, 2);
+                Object size = api.mediaSize.newInstance(4, rows);
                 View view = (View) api.createMedia.invoke(media, size, true, true);
                 if (view == null || view.getParent() != null) return null;
                 if (MediaSeekbarAppearance.find(view, "oplus_media_panel_container_progress") instanceof ProgressBar seekbar) {
@@ -1033,9 +1043,10 @@ final class NativeWidgets {
                     appearance.layoutControls(api.largeControls);
                     if (api.setAnimationSeekbar != null) api.setAnimationSeekbar.invoke(view, appearance.animationBar());
                 }
-                return new StandalonePlayer(api, media, size, view);
+                Log.i(ControlCentreModule.TAG, "Rail media panel: stock 4x" + rows + " player");
+                return new StandalonePlayer(api, media, size, view, rows);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-                Log.w(ControlCentreModule.TAG, "Unable to create the rail media panel", error);
+                Log.w(ControlCentreModule.TAG, "Unable to create a 4x" + rows + " rail media player", error);
                 return null;
             } finally {
                 api.inflatingLargePlayer.remove();

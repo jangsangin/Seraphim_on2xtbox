@@ -7,33 +7,56 @@ import android.widget.FrameLayout;
 import java.util.function.IntSupplier;
 
 /**
- * The page rail's media panel: a stock large media player of its own, centred in the panel at the height of
- * {@code rows} grid rows. The stock player keeps its own glass material, artwork and live progress.
+ * The page rail's media panel: the expanded player, centred in the panel at the height {@code playerHeight}
+ * gives (the panel's height). If the expanded player is unavailable it hosts a stock large media player.
  */
 final class RailMediaPanel extends FrameLayout {
-    private final NativeWidgets.StandalonePlayer player;
+    private final View player;
+    private final Runnable release;
     private final IntSupplier playerHeight;
 
     RailMediaPanel(Context context, NativeWidgets.StandalonePlayer player, IntSupplier playerHeight) {
+        this(context, player.view, player::release, playerHeight);
+    }
+
+    RailMediaPanel(Context context, RailExpandedPlayer player, IntSupplier playerHeight) {
+        this(context, player, player::release, () -> Math.min(playerHeight.getAsInt(),
+                player.getWidth() > 0 ? player.preferredHeight(player.getWidth()) : playerHeight.getAsInt()));
+    }
+
+    private RailMediaPanel(Context context, View player, Runnable release, IntSupplier playerHeight) {
         super(context);
         this.player = player;
+        this.release = release;
         this.playerHeight = playerHeight;
         setClipChildren(false);
         setClipToPadding(false);
-        addView(player.view, new LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
+        addView(player, new LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
     }
 
-    View player() { return player.view; }
+    private boolean touchable;
+
+    /**
+     * Only the panel on screen takes touches. Rail panels sit above the main grid in the pager, so a hidden
+     * one must not swallow touches meant for the main grid's tiles.
+     */
+    void setTouchable(boolean touchable) { this.touchable = touchable; }
+
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        return touchable && super.dispatchTouchEvent(event);
+    }
+
+    View player() { return player; }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int height = Math.min(MeasureSpec.getSize(heightSpec), Math.max(0, playerHeight.getAsInt()));
-        LayoutParams params = (LayoutParams) player.view.getLayoutParams();
+        LayoutParams params = (LayoutParams) player.getLayoutParams();
         if (height > 0 && params.height != height) params.height = height;
         super.onMeasure(widthSpec, heightSpec);
     }
 
     void release() {
-        removeView(player.view);
-        player.release();
+        removeView(player);
+        release.run();
     }
 }

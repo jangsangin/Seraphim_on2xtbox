@@ -72,12 +72,19 @@ final class PageRail extends View {
     }
 
     /** Width of the rail's touch area. */
-    static int widthDp() { return 44; }
+    static int widthDp() { return 68; }
 
     /** Where the marks rest, from the rail's left edge; the session centres this in the gutter. */
-    static int restMarkDp() { return 28; }
+    static int restMarkDp() { return 52; }
 
-    private static final float SCRUB_MARK_DP = 15, DOT_DP = 36;
+    /**
+     * While the finger is on the rail the marks step left to {@code SCRUB_MARK_DP}; the marks near the finger
+     * bulge further left and grow, like a wave that follows the finger, over a soft glow of the same shape.
+     */
+    private static final float SCRUB_MARK_DP = 40, DOT_DP = 60, WAVE_DP = 15, GLOW_DP = 30, GLOW_BULGE_DP = 22;
+    private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path glowShape = new Path();
+    private float waveY = -1;
     private float scrub;
     private android.animation.ValueAnimator scrubAnimator;
     private float[] emphasis = new float[0];
@@ -253,6 +260,12 @@ final class PageRail extends View {
         invalidate();
     }
 
+    /** How strongly the wave lifts a mark {@code distance} pixels from its centre: 1 at the centre. */
+    private float wave(float distance) {
+        float spread = step() * 1.05f;
+        return (float) Math.exp(-(distance * distance) / (2 * spread * spread));
+    }
+
     @Override protected void onDraw(Canvas canvas) {
         List<Item> current = tracking ? items : refreshItems();
         int count = current.size();
@@ -263,15 +276,50 @@ final class PageRail extends View {
         float first = firstMark(count);
         if (emphasis.length != count) emphasis = new float[count];
         long now = android.os.SystemClock.uptimeMillis();
-        float follow = lastFrame == 0 ? 1 : 1 - (float) Math.exp(-Math.min(48, now - lastFrame) / 70f);
+        long delta = lastFrame == 0 ? 0 : Math.min(48, now - lastFrame);
+        float follow = lastFrame == 0 ? 1 : 1 - (float) Math.exp(-delta / 70f);
+        float waveFollow = lastFrame == 0 ? 1 : 1 - (float) Math.exp(-delta / 45f);
         lastFrame = now;
         boolean settling = false;
-        // The dot column and the knob appear while the finger is on the rail.
-        if (scrub > 0) {
+
+        // The wave follows the finger, or rests on the chosen mark while it fades out.
+        int selectedIndex = 0;
+        for (int i = 0; i < count; i++) {
+            if (current.get(i).panel() >= 0 && Math.abs(progress - current.get(i).panel()) < .5f) selectedIndex = i;
+        }
+        float waveTarget = tracking && fingerY >= 0 ? fingerY : first + step() * selectedIndex;
+        if (waveY < 0) waveY = waveTarget;
+        waveY += (waveTarget - waveY) * waveFollow;
+        if (Math.abs(waveTarget - waveY) > .5f) settling = true;
+        float strength = Math.min(1, Math.max(0, scrub));
+
+        if (strength > 0) {
+            // A soft glow behind the rail whose left edge bulges toward the finger.
+            float top = first - step() * .9f, bottom = first + step() * (count - .1f);
+            float right = getWidth();
+            glowShape.rewind();
+            glowShape.moveTo(right, top);
+            int segments = 28;
+            for (int k = 0; k <= segments; k++) {
+                float y = top + (bottom - top) * k / segments;
+                float edge = (GLOW_DP + GLOW_BULGE_DP * wave(y - waveY)) * density * strength;
+                // Round off both ends of the glow.
+                float end = Math.min(1, Math.min(y - top, bottom - y) / (step() * .6f));
+                float x = right - edge * (float) Math.sqrt(Math.max(0, end));
+                glowShape.lineTo(x, y);
+            }
+            glowShape.lineTo(right, bottom);
+            glowShape.close();
+            glow.setShader(new android.graphics.LinearGradient(right - (GLOW_DP + GLOW_BULGE_DP) * density, 0,
+                    right, 0, 0x00ffffff, (Math.round(46 * strength) << 24) | 0xffffff,
+                    android.graphics.Shader.TileMode.CLAMP));
+            canvas.drawPath(glowShape, glow);
+
+            // The dot column and the knob.
             for (int i = 0; i < count; i++) {
                 if (current.get(i).kind() == Kind.ADD) continue;
-                marks.setColor((Math.round(120 * Math.min(1, scrub)) << 24) | 0xffffff);
-                canvas.drawCircle(dotX, first + step() * i, 3.6f * density * Math.min(1, scrub), marks);
+                marks.setColor((Math.round(120 * strength) << 24) | 0xffffff);
+                canvas.drawCircle(dotX, first + step() * i, 3.6f * density * strength, marks);
             }
         }
         for (int i = 0; i < count; i++) {
@@ -280,21 +328,23 @@ final class PageRail extends View {
             emphasis[i] += (target - emphasis[i]) * follow;
             if (Math.abs(target - emphasis[i]) > .01f) settling = true;
             float selected = emphasis[i];
-            int alpha = Math.round(115 + (255 - 115) * selected);
+            float cy = first + step() * i;
+            float lift = wave(cy - waveY) * strength;
+            int alpha = Math.round(115 + (255 - 115) * Math.max(selected, lift * .6f));
             marks.setColor((alpha << 24) | 0xffffff);
             strokes.setColor(marks.getColor());
-            float cy = first + step() * i;
-            // The chosen mark grows while the finger is on the rail, as in the stock-style reference.
-            float size = (6.5f + (1.5f + 3.5f * scrub) * selected) * density;
+            // Marks near the finger bulge left and grow; the chosen one grows most.
+            float x = markX - WAVE_DP * density * lift;
+            float size = (6.5f + 1.5f * selected + 2.2f * lift + 1.8f * selected * strength) * density;
             String icon = iconOf(item);
-            if (icon.equals("dot")) canvas.drawCircle(markX, cy, size * .5f, marks);
-            else drawIcon(canvas, icon, markX, cy, size);
+            if (icon.equals("dot")) canvas.drawCircle(x, cy, size * .5f, marks);
+            else drawIcon(canvas, icon, x, cy, size);
         }
         if (tracking && fingerY >= 0) {
-            knob.setColor((Math.round(235 * Math.min(1, scrub)) << 24) | 0xffffff);
+            knob.setColor((Math.round(235 * strength) << 24) | 0xffffff);
             canvas.drawCircle(dotX, fingerY, 8.5f * density, knob);
         }
-        if (settling || scrubAnimator != null && scrubAnimator.isRunning()) postInvalidateOnAnimation();
+        if (settling || tracking || scrubAnimator != null && scrubAnimator.isRunning()) postInvalidateOnAnimation();
         else lastFrame = 0;
     }
 
