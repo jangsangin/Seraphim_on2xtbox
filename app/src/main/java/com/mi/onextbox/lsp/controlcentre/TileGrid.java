@@ -2696,7 +2696,7 @@ final class TileGrid extends ViewGroup {
         }
 
         PageRail.Kind panelKind(int panel) {
-            if (panel == 0) return PageRail.Kind.MAIN;
+            if (panel == 0 || pageOfPanel(panel) > 0) return PageRail.Kind.MAIN;
             return viewOfPanel(panel) == mediaPage && mediaPage != null ? PageRail.Kind.MEDIA : PageRail.Kind.PANEL;
         }
 

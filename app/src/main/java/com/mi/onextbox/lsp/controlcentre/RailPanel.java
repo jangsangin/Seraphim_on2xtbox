@@ -145,6 +145,7 @@ final class RailPanel extends FrameLayout {
         grid.setListening(listening);
         if (this.editing != editing) {
             this.editing = editing;
+            if (!editing) hideSheet();
             addTiles.setVisibility(editing && !locked ? VISIBLE : GONE);
             emptyHint.setVisibility(!grid.hasTiles() && !editing ? VISIBLE : GONE);
         }
@@ -165,97 +166,149 @@ final class RailPanel extends FrameLayout {
         refresh(available);
     }
 
+    private FrameLayout sheet;
+
+    /**
+     * The add sheet, like the stock one: a glass sheet from the bottom with "tap a tile to add" and each tile
+     * that is not in this panel yet as its round icon and name. Tapping adds it to this panel only.
+     */
     private void showPicker(View anchor) {
-        List<String> choices = new ArrayList<>(available.keySet());
-        Map<String, CharSequence> labels = new LinkedHashMap<>();
-        for (String id : choices) {
-            CharSequence label = available.get(id).currentLabel();
-            labels.put(id, label == null || label.length() == 0 ? id : label);
-        }
-        choices.sort((a, b) -> labels.get(a).toString().compareToIgnoreCase(labels.get(b).toString()));
-        if (mediaFactory != null) {
-            // The media player first: it is not a stock quick tile, but each panel can have its own.
-            choices.add(0, SystemControls.MEDIA_SPEC);
-            labels.put(SystemControls.MEDIA_SPEC, label("rail_panel_media"));
-        }
-        // A popup of our own: the SystemUI theme gives PopupMenu white text on a white sheet.
+        if (sheet != null) return;
         Context context = getContext();
         float density = getResources().getDisplayMetrics().density;
-        android.widget.ListPopupWindow popup = new android.widget.ListPopupWindow(context);
-        android.graphics.drawable.GradientDrawable sheet = new android.graphics.drawable.GradientDrawable();
-        sheet.setColor(0xf0262628);
-        sheet.setCornerRadius(22 * density);
-        sheet.setStroke(Math.max(1, Math.round(density / 2)), 0x33ffffff);
-        popup.setBackgroundDrawable(sheet);
-        popup.setAnchorView(anchor);
-        popup.setModal(true);
-        popup.setWidth(Math.round(240 * density));
-        popup.setHeight(Math.round(Math.min(choices.size() * 52 + 16, 420) * density));
-        popup.setAdapter(new android.widget.BaseAdapter() {
-            @Override public int getCount() { return choices.size(); }
-            @Override public Object getItem(int position) { return choices.get(position); }
-            @Override public long getItemId(int position) { return position; }
-            @Override public View getView(int position, View convert, android.view.ViewGroup parent) {
-                TextView row = convert instanceof TextView text ? text : new TextView(context);
-                if (convert == null) {
-                    row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-                    row.setSingleLine(true);
-                    row.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                    row.setGravity(Gravity.CENTER_VERTICAL);
-                    int pad = Math.round(18 * density);
-                    row.setPadding(pad, 0, pad, 0);
-                    row.setMinHeight(Math.round(52 * density));
-                    row.setCompoundDrawablePadding(Math.round(10 * density));
-                }
-                String id = choices.get(position);
-                boolean added = ids.contains(id);
-                row.setText(labels.get(id));
-                row.setTextColor(added ? 0xffffffff : 0xccffffff);
-                row.setCompoundDrawablesRelative(null, null, added ? checkMark(density) : null, null);
-                return row;
+        boolean ko = "ko".equals(getResources().getConfiguration().getLocales().get(0).getLanguage());
+        sheet = new FrameLayout(context);
+        sheet.setClickable(true);
+        sheet.setOnClickListener(view -> hideSheet());
+        sheet.setBackgroundColor(0x33000000);
+
+        android.widget.LinearLayout body = new android.widget.LinearLayout(context);
+        body.setOrientation(android.widget.LinearLayout.VERTICAL);
+        body.setClickable(true);
+        GradientDrawable glass = new GradientDrawable();
+        float corner = 34 * density;
+        glass.setCornerRadii(new float[]{corner, corner, corner, corner, 0, 0, 0, 0});
+        glass.setColor(0xe6303034);
+        glass.setStroke(Math.max(1, Math.round(density / 2)), 0x26ffffff);
+        body.setBackground(glass);
+        int pad = Math.round(18 * density);
+        body.setPadding(pad, Math.round(22 * density), pad, Math.round(12 * density));
+
+        TextView heading = new TextView(context);
+        heading.setText(ko ? "추가할 타일을 탭하세요" : "Tap a tile to add it");
+        heading.setTextColor(Color.WHITE);
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+        heading.setGravity(Gravity.CENTER);
+        body.addView(heading, new android.widget.LinearLayout.LayoutParams(-1, -2));
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+        scroll.setVerticalScrollBarEnabled(false);
+        android.widget.GridLayout tiles = new android.widget.GridLayout(context);
+        tiles.setColumnCount(4);
+        tiles.setPadding(0, Math.round(14 * density), 0, 0);
+        scroll.addView(tiles, new android.widget.ScrollView.LayoutParams(-1, -2));
+        android.widget.LinearLayout.LayoutParams scrollParams = new android.widget.LinearLayout.LayoutParams(-1, 0, 1);
+        body.addView(scroll, scrollParams);
+        fillSheet(tiles, density);
+
+        LayoutParams bodyParams = new LayoutParams(-1, Math.round(getHeight() * .62f), Gravity.BOTTOM);
+        sheet.addView(body, bodyParams);
+        addView(sheet, new LayoutParams(-1, -1));
+        body.setTranslationY(getHeight() * .62f);
+        body.animate().translationY(0).setDuration(320)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(2)).start();
+    }
+
+    private void fillSheet(android.widget.GridLayout tiles, float density) {
+        tiles.removeAllViews();
+        List<String> choices = new ArrayList<>();
+        if (mediaFactory != null && !ids.contains(SystemControls.MEDIA_SPEC)) choices.add(SystemControls.MEDIA_SPEC);
+        List<String> stock = new ArrayList<>();
+        Map<String, CharSequence> labels = new HashMap<>();
+        for (String id : available.keySet()) {
+            if (ids.contains(id)) continue;
+            CharSequence label = available.get(id).currentLabel();
+            labels.put(id, label == null || label.length() == 0 ? id : label);
+            stock.add(id);
+        }
+        stock.sort((a, b) -> labels.get(a).toString().compareToIgnoreCase(labels.get(b).toString()));
+        choices.addAll(stock);
+        int size = Math.round(62 * density);
+        for (String id : choices) {
+            android.widget.LinearLayout cell = new android.widget.LinearLayout(getContext());
+            cell.setOrientation(android.widget.LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            int cellPad = Math.round(6 * density);
+            cell.setPadding(0, cellPad, 0, cellPad);
+            android.widget.ImageView icon = new android.widget.ImageView(getContext());
+            GradientDrawable circle = new GradientDrawable();
+            circle.setShape(GradientDrawable.OVAL);
+            circle.setColor(0x33ffffff);
+            icon.setBackground(circle);
+            int inset = Math.round(18 * density);
+            icon.setPadding(inset, inset, inset, inset);
+            android.graphics.drawable.Drawable drawable = SystemControls.MEDIA_SPEC.equals(id)
+                    ? musicIcon(density) : available.get(id).currentIcon();
+            if (drawable != null) {
+                drawable.setTint(Color.WHITE);
+                icon.setImageDrawable(drawable);
             }
-        });
-        popup.setOnItemClickListener((parent, view, position, rowId) -> {
-            String id = choices.get(position);
-            if (ids.contains(id)) ids.remove(id);
-            else ids.add(id);
-            save.accept(ids());
-            refresh(available);
-            // Stays open so several tiles can be picked in one go.
-            ((android.widget.BaseAdapter) parent.getAdapter()).notifyDataSetChanged();
-        });
-        popup.show();
-        if (popup.getListView() != null) {
-            popup.getListView().setDivider(null);
-            popup.getListView().setSelector(new android.graphics.drawable.ColorDrawable(0x1affffff));
+            cell.addView(icon, new android.widget.LinearLayout.LayoutParams(size, size));
+            TextView name = new TextView(getContext());
+            name.setText(SystemControls.MEDIA_SPEC.equals(id) ? label("rail_panel_media") : labels.get(id));
+            name.setTextColor(0xccffffff);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            name.setGravity(Gravity.CENTER);
+            name.setMaxLines(2);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            android.widget.LinearLayout.LayoutParams nameParams = new android.widget.LinearLayout.LayoutParams(-1, -2);
+            nameParams.topMargin = Math.round(6 * density);
+            cell.addView(name, nameParams);
+            cell.setOnClickListener(view -> {
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+                if (!ids.contains(id)) ids.add(id);
+                save.accept(ids());
+                refresh(available);
+                fillSheet(tiles, density);
+            });
+            android.widget.GridLayout.LayoutParams params = new android.widget.GridLayout.LayoutParams(
+                    android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED),
+                    android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f));
+            params.width = 0;
+            tiles.addView(cell, params);
         }
     }
 
-    private static android.graphics.drawable.Drawable checkMark(float density) {
-        int size = Math.round(20 * density);
-        android.graphics.drawable.ShapeDrawable mark = new android.graphics.drawable.ShapeDrawable(
+    private static android.graphics.drawable.Drawable musicIcon(float density) {
+        android.graphics.drawable.ShapeDrawable note = new android.graphics.drawable.ShapeDrawable(
                 new android.graphics.drawable.shapes.Shape() {
                     @Override public void draw(android.graphics.Canvas canvas, android.graphics.Paint paint) {
-                        paint.setColor(0xff4c8dff);
+                        float w = getWidth(), h = getHeight();
                         paint.setStyle(android.graphics.Paint.Style.FILL);
-                        float r = getWidth() / 2f;
-                        canvas.drawCircle(r, r, r, paint);
-                        paint.setColor(0xffffffff);
-                        paint.setStyle(android.graphics.Paint.Style.STROKE);
-                        paint.setStrokeWidth(r * 0.22f);
-                        paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-                        paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
-                        android.graphics.Path tick = new android.graphics.Path();
-                        tick.moveTo(r * 0.55f, r * 1.02f);
-                        tick.lineTo(r * 0.88f, r * 1.35f);
-                        tick.lineTo(r * 1.48f, r * 0.7f);
-                        canvas.drawPath(tick, paint);
+                        canvas.drawOval(w * .12f, h * .66f, w * .44f, h * .92f, paint);
+                        canvas.drawOval(w * .58f, h * .56f, w * .9f, h * .82f, paint);
+                        canvas.drawRect(w * .36f, h * .14f, w * .44f, h * .8f, paint);
+                        canvas.drawRect(w * .82f, h * .06f, w * .9f, h * .7f, paint);
+                        android.graphics.Path beam = new android.graphics.Path();
+                        beam.moveTo(w * .36f, h * .14f);
+                        beam.lineTo(w * .9f, h * .04f);
+                        beam.lineTo(w * .9f, h * .2f);
+                        beam.lineTo(w * .36f, h * .3f);
+                        beam.close();
+                        canvas.drawPath(beam, paint);
                     }
                 });
-        mark.setBounds(0, 0, size, size);
-        mark.setIntrinsicWidth(size);
-        mark.setIntrinsicHeight(size);
-        return mark;
+        int size = Math.round(26 * density);
+        note.setIntrinsicWidth(size);
+        note.setIntrinsicHeight(size);
+        return note;
+    }
+
+    private void hideSheet() {
+        if (sheet == null) return;
+        View closing = sheet;
+        sheet = null;
+        removeView(closing);
     }
 
     void dispose() {
