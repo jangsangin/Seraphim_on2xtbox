@@ -259,7 +259,13 @@ final class NativeWidgets {
          * Once, when the stock media player first expands to full screen: logs the views the stock animator
          * holds, so the rail media panel can host the stock expanded player.
          */
+        private boolean expandSeen;
+
         private void logExpandedPlayer(Object animator, float fraction) {
+            if (!expandSeen) {
+                expandSeen = true;
+                diag("expand hook fired, fraction=" + fraction + " animator=" + animator.getClass().getName());
+            }
             if (expandedPlayerLogged || fraction < .99f) return;
             expandedPlayerLogged = true;
             try {
@@ -272,15 +278,15 @@ final class NativeWidgets {
                         if (value instanceof View view) {
                             shown += " " + view.getWidth() + "x" + view.getHeight() + " " + idName(view)
                                     + " parent=" + (view.getParent() == null ? null : view.getParent().getClass().getName());
-                            Log.i(ControlCentreModule.TAG, "Expanded media: " + field.getName() + " = " + shown);
+                            diag(field.getName() + " = " + shown);
                             if (view instanceof ViewGroup group) logTree(group, 1);
                         } else {
-                            Log.i(ControlCentreModule.TAG, "Expanded media: " + field.getName() + " = " + shown);
+                            diag(field.getName() + " = " + shown);
                         }
                     }
                 }
             } catch (ReflectiveOperationException | RuntimeException error) {
-                Log.w(ControlCentreModule.TAG, "Expanded media: unable to log", error);
+                diag("unable to log: " + error);
             }
         }
 
@@ -288,10 +294,16 @@ final class NativeWidgets {
             if (depth > 3) return;
             for (int i = 0; i < group.getChildCount(); i++) {
                 View child = group.getChildAt(i);
-                Log.i(ControlCentreModule.TAG, "Expanded media: " + "  ".repeat(depth) + child.getClass().getName()
+                diag("  ".repeat(depth) + child.getClass().getName()
                         + " " + idName(child) + " " + child.getWidth() + "x" + child.getHeight());
                 if (child instanceof ViewGroup inner) logTree(inner, depth + 1);
             }
+        }
+
+        /** Goes to the LSPosed module log (ColorOS drops the module's own logcat lines). */
+        private static void diag(String message) {
+            com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
+                    "Expanded media: " + message, null);
         }
 
         private static String idName(View view) {
