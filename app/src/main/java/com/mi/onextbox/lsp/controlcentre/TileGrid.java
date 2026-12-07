@@ -1219,6 +1219,39 @@ final class TileGrid extends ViewGroup {
         openFolder = new FolderPanel(folder, members);
         folderHost.addView(openFolder, new FrameLayout.LayoutParams(-1, -1));
         openFolder.requestFocus();
+        registerFolderBack();
+    }
+
+    private android.window.OnBackInvokedDispatcher folderBackDispatcher;
+    /** Back with a folder open folds the folder first; the next back closes the control centre. */
+    private final android.window.OnBackInvokedCallback folderBack = () -> {
+        FolderPanel panel = openFolder;
+        if (panel != null) panel.dismiss();
+        else unregisterFolderBack();
+    };
+
+    private void registerFolderBack() {
+        unregisterFolderBack();
+        try {
+            android.window.OnBackInvokedDispatcher dispatcher = folderHost.findOnBackInvokedDispatcher();
+            if (dispatcher == null) return;
+            dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY,
+                    folderBack);
+            folderBackDispatcher = dispatcher;
+        } catch (RuntimeException error) {
+            android.util.Log.w(ControlCentreModule.TAG, "Unable to catch back for the folder", error);
+        }
+    }
+
+    private void unregisterFolderBack() {
+        android.window.OnBackInvokedDispatcher dispatcher = folderBackDispatcher;
+        folderBackDispatcher = null;
+        if (dispatcher == null) return;
+        try {
+            dispatcher.unregisterOnBackInvokedCallback(folderBack);
+        } catch (RuntimeException ignored) {
+            // The window is already gone.
+        }
     }
 
     void closeFolder() {
@@ -1241,6 +1274,7 @@ final class TileGrid extends ViewGroup {
         FolderPanel panel = openFolder;
         if (panel == null) return;
         openFolder = null;
+        unregisterFolderBack();
         panel.reset();
         if (panel.getParent() == folderHost) folderHost.removeView(panel);
         String id = panel.folder.source.id();
