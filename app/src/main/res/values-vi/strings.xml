@@ -2566,5 +2566,12 @@
     <string name="control_centre_grid_wide_folders_title">Thư mục rộng</string>
     <string name="control_centre_grid_wide_folders_summary">Mở thư mục với các ô rộng chia hai cột thay vì ô gọn. Áp dụng từ lần mở thư mục tiếp theo</string>
     <string name="control_centre_grid_page_rail_title">Thanh trang</string>
-    <string name="control_centre_grid_page_rail_summary">Hiển thị thanh dọc gồm trái tim và các chấm ở mép phải Trung tâm điều khiển. Chạm hoặc trượt dọc thanh để chuyển nhanh giữa các trang lưới. Áp dụng ngay</string>
+    <string name="control_centre_grid_page_rail_summary">Hiển thị thanh dọc ở mép phải Trung tâm điều khiển. Chọn dấu cho từng trang bên dưới, như mục yêu thích. Chạm hoặc trượt dọc thanh để chuyển đến trang lưới đó. Áp dụng ngay</string>
+    <string name="control_centre_grid_page_rail_icon_title">Dấu trang %1$d</string>
+    <string name="control_centre_grid_page_rail_icon_heart">Trái tim</string>
+    <string name="control_centre_grid_page_rail_icon_music">Âm nhạc</string>
+    <string name="control_centre_grid_page_rail_icon_signal">Kết nối</string>
+    <string name="control_centre_grid_page_rail_icon_star">Ngôi sao</string>
+    <string name="control_centre_grid_page_rail_icon_home">Trang chủ</string>
+    <string name="control_centre_grid_page_rail_icon_dot">Chấm</string>
 </resources>

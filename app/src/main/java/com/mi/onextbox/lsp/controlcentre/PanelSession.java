@@ -218,7 +218,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         settingsListener = (preferences, key) -> {
             if (key == null || PanelSettings.ENABLED.equals(key) || PanelSettings.CASCADE.equals(key)
                     || PanelSettings.APPEARANCE.equals(key) || PanelSettings.WIDE_FOLDERS.equals(key)
-                    || PanelSettings.TILE_NAMES.equals(key) || PanelSettings.PAGE_RAIL.equals(key)) {
+                    || PanelSettings.TILE_NAMES.equals(key) || PanelSettings.PAGE_RAIL.equals(key)
+                    || PanelSettings.PAGE_RAIL_ICONS.equals(key)) {
                 root.post(applySettings);
             }
         };
@@ -237,6 +238,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             grid.setWideFolders(settings.getBoolean(PanelSettings.WIDE_FOLDERS, false));
             tileNames = settings.getBoolean(PanelSettings.TILE_NAMES, true);
             railEnabled = settings.getBoolean(PanelSettings.PAGE_RAIL, false);
+            rail.setIcons(PanelSettings.readRailIcons(settings));
         } catch (RuntimeException error) {
             Log.w(ControlCentreModule.TAG, "Unable to read the grid setting", error);
         }

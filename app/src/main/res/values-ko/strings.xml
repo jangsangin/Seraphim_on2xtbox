@@ -2568,5 +2568,12 @@
     <string name="control_centre_grid_wide_folders_title">와이드 폴더</string>
     <string name="control_centre_grid_wide_folders_summary">폴더를 펼칠 때 타일을 컴팩트 대신 2열 와이드 모양으로 보여 줍니다. 다음에 폴더를 열 때부터 적용됩니다</string>
     <string name="control_centre_grid_page_rail_title">페이지 레일</string>
-    <string name="control_centre_grid_page_rail_summary">제어 센터 오른쪽 끝에 하트와 점으로 된 세로 레일을 표시합니다. 표시를 누르거나 레일을 따라 밀면 그리드 페이지로 바로 이동합니다. 바로 적용됩니다</string>
+    <string name="control_centre_grid_page_rail_summary">제어 센터 오른쪽 끝에 세로 레일을 표시합니다. 아래에서 페이지마다 즐겨찾기처럼 표시를 고를 수 있습니다. 표시를 누르거나 레일을 따라 밀면 그 그리드 페이지로 바로 이동합니다. 바로 적용됩니다</string>
+    <string name="control_centre_grid_page_rail_icon_title">%1$d페이지 표시</string>
+    <string name="control_centre_grid_page_rail_icon_heart">하트</string>
+    <string name="control_centre_grid_page_rail_icon_music">음악</string>
+    <string name="control_centre_grid_page_rail_icon_signal">연결</string>
+    <string name="control_centre_grid_page_rail_icon_star">별</string>
+    <string name="control_centre_grid_page_rail_icon_home">홈</string>
+    <string name="control_centre_grid_page_rail_icon_dot">점</string>
 </resources>

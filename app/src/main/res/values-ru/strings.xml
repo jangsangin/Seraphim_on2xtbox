@@ -2573,5 +2573,12 @@
     <string name="control_centre_grid_wide_folders_title">Широкие папки</string>
     <string name="control_centre_grid_wide_folders_summary">Открывать папки с широкими плитками в два столбца вместо компактных. Применяется при следующем открытии папки</string>
     <string name="control_centre_grid_page_rail_title">Полоса страниц</string>
-    <string name="control_centre_grid_page_rail_summary">Показывать вертикальную полосу с сердцем и точками у правого края Центра управления. Нажмите на отметку или проведите вдоль полосы, чтобы перейти к странице сетки. Применяется сразу</string>
+    <string name="control_centre_grid_page_rail_summary">Показывать вертикальную полосу у правого края Центра управления. Ниже можно выбрать отметку для каждой страницы, как в избранном. Нажмите на отметку или проведите вдоль полосы, чтобы перейти к странице сетки. Применяется сразу</string>
+    <string name="control_centre_grid_page_rail_icon_title">Отметка страницы %1$d</string>
+    <string name="control_centre_grid_page_rail_icon_heart">Сердце</string>
+    <string name="control_centre_grid_page_rail_icon_music">Музыка</string>
+    <string name="control_centre_grid_page_rail_icon_signal">Связь</string>
+    <string name="control_centre_grid_page_rail_icon_star">Звезда</string>
+    <string name="control_centre_grid_page_rail_icon_home">Дом</string>
+    <string name="control_centre_grid_page_rail_icon_dot">Точка</string>
 </resources>

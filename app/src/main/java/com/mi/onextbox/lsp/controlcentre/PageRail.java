@@ -4,13 +4,16 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RectF;
+import java.util.List;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 
 /**
  * Vertical page rail at the right edge of the Control Centre (the ONextBox "page rail" switch). It shows one
- * mark per grid page (a heart for the first page, dots for the rest) and jumps the grid to a page when the
+ * mark per grid page (chosen per page in ONextBox, like favourites; by default a heart for the first page
+ * and dots for the rest) and jumps the grid to a page when the
  * mark is tapped, or follows the finger while it slides along the rail, with a knob under the finger.
  * It only drives {@link TileGrid.Pager}; it never touches the stock tiles, folders or their glass surfaces.
  */
@@ -18,7 +21,10 @@ final class PageRail extends View {
     private final TileGrid.Pager pager;
     private final Paint marks = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint knob = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path heart = new Path();
+    private final Paint strokes = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path shape = new Path();
+    private final RectF arc = new RectF();
+    private List<String> icons = PanelSettings.parseRailIcons("");
     private final float density;
     private boolean tracking;
     private long trackedDownTime = -1;
@@ -32,6 +38,18 @@ final class PageRail extends View {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         setWillNotDraw(false);
         knob.setColor(0x99ffffff);
+        strokes.setStyle(Paint.Style.STROKE);
+        strokes.setStrokeCap(Paint.Cap.ROUND);
+    }
+
+    void setIcons(List<String> icons) {
+        if (this.icons.equals(icons)) return;
+        this.icons = icons;
+        invalidate();
+    }
+
+    private String iconOf(int page) {
+        return page < icons.size() ? icons.get(page) : "dot";
     }
 
     /** Width of the rail's touch area. */
@@ -114,19 +132,76 @@ final class PageRail extends View {
             float selected = 1 - Math.max(0, Math.min(1, Math.abs(progress - i)));
             int alpha = Math.round(110 + (255 - 110) * selected);
             marks.setColor((alpha << 24) | 0xffffff);
+            strokes.setColor(marks.getColor());
             float cy = first + step() * i;
-            if (i == 0) drawHeart(canvas, cx, cy, (7 + 2 * selected) * density);
-            else canvas.drawCircle(cx, cy, (3.2f + 1.3f * selected) * density, marks);
+            String icon = iconOf(i);
+            if (icon.equals("dot")) canvas.drawCircle(cx, cy, (3.2f + 1.3f * selected) * density, marks);
+            else drawIcon(canvas, icon, cx, cy, (7 + 2 * selected) * density);
         }
         if (tracking && fingerY >= 0) canvas.drawCircle(cx, fingerY, 9 * density, knob);
     }
 
-    private void drawHeart(Canvas canvas, float cx, float cy, float r) {
-        heart.rewind();
-        heart.moveTo(cx, cy + r * .9f);
-        heart.cubicTo(cx - r * 1.5f, cy - r * .1f, cx - r * .9f, cy - r * 1.25f, cx, cy - r * .45f);
-        heart.cubicTo(cx + r * .9f, cy - r * 1.25f, cx + r * 1.5f, cy - r * .1f, cx, cy + r * .9f);
-        heart.close();
-        canvas.drawPath(heart, marks);
+    /** Draws a rail mark centred on (cx, cy) within about {@code r} of the centre. */
+    private void drawIcon(Canvas canvas, String icon, float cx, float cy, float r) {
+        shape.rewind();
+        switch (icon) {
+            case "music" -> {
+                // A beamed pair of notes.
+                float head = r * .32f;
+                canvas.drawOval(cx - r * .85f, cy + r * .35f, cx - r * .85f + head * 2.1f, cy + r * .35f + head * 1.7f, marks);
+                canvas.drawOval(cx + r * .1f, cy + r * .15f, cx + r * .1f + head * 2.1f, cy + r * .15f + head * 1.7f, marks);
+                strokes.setStrokeWidth(r * .2f);
+                float leftStem = cx - r * .85f + head * 2f, rightStem = cx + r * .1f + head * 2f;
+                canvas.drawLine(leftStem, cy + r * .55f, leftStem, cy - r * .7f, strokes);
+                canvas.drawLine(rightStem, cy + r * .35f, rightStem, cy - r * .9f, strokes);
+                strokes.setStrokeWidth(r * .34f);
+                canvas.drawLine(leftStem, cy - r * .7f, rightStem, cy - r * .9f, strokes);
+            }
+            case "signal" -> {
+                // An antenna with two waves on each side.
+                strokes.setStrokeWidth(r * .2f);
+                canvas.drawCircle(cx, cy - r * .2f, r * .2f, marks);
+                canvas.drawLine(cx, cy - r * .1f, cx, cy + r * .95f, strokes);
+                for (float radius : new float[]{r * .55f, r * .95f}) {
+                    arc.set(cx - radius, cy - r * .2f - radius, cx + radius, cy - r * .2f + radius);
+                    canvas.drawArc(arc, 140, 80, false, strokes);
+                    canvas.drawArc(arc, -40, 80, false, strokes);
+                }
+            }
+            case "star" -> {
+                for (int point = 0; point < 10; point++) {
+                    double angle = Math.PI / 5 * point - Math.PI / 2;
+                    float radius = point % 2 == 0 ? r : r * .45f;
+                    float x = cx + (float) Math.cos(angle) * radius, y = cy + r * .08f + (float) Math.sin(angle) * radius;
+                    if (point == 0) shape.moveTo(x, y);
+                    else shape.lineTo(x, y);
+                }
+                shape.close();
+                canvas.drawPath(shape, marks);
+            }
+            case "home" -> {
+                shape.moveTo(cx, cy - r * .95f);
+                shape.lineTo(cx + r, cy - r * .05f);
+                shape.lineTo(cx + r * .7f, cy - r * .05f);
+                shape.lineTo(cx + r * .7f, cy + r * .9f);
+                shape.lineTo(cx + r * .2f, cy + r * .9f);
+                shape.lineTo(cx + r * .2f, cy + r * .35f);
+                shape.lineTo(cx - r * .2f, cy + r * .35f);
+                shape.lineTo(cx - r * .2f, cy + r * .9f);
+                shape.lineTo(cx - r * .7f, cy + r * .9f);
+                shape.lineTo(cx - r * .7f, cy - r * .05f);
+                shape.lineTo(cx - r, cy - r * .05f);
+                shape.close();
+                canvas.drawPath(shape, marks);
+            }
+            default -> {
+                // Heart.
+                shape.moveTo(cx, cy + r * .9f);
+                shape.cubicTo(cx - r * 1.5f, cy - r * .1f, cx - r * .9f, cy - r * 1.25f, cx, cy - r * .45f);
+                shape.cubicTo(cx + r * .9f, cy - r * 1.25f, cx + r * 1.5f, cy - r * .1f, cx, cy + r * .9f);
+                shape.close();
+                canvas.drawPath(shape, marks);
+            }
+        }
     }
 }
