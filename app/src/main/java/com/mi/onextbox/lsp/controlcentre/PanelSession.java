@@ -442,6 +442,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 root.postDelayed(() -> {
                     if (!closed) CatalogDiag.dumpOnce(model);
                 }, 800);
+                root.postDelayed(() -> {
+                    if (!closed) CatalogDiag.dumpCatalog(root, model);
+                }, 1500);
             }
         } else if (catalogPanel >= 0) {
             int panel = catalogPanel;

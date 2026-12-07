@@ -223,8 +223,53 @@ final class StockExpandedPlayer extends FrameLayout {
                 }
             }
         }
+        // Release builds of SystemUI drop their R classes, so walk the layout resource ids themselves.
+        for (String name : mediaLayoutNames(context)) {
+            View page = inflate(context, inflater, parent, name);
+            if (page != null && isExpandedPage(context, page)) {
+                layoutName = name;
+                diag("stock expanded page layout = " + name + " (from resource ids)");
+                return page;
+            }
+        }
         diag("no stock expanded page layout found");
         return null;
+    }
+
+    /** Names of the app's layouts with "media" in them, found by walking resource ids. */
+    private static java.util.List<String> mediaLayoutNames(Context context) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        android.content.res.Resources resources = context.getResources();
+        int layoutType = -1;
+        for (int type = 1; type < 0x60 && layoutType < 0; type++) {
+            for (int entry = 0; entry < 4; entry++) {
+                try {
+                    if ("layout".equals(resources.getResourceTypeName(0x7f000000 | type << 16 | entry))) {
+                        layoutType = type;
+                    }
+                    break;
+                } catch (android.content.res.Resources.NotFoundException missing) {
+                    // try the next entry of this type
+                }
+            }
+        }
+        if (layoutType < 0) {
+            diag("no layout resource type found");
+            return names;
+        }
+        int misses = 0, all = 0;
+        for (int entry = 0; entry < 0x4000 && misses < 64; entry++) {
+            try {
+                String name = resources.getResourceEntryName(0x7f000000 | layoutType << 16 | entry);
+                misses = 0;
+                all++;
+                if (name.contains("media")) names.add(name);
+            } catch (android.content.res.Resources.NotFoundException missing) {
+                misses++;
+            }
+        }
+        diag("layouts scanned: " + all + ", with media: " + names);
+        return names;
     }
 
     private static View inflate(Context context, LayoutInflater inflater, ViewGroup parent, String name) {
