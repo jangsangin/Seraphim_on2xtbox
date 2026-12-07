@@ -347,7 +347,7 @@ final class RailExpandedPlayer extends View {
         drawAction(canvas, leftAction, contentLeft + 8 * dp, controlsY, white);
         drawSkip(canvas, contentLeft + step, controlsY, false, white);
         paint.setColor(touchTarget == TARGET_PLAY ? 0x40ffffff : 0x26ffffff);
-        canvas.drawCircle(width / 2f, controlsY, 30 * dp, paint);
+        canvas.drawCircle(width / 2f, controlsY, 25 * dp, paint);
         if (playing()) drawPause(canvas, width / 2f, controlsY, white);
         else drawPlay(canvas, width / 2f, controlsY, white);
         drawSkip(canvas, contentRight - step, controlsY, true, white);
@@ -373,10 +373,10 @@ final class RailExpandedPlayer extends View {
         float scaled = getResources().getDisplayMetrics().scaledDensity;
         int color = subtitle.getColor();
         float size = subtitle.getTextSize();
-        subtitle.setTextSize(14 * scaled);
+        subtitle.setTextSize(13 * scaled);
         subtitle.setColor(Color.WHITE);
         subtitle.setTextAlign(Paint.Align.LEFT);
-        float iconSize = 24 * dp, gap = 7 * dp, padStart = 10 * dp, padEnd = 16 * dp, half = 20 * dp;
+        float iconSize = 21 * dp, gap = 6 * dp, padStart = 9 * dp, padEnd = 15 * dp, half = 18 * dp;
         float pillW = padStart + iconSize + gap + subtitle.measureText(output) + padEnd;
         rect.set(width / 2f - pillW / 2, outputY - half, width / 2f + pillW / 2, outputY + half);
         paint.setColor(touchTarget == TARGET_OUTPUT ? 0x40ffffff : 0x1fffffff);
@@ -405,14 +405,14 @@ final class RailExpandedPlayer extends View {
 
     private void drawAction(Canvas canvas, Drawable icon, float x, float y, int color) {
         if (icon == null) return;
-        int half = Math.round(14 * dp);
+        int half = Math.round(12 * dp);
         icon.setBounds(Math.round(x) - half, Math.round(y) - half, Math.round(x) + half, Math.round(y) + half);
         icon.setAlpha(Color.alpha(color));
         icon.draw(canvas);
     }
 
     private void drawPlay(Canvas canvas, float x, float y, int color) {
-        float s = 13 * dp;
+        float s = 10.5f * dp;
         path.reset();
         path.moveTo(x - s * 0.6f, y - s);
         path.lineTo(x + s, y);
@@ -423,7 +423,7 @@ final class RailExpandedPlayer extends View {
     }
 
     private void drawPause(Canvas canvas, float x, float y, int color) {
-        float h = 13 * dp, w = 5 * dp, gap = 4 * dp;
+        float h = 10.5f * dp, w = 4 * dp, gap = 3.2f * dp;
         paint.setColor(color);
         rect.set(x - gap - w, y - h, x - gap, y + h);
         canvas.drawRoundRect(rect, 2 * dp, 2 * dp, paint);
@@ -432,7 +432,7 @@ final class RailExpandedPlayer extends View {
     }
 
     private void drawSkip(Canvas canvas, float x, float y, boolean next, int color) {
-        float s = 11 * dp, d = next ? 1 : -1;
+        float s = 9 * dp, d = next ? 1 : -1;
         paint.setColor(color);
         path.reset();
         path.moveTo(x - d * s * 0.7f, y - s);
@@ -441,29 +441,33 @@ final class RailExpandedPlayer extends View {
         path.close();
         canvas.drawPath(path, paint);
         float barX = x + d * s * 0.85f;
-        rect.set(Math.min(barX, barX + d * 3.5f * dp), y - s, Math.max(barX, barX + d * 3.5f * dp), y + s);
+        rect.set(Math.min(barX, barX + d * 3 * dp), y - s, Math.max(barX, barX + d * 3 * dp), y + s);
         canvas.drawRoundRect(rect, 1.5f * dp, 1.5f * dp, paint);
     }
 
+    /** The stock volume glyph: a rounded speaker in soft grey with short sound waves. */
     private void drawSpeaker(Canvas canvas, float x, float y, int waves) {
-        float s = 7 * dp;
-        paint.setColor(0x99ffffff);
+        float s = 6 * dp;
+        paint.setColor(0x80ffffff);
+        android.graphics.PathEffect previous = paint.getPathEffect();
+        paint.setPathEffect(new android.graphics.CornerPathEffect(1.6f * dp));
         path.reset();
-        path.moveTo(x - s, y - s * 0.45f);
-        path.lineTo(x - s * 0.35f, y - s * 0.45f);
-        path.lineTo(x + s * 0.35f, y - s * 1.1f);
-        path.lineTo(x + s * 0.35f, y + s * 1.1f);
-        path.lineTo(x - s * 0.35f, y + s * 0.45f);
-        path.lineTo(x - s, y + s * 0.45f);
+        path.moveTo(x - s * 0.9f, y - s * 0.5f);
+        path.lineTo(x - s * 0.2f, y - s * 0.5f);
+        path.lineTo(x + s * 0.5f, y - s * 1.15f);
+        path.lineTo(x + s * 0.5f, y + s * 1.15f);
+        path.lineTo(x - s * 0.2f, y + s * 0.5f);
+        path.lineTo(x - s * 0.9f, y + s * 0.5f);
         path.close();
         canvas.drawPath(path, paint);
+        paint.setPathEffect(previous);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(1.6f * dp);
+        paint.setStrokeWidth(1.4f * dp);
         paint.setStrokeCap(Paint.Cap.ROUND);
         for (int i = 1; i <= waves; i++) {
-            float r = s * (0.45f + 0.5f * i);
-            rect.set(x + s * 0.35f - r, y - r, x + s * 0.35f + r, y + r);
-            canvas.drawArc(rect, -40, 80, false, paint);
+            float r = s * (0.35f + 0.42f * i);
+            rect.set(x + s * 0.5f - r, y - r, x + s * 0.5f + r, y + r);
+            canvas.drawArc(rect, -38, 76, false, paint);
         }
         paint.setStyle(Paint.Style.FILL);
     }

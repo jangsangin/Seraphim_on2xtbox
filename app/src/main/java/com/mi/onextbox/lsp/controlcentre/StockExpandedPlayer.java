@@ -258,12 +258,13 @@ final class StockExpandedPlayer extends FrameLayout {
             return names;
         }
         int misses = 0, all = 0;
-        for (int entry = 0; entry < 0x4000 && misses < 64; entry++) {
+        // Shrunk release builds leave holes in the id range, so keep going well past a gap.
+        for (int entry = 0; entry < 0x3000 && misses < 1500; entry++) {
             try {
                 String name = resources.getResourceEntryName(0x7f000000 | layoutType << 16 | entry);
                 misses = 0;
                 all++;
-                if (name.contains("media")) names.add(name);
+                if (name.contains("media") || name.contains("detail") || name.contains("music")) names.add(name);
             } catch (android.content.res.Resources.NotFoundException missing) {
                 misses++;
             }
