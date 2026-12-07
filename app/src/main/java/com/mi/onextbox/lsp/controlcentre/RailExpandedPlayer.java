@@ -395,13 +395,12 @@ final class RailExpandedPlayer extends View {
         float step = (contentRight - contentLeft) / 4;
         int white = controller != null ? Color.WHITE : 0x66ffffff;
         drawAction(canvas, leftAction, contentLeft + 8 * dp, controlsY, white);
-        // Like the stock player, a skip button the app does not offer is left out.
-        if (can(PlaybackState.ACTION_SKIP_TO_PREVIOUS)) drawSkip(canvas, contentLeft + step, controlsY, false, white);
+        drawSkip(canvas, contentLeft + step, controlsY, false, white);
         paint.setColor(touchTarget == TARGET_PLAY ? 0x40ffffff : 0x26ffffff);
         canvas.drawCircle(width / 2f, controlsY, 25 * dp, paint);
         if (playing()) drawPause(canvas, width / 2f, controlsY, white);
         else drawPlay(canvas, width / 2f, controlsY, white);
-        if (can(PlaybackState.ACTION_SKIP_TO_NEXT)) drawSkip(canvas, contentRight - step, controlsY, true, white);
+        drawSkip(canvas, contentRight - step, controlsY, true, white);
         drawAction(canvas, rightAction, contentRight - 8 * dp, controlsY, white);
 
         // Volume.
@@ -446,11 +445,6 @@ final class RailExpandedPlayer extends View {
     private String marqueeText;
     private long marqueeStart;
 
-    private boolean can(long action) {
-        PlaybackState state = controller != null ? controller.getPlaybackState() : null;
-        // Apps that report no actions at all still get every button.
-        return state == null || state.getActions() == 0 || (state.getActions() & action) != 0;
-    }
 
     /** The title, sliding sideways when it is too long to fit, like the stock player's. */
     private void drawMarquee(Canvas canvas, String text, float baseline, float space, int width) {
