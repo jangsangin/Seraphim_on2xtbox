@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.mi.onextbox.R
 import com.mi.onextbox.lsp.LspConfig
+import com.mi.onextbox.lsp.Refresh165Settings
 import com.mi.onextbox.lsp.DisplayEnhancementThermalSettings
 import com.mi.onextbox.ui.common.restartScopePackages
 import com.mi.onextbox.ui.settings.SettingsDivider
@@ -103,6 +104,9 @@ internal fun SettingsFeaturesPage(
     }
     var settingsRefreshRateUnlocked by rememberSaveable {
         mutableStateOf(LspConfig.isSettingsRefreshRateUnlocked(context))
+    }
+    var refresh165Unlocked by rememberSaveable {
+        mutableStateOf(Refresh165Settings.enabled(context))
     }
     var settingsForceGlobalExtremeRefreshRate by rememberSaveable {
         mutableStateOf(LspConfig.isSettingsForceGlobalExtremeRefreshRateEnabled(context))
@@ -266,6 +270,23 @@ internal fun SettingsFeaturesPage(
                             }
                         }
                     },
+                    hasDividerBelow = true,
+                )}
+            SettingsDivider()
+            run {SettingsToggleRow(
+                    title = stringResource(R.string.feature_refresh_165_unlock_title),
+                    summary = stringResource(R.string.feature_refresh_165_unlock_summary),
+                    checked = refresh165Unlocked,
+                    onCheckedChange = { enabled ->
+                        refresh165Unlocked = enabled
+                        if (enabled) settingsRefreshRateUnlocked = true
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                Refresh165Settings.set(context, enabled)
+                            }
+                        }
+                    },
+                    hasDividerAbove = true,
                     hasDividerBelow = true,
                 )}
             SettingsDivider()

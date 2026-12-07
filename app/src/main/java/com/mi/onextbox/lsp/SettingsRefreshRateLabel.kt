@@ -29,7 +29,7 @@ internal object SettingsRefreshRateLabel {
         val prefix = "settings-refresh-label:${System.identityHashCode(loader)}:"
         ModernHookRegistry.installCompat(prefix + "entries", setEntries, object : ModernMethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
-                if (!LspConfig.isSettingsRefreshRateUnlockedXposed()) return
+                if (!Refresh165Settings.activeXposed()) return
                 safely {
                     val labels = param.args.firstOrNull() as? Array<*> ?: return@safely
                     if (labels.none { it is CharSequence && OEM_PREFIX.containsMatchIn(it) }) return@safely
@@ -39,7 +39,7 @@ internal object SettingsRefreshRateLabel {
         })
         ModernHookRegistry.installCompat(prefix + "assignment", setAssignment, object : ModernMethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
-                if (!LspConfig.isSettingsRefreshRateUnlockedXposed()) return
+                if (!Refresh165Settings.activeXposed()) return
                 safely { param.args[0] = relabel(param.args.firstOrNull() as? CharSequence) }
             }
         })

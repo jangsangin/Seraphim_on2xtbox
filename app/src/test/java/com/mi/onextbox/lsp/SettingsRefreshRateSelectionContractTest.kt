@@ -35,6 +35,18 @@ class SettingsRefreshRateSelectionContractTest {
         assertTrue(boot.contains("settingsGlobalKey = SETTINGS_KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE"))
     }
 
+    @Test fun idleDropAndMaxLabelFollowThe165HzSwitchOnTopOfTheMenuUnlock() {
+        val settings = source("Refresh165Settings")
+        assertTrue(settings.contains("enabledXposed() && LspConfig.isSettingsRefreshRateUnlockedXposed()"))
+        assertTrue(settings.contains("LspConfig.setSettingsRefreshRateUnlocked(context, true)"))
+        val idle = source("RefreshRateIdleHooker")
+        assertTrue(idle.contains("Refresh165Settings.KEY"))
+        assertTrue(idle.contains("Refresh165Settings.activeXposed()"))
+        val label = source("SettingsRefreshRateLabel")
+        assertFalse(label.contains("isSettingsRefreshRateUnlockedXposed"))
+        assertTrue(label.contains("Refresh165Settings.activeXposed()"))
+    }
+
     @Test fun bootAndHotReloadUseTheMenuSwitchWithoutChangingTheNativeSelection() {
         val config = source("LspConfig")
         val boot = config.substringAfter("fun syncTogglesForBoot(").substringBefore("fun syncReadableState(")
