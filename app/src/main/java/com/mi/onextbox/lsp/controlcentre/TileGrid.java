@@ -1570,7 +1570,6 @@ final class TileGrid extends ViewGroup {
             backdropRadius = requested >= 0 ? requested : closedRadius * Math.min(w, h) / closedSide;
             if (surface != null) {
                 preview.nativeTile.cornerRadius(surface, requested, backdropRadius, true);
-                roundSurface(surface, backdropRadius);
             } else {
                 backdrop.invalidate();
             }
@@ -1880,6 +1879,15 @@ final class TileGrid extends ViewGroup {
             if (surface != null) {
                 backdrop.removeView(surface);
                 preview.addView(surface, 0, new FrameLayout.LayoutParams(-1, -1));
+                // The surface still has the open card's size until the next layout pass, and the stock
+                // material clips its outline to that stale size: square corners, mostly on the right, for
+                // a few frames while the card folds away. Give it the grid size before styling it.
+                int width = preview.getWidth(), height = preview.getHeight();
+                if (width > 0 && height > 0) {
+                    surface.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+                    surface.layout(0, 0, width, height);
+                }
                 preview.applyAppearance();
                 // Edit mode ends while the card is still folding: re-apply once the surface has its size back.
                 preview.post(preview::applyAppearance);
@@ -1921,33 +1929,6 @@ final class TileGrid extends ViewGroup {
         }
         @Override public void releaseView(View view) {
             if (view instanceof FolderPreview preview) preview.release();
-        }
-    }
-
-    /**
-     * The stock material keeps the outline bounds of the size it last had, so a folder surface that is
-     * resized or handed between the open card and the grid can show square corners for a few frames (most
-     * visibly on the right while the card folds away). Clipping the surface to its own rounded outline keeps
-     * the corners round at every size.
-     */
-    private static void roundSurface(View surface, float radius) {
-        RoundOutline outline = surface.getOutlineProvider() instanceof RoundOutline current ? current : null;
-        if (outline == null) {
-            outline = new RoundOutline();
-            surface.setOutlineProvider(outline);
-            surface.setClipToOutline(true);
-        } else if (outline.radius == radius) {
-            return;
-        }
-        outline.radius = radius;
-        surface.invalidateOutline();
-    }
-
-    private static final class RoundOutline extends android.view.ViewOutlineProvider {
-        float radius;
-
-        @Override public void getOutline(View view, android.graphics.Outline outline) {
-            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Math.max(0, radius));
         }
     }
 
@@ -2059,7 +2040,6 @@ final class TileGrid extends ViewGroup {
             radius = requested >= 0 ? requested : Math.min(getWidth(), getHeight()) * .225f;
             if (surface != null) {
                 radius = nativeTile.cornerRadius(surface, requested, radius, true);
-                roundSurface(surface, radius);
                 surface.invalidate();
             }
             invalidate();
