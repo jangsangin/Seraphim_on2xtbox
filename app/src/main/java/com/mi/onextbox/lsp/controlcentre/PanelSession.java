@@ -678,6 +678,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     private RailPanel createRailPanel(int index, List<String> ids) {
         RailPanel panel = new RailPanel(root.getContext(), railLayout(index), ids, saved -> saveRailPanels(),
+                () -> new NativeWidgets.Media(api.widgets, api.tileApi, stub, other.getContext()),
                 api.resize, this::isLockScreenShowing, this::requestUnlock, api.controller.getClassLoader(), root);
         railPanels.add(panel);
         scroll.addPanelView(panel);
