@@ -377,22 +377,6 @@ final class TileGrid extends ViewGroup {
         return false;
     }
 
-    private MediaTileLayout mediaPlayer() {
-        for (TileView view : views) {
-            if (view.cell != null && view.source instanceof NativeWidgets.Media
-                    && view.nativeView instanceof MediaTileLayout media) return media;
-        }
-        return null;
-    }
-
-    boolean hasMediaPlayer() { return mediaPlayer() != null; }
-
-    /** Opens the stock expanded media player of the media tile; false when there is none. */
-    boolean openMediaPlayer() {
-        MediaTileLayout media = mediaPlayer();
-        return media != null && media.openExpandedPlayer();
-    }
-
     View dialogAnchor(String spec) {
         TileView tile = tiles.get(spec);
         if (tile != null && !tile.isShown()) {
@@ -2531,6 +2515,9 @@ final class TileGrid extends ViewGroup {
 
         private TileGrid grid() { return (TileGrid) getChildAt(0); }
 
+        /** Height of {@code rows} grid rows, for panels laid out on the grid's metrics. */
+        int rowsHeight(int rows) { return getChildCount() == 0 ? 0 : grid().spanPixels(rows); }
+
         private int pagingDimension(String name, int defaultDp) {
             var resources = getResources();
             int id = resources.getIdentifier(name, "dimen", "com.android.systemui");
@@ -2590,52 +2577,228 @@ final class TileGrid extends ViewGroup {
 
         @Override protected void onScrollChanged(int left, int top, int oldLeft, int oldTop) {
             super.onScrollChanged(left, top, oldLeft, oldTop);
-            if (scrubScale != 1) applyScrubPose();
+            if (mediaPage != null) mediaPage.setTranslationX(left);
             if (pageScrollListener != null) pageScrollListener.run();
         }
 
-        private ValueAnimator scrubAnimator;
-        private float scrubScale = 1;
+        // ---- Page rail panels -------------------------------------------------------------------------
+        // With the rail on, the panels are the main grid page, the media panel (when there is one) and the
+        // extra grid pages, stacked vertically. While the finger is on the rail the stack shrinks and slides
+        // under it, drawn live from the real views each frame; when the finger lifts, the chosen panel grows
+        // back into place. Horizontal page swipes are off in this mode: the rail replaces them.
+        private static final float STACK_SCALE = .74f;
+        private View mediaPage;
+        private boolean stackMode, showingMedia, stackDrawing;
+        private float stackScale = 1, stackPosition;
+        private int pendingPanel = -1;
+        private ValueAnimator stackScaleAnimator, stackPositionAnimator;
 
-        /**
-         * While the finger slides along the page rail the panel shrinks a little, and it grows back when a
-         * page is chosen. Only the ONextBox grid is scaled, never a stock surface.
-         */
-        void setRailScrubbing(boolean scrubbing) {
-            float target = scrubbing ? .88f : 1f;
-            if (scrubAnimator != null) scrubAnimator.cancel();
-            if (getChildCount() == 0 || scrubScale == target) return;
-            scrubAnimator = ValueAnimator.ofFloat(scrubScale, target);
-            scrubAnimator.setDuration(scrubbing ? 220 : 320);
-            scrubAnimator.setInterpolator(scrubbing ? new DecelerateInterpolator()
-                    : new android.view.animation.OvershootInterpolator(1.2f));
-            scrubAnimator.addUpdateListener(frame -> {
-                scrubScale = (float) frame.getAnimatedValue();
-                applyScrubPose();
-            });
-            scrubAnimator.start();
+        void setStackMode(boolean on) {
+            if (stackMode == on) return;
+            stackMode = on;
+            if (!on) {
+                cancelStack();
+                showingMedia = false;
+            }
+            invalidate();
         }
 
-        private void applyScrubPose() {
-            TileGrid grid = grid();
-            grid.setPivotX(getScrollX() + getWidth() / 2f);
-            grid.setPivotY(viewportHeight() / 2f);
-            grid.setScaleX(scrubScale);
-            grid.setScaleY(scrubScale);
-            float shrink = (1 - scrubScale) / .12f;
-            grid.setAlpha(1 - .25f * Math.max(0, Math.min(1, shrink)));
+        void setMediaPage(View page) {
+            if (mediaPage == page) return;
+            if (mediaPage != null) removeView(mediaPage);
+            mediaPage = page;
+            if (page != null) {
+                addView(page, new FrameLayout.LayoutParams(-1, -1));
+                page.setTranslationX(getScrollX());
+            }
+            if (page == null && showingMedia) showingMedia = false;
+            requestLayout();
             invalidate();
+        }
+
+        boolean hasMediaPanel() { return mediaPage != null; }
+
+        int panelCount() { return pageCount() + (mediaPage != null ? 1 : 0); }
+
+        /** Grid page of a panel, or -1 for the media panel. */
+        int pageOfPanel(int panel) {
+            if (mediaPage == null) return panel;
+            return panel == 0 ? 0 : panel == 1 ? -1 : panel - 1;
+        }
+
+        int panelOfPage(int gridPage) {
+            return mediaPage == null || gridPage == 0 ? gridPage : gridPage + 1;
+        }
+
+        int currentPanel() { return showingMedia ? 1 : panelOfPage(page); }
+
+        /** Position in panels, for the rail's marks. */
+        float panelProgress() {
+            if (stackActive()) return stackPosition;
+            if (showingMedia) return 1;
+            float progress = pageProgress();
+            return mediaPage == null || progress <= 0 ? progress : progress + 1;
+        }
+
+        private boolean stackActive() {
+            return stackScale < 1 || stackScaleAnimator != null && stackScaleAnimator.isRunning();
+        }
+
+        /** The finger touched the rail: shrink the stack around the current panel. */
+        void beginStack() {
+            if (!stackMode || panelCount() == 0) return;
+            pendingPanel = -1;
+            if (!stackActive()) stackPosition = currentPanel();
+            animateStackScale(STACK_SCALE, 240, new DecelerateInterpolator());
+        }
+
+        /** The finger is over {@code panel}'s mark: slide the stack to it. */
+        void scrubToPanel(int panel) {
+            if (!stackMode) return;
+            animateStackPosition(Math.max(0, Math.min(panelCount() - 1, panel)), 260);
+        }
+
+        /** The finger lifted: bring {@code panel} to the centre and grow it back into place. */
+        void endStack(int panel) {
+            if (!stackMode) return;
+            panel = Math.max(0, Math.min(panelCount() - 1, panel));
+            pendingPanel = panel;
+            animateStackPosition(panel, 300);
+            animateStackScale(1, 340, new android.view.animation.OvershootInterpolator(1.1f));
+        }
+
+        private int panelAfterLayout = -1;
+
+        /** Shows {@code panel} once the next layout has made it (a panel that was just added). */
+        void showPanelAfterLayout(int panel) {
+            panelAfterLayout = panel;
+            requestLayout();
+        }
+
+        /** Shows {@code panel} at once (after adding or removing a panel). */
+        void showPanel(int panel) {
+            if (panelCount() == 0) return;
+            panel = Math.max(0, Math.min(panelCount() - 1, panel));
+            if (stackActive()) {
+                endStack(panel);
+                return;
+            }
+            commitPanel(panel);
+        }
+
+        private void commitPanel(int panel) {
+            int gridPage = pageOfPanel(panel);
+            showingMedia = gridPage < 0;
+            if (gridPage >= 0) showPage(gridPage, false);
+            stackPosition = panel;
+            invalidate();
+        }
+
+        private void animateStackScale(float target, long duration, android.animation.TimeInterpolator curve) {
+            if (stackScaleAnimator != null) stackScaleAnimator.cancel();
+            if (stackScale == target) {
+                finishStackIfDone();
+                return;
+            }
+            stackScaleAnimator = ValueAnimator.ofFloat(stackScale, target);
+            stackScaleAnimator.setDuration(duration);
+            stackScaleAnimator.setInterpolator(curve);
+            stackScaleAnimator.addUpdateListener(frame -> {
+                stackScale = Math.min(1, (float) frame.getAnimatedValue());
+                if (frame.getAnimatedFraction() >= 1) stackScale = target;
+                invalidate();
+                if (stackScale >= 1) finishStackIfDone();
+            });
+            stackScaleAnimator.start();
+        }
+
+        private void animateStackPosition(float target, long duration) {
+            if (stackPositionAnimator != null) stackPositionAnimator.cancel();
+            stackPositionAnimator = ValueAnimator.ofFloat(stackPosition, target);
+            stackPositionAnimator.setDuration(duration);
+            stackPositionAnimator.setInterpolator(new DecelerateInterpolator(1.6f));
+            stackPositionAnimator.addUpdateListener(frame -> {
+                stackPosition = (float) frame.getAnimatedValue();
+                invalidate();
+            });
+            stackPositionAnimator.start();
+        }
+
+        private void finishStackIfDone() {
+            if (stackScale < 1 || pendingPanel < 0) return;
+            int panel = pendingPanel;
+            pendingPanel = -1;
+            if (stackPositionAnimator != null) stackPositionAnimator.cancel();
+            commitPanel(panel);
+        }
+
+        private void cancelStack() {
+            if (stackScaleAnimator != null) stackScaleAnimator.cancel();
+            if (stackPositionAnimator != null) stackPositionAnimator.cancel();
+            stackScale = 1;
+            pendingPanel = -1;
+        }
+
+        @Override protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+            if (child == mediaPage && (!stackMode || !showingMedia) && !stackDrawing) return false;
+            if (child != mediaPage && stackMode && showingMedia && !stackDrawing) return false;
+            return super.drawChild(canvas, child, drawingTime);
+        }
+
+        private void drawStack(Canvas canvas, long drawingTime) {
+            int width = getWidth(), viewport = viewportHeight();
+            float density = getResources().getDisplayMetrics().density;
+            float spacing = viewport * stackScale + 14 * density;
+            float centerX = getScrollX() + width / 2f, centerY = viewport / 2f;
+            float margin = 24 * density;
+            stackDrawing = true;
+            try {
+                for (int panel = 0; panel < panelCount(); panel++) {
+                    float dy = (panel - stackPosition) * spacing;
+                    if (Math.abs(dy) > viewport * 1.6f) continue;
+                    int gridPage = pageOfPanel(panel);
+                    if (gridPage < 0 && mediaPage == null) continue;
+                    int save = canvas.save();
+                    canvas.translate(0, dy);
+                    canvas.scale(stackScale, stackScale, centerX, centerY);
+                    canvas.clipRect(getScrollX() - margin, -margin, getScrollX() + width + margin, viewport + margin);
+                    if (gridPage < 0) {
+                        drawChild(canvas, mediaPage, drawingTime);
+                    } else {
+                        canvas.translate(getScrollX() - grid().pageOffset(gridPage), 0);
+                        drawChild(canvas, grid(), drawingTime);
+                    }
+                    canvas.restoreToCount(save);
+                }
+            } finally {
+                stackDrawing = false;
+            }
+            // Live content: the views keep updating (media progress and so on) while the stack is shown.
+            postInvalidateOnAnimation();
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
             setMeasuredDimension(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec));
             grid().measure(MeasureSpec.makeMeasureSpec(getMeasuredWidth(), MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY));
+            if (mediaPage != null) {
+                mediaPage.measure(MeasureSpec.makeMeasureSpec(getMeasuredWidth(), MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(viewportHeight(), MeasureSpec.EXACTLY));
+            }
         }
 
         @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
             TileGrid grid = grid();
             grid.layout(0, 0, grid.getMeasuredWidth(), grid.getMeasuredHeight());
+            if (mediaPage != null) {
+                mediaPage.layout(0, 0, mediaPage.getMeasuredWidth(), mediaPage.getMeasuredHeight());
+                mediaPage.setTranslationX(getScrollX());
+            }
+            if (panelAfterLayout >= 0) {
+                int panel = panelAfterLayout;
+                panelAfterLayout = -1;
+                post(() -> showPanel(panel));
+            }
             if (laidOutPageStep != grid.pageStep || page >= grid.pageCount) {
                 laidOutPageStep = grid.pageStep;
                 showPage(Math.min(page, grid.pageCount - 1), false);
@@ -2648,6 +2811,20 @@ final class TileGrid extends ViewGroup {
                 return false;
             }
             if (catalogOpen) return false;
+            if (stackMode && stackActive()) return false;
+            if (stackMode && showingMedia && mediaPage != null) {
+                // The stock player's seekbars may lock the gesture against the shade and the panel pager.
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    draggableControl = true;
+                    controlGestureLocked = false;
+                }
+                MotionEvent local = MotionEvent.obtain(event);
+                local.offsetLocation(getScrollX() - mediaPage.getLeft() - mediaPage.getTranslationX(),
+                        -mediaPage.getTop());
+                boolean handled = mediaPage.dispatchTouchEvent(local);
+                local.recycle();
+                return handled;
+            }
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 TileGrid grid = grid();
                 clearPagingVelocity();
@@ -2732,7 +2909,7 @@ final class TileGrid extends ViewGroup {
             float y = event.getRawY() - downY;
             float startSlop = usesLandscapePaging() ? slop * 1.6f : slop;
             if (Math.max(Math.abs(x), Math.abs(y)) <= startSlop) return false;
-            if (Math.abs(x) > Math.abs(y) && (x < 0 ? page + 1 < grid().pageCount : page > 0)) return true;
+            if (!stackMode && Math.abs(x) > Math.abs(y) && (x < 0 ? page + 1 < grid().pageCount : page > 0)) return true;
             nativeGesture = true;
             return false;
         }
@@ -2897,11 +3074,8 @@ final class TileGrid extends ViewGroup {
             removeCallbacks(fadeIndicator);
             if (indicatorFade != null) indicatorFade.cancel();
             indicatorAlpha = 0;
-            if (scrubAnimator != null) scrubAnimator.cancel();
-            if (scrubScale != 1 && getChildCount() > 0) {
-                scrubScale = 1;
-                applyScrubPose();
-            }
+            cancelStack();
+            showingMedia = false;
             showPage(0, false);
         }
 
@@ -2946,6 +3120,10 @@ final class TileGrid extends ViewGroup {
         }
 
         @Override protected void dispatchDraw(Canvas canvas) {
+            if (stackMode && stackActive() && getChildCount() > 0) {
+                drawStack(canvas, getDrawingTime());
+                return;
+            }
             int save = canvas.save();
             int left = getScrollX();
             int right = left + getWidth();

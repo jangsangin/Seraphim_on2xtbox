@@ -117,13 +117,6 @@ final class MediaTileLayout extends FrameLayout {
         return showingStockLarge ? expanded : normal;
     }
 
-    /** Opens the stock expanded media player, as a tap on the player does; for the page rail. */
-    boolean openExpandedPlayer() {
-        if (player.hasOnClickListeners() && player.performClick()) return true;
-        View cover = elements[COVER];
-        return cover != null && cover.hasOnClickListeners() && cover.performClick();
-    }
-
     boolean excludesFromLaunch(View view) {
         if (resizing) return false;
         for (int i = 0; i < elements.length; i++) {
