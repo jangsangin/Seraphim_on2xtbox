@@ -205,13 +205,12 @@ final class PageRail extends View {
             }
             case MotionEvent.ACTION_MOVE -> {
                 if (!tracking) return false;
-                if (Math.abs(event.getY() - downY) > slop) {
+                if (Math.abs(event.getY() - downY) > slop && !movedAway) {
+                    // Scrolling never arms or acts on a mark: only a still long press does.
                     movedAway = true;
                     removeCallbacks(longPress);
-                    if (pendingDelete >= 0) {
-                        pendingDelete = -1;
-                        invalidate();
-                    }
+                    pendingDelete = -1;
+                    pendingAdd = false;
                 }
                 follow(event.getY(), items);
                 return true;
@@ -232,9 +231,10 @@ final class PageRail extends View {
                         performHapticFeedback(removed ? HapticFeedbackConstants.CONFIRM
                                 : HapticFeedbackConstants.REJECT);
                     }
-                } else if (tracking && event.getActionMasked() == MotionEvent.ACTION_UP
-                        && trackedItem >= 0 && trackedItem < items.size()) {
-                    release(items.get(trackedItem));
+                } else if (pendingAdd) {
+                    pendingAdd = false;
+                    // "+" adds only after a long press; passing over it while scrolling does nothing.
+                    if (event.getActionMasked() == MotionEvent.ACTION_UP) release(new Item(Kind.ADD, -1, -1));
                 }
                 tracking = false;
                 fingerY = -1;
@@ -258,6 +258,8 @@ final class PageRail extends View {
         int index = itemAt(y, first, step(), count);
         if (index != trackedItem) {
             trackedItem = index;
+            pendingDelete = -1;
+            pendingAdd = false;
             Item item = current.get(index);
             // The stack follows the finger; "+" acts when the finger lifts on it.
             if (item.panel() >= 0) {
@@ -279,11 +281,15 @@ final class PageRail extends View {
     /** Extra panel marked for removal by a long press: lifting the finger on it removes it. */
     private int pendingDelete = -1;
 
+    /** "+" held long enough: lifting the finger on it adds a panel. */
+    private boolean pendingAdd;
+
     private void onLongPress() {
         if (!tracking || movedAway || trackedItem < 0 || trackedItem >= items.size()) return;
         Item item = items.get(trackedItem);
-        if (item.kind() != Kind.PANEL) return;
-        pendingDelete = item.panel();
+        if (item.kind() == Kind.PANEL) pendingDelete = item.panel();
+        else if (item.kind() == Kind.ADD && host.canAddPanel()) pendingAdd = true;
+        else return;
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         invalidate();
     }
@@ -347,6 +353,15 @@ final class PageRail extends View {
                 float arm = size * .42f;
                 canvas.drawLine(x - arm, cy - arm, x + arm, cy + arm, strokes);
                 canvas.drawLine(x - arm, cy + arm, x + arm, cy - arm, strokes);
+            } else if (item.kind() == Kind.ADD && pendingAdd) {
+                // Armed: a filled disc with "+"; lifting the finger here adds a panel.
+                marks.setColor(0xff0a84ff);
+                canvas.drawCircle(x, cy, size * 1.05f, marks);
+                strokes.setColor(Color.WHITE);
+                strokes.setStrokeWidth(size * .22f);
+                float arm = size * .5f;
+                canvas.drawLine(x - arm, cy, x + arm, cy, strokes);
+                canvas.drawLine(x, cy - arm, x, cy + arm, strokes);
             } else if (icon.equals("dot")) canvas.drawCircle(x, cy, size * .5f, marks);
             else drawIcon(canvas, icon, x, cy, size);
         }
