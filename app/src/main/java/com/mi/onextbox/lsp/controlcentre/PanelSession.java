@@ -716,7 +716,15 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         }
     }
 
-    /** Tiles of the control centre that a rail panel can show: the stock quick tiles, in stock order. */
+    private RailTilePool railTilePool;
+
+    /** Every stock quick tile a rail panel can show, also those the main panel does not have. */
+    private Map<String, NativeTile> railTiles() {
+        if (railTilePool == null) railTilePool = new RailTilePool(api.tileApi, other.getContext());
+        return railTilePool.tiles(stockTiles());
+    }
+
+    /** Tiles of the main panel that are stock quick tiles, in stock order. */
     private Map<String, NativeTile> stockTiles() {
         Map<String, NativeTile> result = new LinkedHashMap<>();
         for (var entry : entries.entrySet()) {
@@ -735,7 +743,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 api.resize, this::isLockScreenShowing, this::requestUnlock, api.controller.getClassLoader(), root);
         railPanels.add(panel);
         scroll.addPanelView(panel);
-        panel.refresh(stockTiles());
+        panel.refresh(railTiles());
         return panel;
     }
 
@@ -759,6 +767,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         }
         railPanels.clear();
         railPanelsLoaded = false;
+        if (railTilePool != null) railTilePool.release();
     }
 
     private void ensureRailMedia() {
@@ -860,7 +869,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (!sources.equals(previous)) grid.submit(sources);
         entries = next;
         if (!railPanels.isEmpty()) {
-            Map<String, NativeTile> stock = stockTiles();
+            Map<String, NativeTile> stock = railTiles();
             for (RailPanel panel : railPanels) panel.refresh(stock);
         }
     }
