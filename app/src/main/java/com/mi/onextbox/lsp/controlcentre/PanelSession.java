@@ -600,7 +600,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         root.offsetDescendantRectToMyCoords(scroll, box);
         int width = dp(PageRail.widthDp());
         int gutterCenter = (box.right + root.getWidth()) / 2;
-        int left = Math.max(0, Math.min(root.getWidth() - width, gutterCenter - width / 2));
+        int left = Math.max(0, Math.min(root.getWidth() - width, gutterCenter - dp(PageRail.restMarkDp())));
         int top = box.top;
         int height = Math.max(0, box.height());
         scroll.setStackMode(true);
