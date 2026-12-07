@@ -99,7 +99,10 @@ final class RailExpandedPlayer extends View {
     }
 
     /** Height the player wants for a panel {@code width} wide. */
-    int preferredHeight(int width) { return Math.round(width * 1.72f); }
+    /** Card height over width, measured on the stock expanded player. */
+    private static final float CARD_RATIO = 1.82f;
+
+    int preferredHeight(int width) { return Math.round(width * CARD_RATIO); }
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -323,9 +326,11 @@ final class RailExpandedPlayer extends View {
         card.set(0, top, width, top + cardHeight);
         // Like the stock expanded player: the artwork fills the card's full width from its top edge, and the
         // controls are spaced in the rest.
-        float artSize = Math.min(width, cardHeight * .62f);
-        v = dp * Math.max(.7f, Math.min(1.15f, (cardHeight - artSize) / (330 * dp)));
-        art.set((width - artSize) / 2, top, (width + artSize) / 2, top + artSize);
+        // Positions are fractions of the card width, as measured on the stock expanded player.
+        u = cardHeight / CARD_RATIO;
+        float artSize = u;
+        v = dp * Math.max(.7f, Math.min(1.15f, u / (330 * dp)));
+        art.set(0, top, width, top + artSize);
 
         // The card: translucent glass with a thin edge.
         paint.setShader(null);
@@ -369,38 +374,38 @@ final class RailExpandedPlayer extends View {
         contentRight = width - 26 * dp;
         float textWidth = contentRight - contentLeft;
         CharSequence name = songTitle != null ? songTitle : noMediaText();
-        canvas.drawText(TextUtils.ellipsize(name, title, textWidth, TextUtils.TruncateAt.END).toString(),
-                width / 2f, art.bottom - 4 * v, title);
+        drawMarquee(canvas, name.toString(), top + .86f * u, textWidth, width);
         if (!TextUtils.isEmpty(songArtist)) {
             canvas.drawText(TextUtils.ellipsize(songArtist, subtitle, textWidth, TextUtils.TruncateAt.END).toString(),
-                    width / 2f, art.bottom + 28 * v, subtitle);
+                    width / 2f, top + .95f * u, subtitle);
         }
 
         // Progress.
-        progressY = art.bottom + 72 * v;
+        progressY = top + 1.06f * u;
         long duration = duration();
         float fraction = scrubFraction >= 0 ? scrubFraction : duration > 0 ? position() / (float) duration : 0;
         drawBar(canvas, progressY, fraction, touchTarget == TARGET_PROGRESS ? 8 * dp : 4 * dp, 0xffe9e6ff);
         small.setTextAlign(Paint.Align.LEFT);
-        canvas.drawText(time((long) (fraction * duration)), contentLeft, progressY + 30 * v, small);
+        canvas.drawText(time((long) (fraction * duration)), contentLeft, progressY + .085f * u, small);
         small.setTextAlign(Paint.Align.RIGHT);
-        canvas.drawText(time(duration), contentRight, progressY + 30 * v, small);
+        canvas.drawText(time(duration), contentRight, progressY + .085f * u, small);
 
         // Transport.
-        controlsY = art.bottom + 150 * v;
+        controlsY = top + 1.31f * u;
         float step = (contentRight - contentLeft) / 4;
         int white = controller != null ? Color.WHITE : 0x66ffffff;
         drawAction(canvas, leftAction, contentLeft + 8 * dp, controlsY, white);
-        drawSkip(canvas, contentLeft + step, controlsY, false, white);
+        // Like the stock player, a skip button the app does not offer is left out.
+        if (can(PlaybackState.ACTION_SKIP_TO_PREVIOUS)) drawSkip(canvas, contentLeft + step, controlsY, false, white);
         paint.setColor(touchTarget == TARGET_PLAY ? 0x40ffffff : 0x26ffffff);
         canvas.drawCircle(width / 2f, controlsY, 25 * dp, paint);
         if (playing()) drawPause(canvas, width / 2f, controlsY, white);
         else drawPlay(canvas, width / 2f, controlsY, white);
-        drawSkip(canvas, contentRight - step, controlsY, true, white);
+        if (can(PlaybackState.ACTION_SKIP_TO_NEXT)) drawSkip(canvas, contentRight - step, controlsY, true, white);
         drawAction(canvas, rightAction, contentRight - 8 * dp, controlsY, white);
 
         // Volume.
-        volumeY = art.bottom + 230 * v;
+        volumeY = top + 1.52f * u;
         drawSpeaker(canvas, contentLeft + 8 * dp, volumeY, 1);
         drawSpeaker(canvas, contentRight - 14 * dp, volumeY, 2);
         float saveLeft = contentLeft, saveRight = contentRight;
@@ -414,7 +419,7 @@ final class RailExpandedPlayer extends View {
         volumeBarRight = volumeRight;
 
         // Media output: a compact pill like the stock one, icon and text side by side.
-        outputY = art.bottom + 295 * v;
+        outputY = top + 1.69f * u;
         String output = outputText().toString();
         float scaled = getResources().getDisplayMetrics().scaledDensity;
         int color = subtitle.getColor();
@@ -436,6 +441,48 @@ final class RailExpandedPlayer extends View {
     }
 
     private float volumeBarLeft, volumeBarRight;
+    /** The card's width unit (the card width, unless the card is squeezed in height). */
+    private float u = 1;
+    private String marqueeText;
+    private long marqueeStart;
+
+    private boolean can(long action) {
+        PlaybackState state = controller != null ? controller.getPlaybackState() : null;
+        // Apps that report no actions at all still get every button.
+        return state == null || state.getActions() == 0 || (state.getActions() & action) != 0;
+    }
+
+    /** The title, sliding sideways when it is too long to fit, like the stock player's. */
+    private void drawMarquee(Canvas canvas, String text, float baseline, float space, int width) {
+        float textWidth = title.measureText(text);
+        if (textWidth <= space) {
+            marqueeText = null;
+            canvas.drawText(text, width / 2f, baseline, title);
+            return;
+        }
+        long now = android.os.SystemClock.uptimeMillis();
+        if (!text.equals(marqueeText)) {
+            marqueeText = text;
+            marqueeStart = now;
+        }
+        float gap = 48 * dp, cycle = textWidth + gap;
+        float travel = Math.max(0, now - marqueeStart - 1500) * 0.03f * dp;
+        float offset = travel;
+        // One full lap: the start of the title is back at the left edge, so rest there a moment again.
+        if (travel >= cycle) {
+            marqueeStart = now;
+            offset = 0;
+        }
+        float left = contentLeft;
+        canvas.save();
+        canvas.clipRect(left, baseline - title.getTextSize() * 1.3f, left + space, baseline + title.getTextSize() * .5f);
+        title.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(text, left - offset, baseline, title);
+        canvas.drawText(text, left - offset + cycle, baseline, title);
+        title.setTextAlign(Paint.Align.CENTER);
+        canvas.restore();
+        if (isShown()) postInvalidateOnAnimation();
+    }
     /** Spacing unit for the controls under the artwork. */
     private float v = 1;
 
