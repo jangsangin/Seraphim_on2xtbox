@@ -76,6 +76,11 @@ final class RailExpandedPlayer extends View {
     };
     private final MediaSessionManager.OnActiveSessionsChangedListener sessionsChanged = list -> pickController();
     private final Runnable ticker = this::tick;
+    // While nothing plays here, look now and then for another app that started playing.
+    private final Runnable repick = () -> {
+        pickController();
+        tick();
+    };
 
     RailExpandedPlayer(Context context) {
         super(context);
@@ -108,7 +113,11 @@ final class RailExpandedPlayer extends View {
 
     @Override public void onVisibilityAggregated(boolean visible) {
         super.onVisibilityAggregated(visible);
-        if (visible) tick();
+        if (visible) {
+            // Another app may have started playing while the panel was hidden: follow it, like the stock player.
+            pickController();
+            tick();
+        }
     }
 
     void setListening(boolean on) {
@@ -132,14 +141,18 @@ final class RailExpandedPlayer extends View {
         MediaController best = null;
         try {
             List<MediaController> active = sessions.getActiveSessions(null);
+            // The app that is playing wins (the current one if it still plays); otherwise keep the current one.
+            MediaController current = null, first = null;
             for (MediaController candidate : active) {
+                if (first == null) first = candidate;
+                boolean same = controller != null && candidate.getSessionToken().equals(controller.getSessionToken());
+                if (same) current = candidate;
                 PlaybackState state = candidate.getPlaybackState();
-                if (state != null && state.getState() == PlaybackState.STATE_PLAYING) {
+                if (state != null && state.getState() == PlaybackState.STATE_PLAYING && (best == null || same)) {
                     best = candidate;
-                    break;
                 }
-                if (best == null) best = candidate;
             }
+            if (best == null) best = current != null ? current : first;
         } catch (RuntimeException error) {
             Log.w(ControlCentreModule.TAG, "Rail media: unable to read sessions", error);
         }
@@ -269,8 +282,10 @@ final class RailExpandedPlayer extends View {
 
     private void tick() {
         handler.removeCallbacks(ticker);
+        handler.removeCallbacks(repick);
         invalidate();
         if (listening && playing() && isShown()) handler.postDelayed(ticker, TICK_MS);
+        else if (listening && isShown()) handler.postDelayed(repick, 1500);
     }
 
     private float volume() {
