@@ -35,6 +35,8 @@ final class PageRail extends View {
         int addPanel();
         /** Removes the extra panel at {@code panel} if it is the last one; returns true when removed. */
         boolean removePanel(int panel);
+        /** The finger went down on the rail (true) or lifted (false). */
+        default void onScrub(boolean active) { }
     }
 
     enum Kind { MAIN, MEDIA, PANEL, ADD }
@@ -196,6 +198,7 @@ final class PageRail extends View {
                 scrubbedPanel = pager.currentPanel();
                 pager.beginStack();
                 animateScrub(1);
+                host.onScrub(true);
                 follow(event.getY(), current);
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
                 return true;
@@ -219,6 +222,7 @@ final class PageRail extends View {
                 if (wasTracking) {
                     pager.endStack(scrubbedPanel);
                     animateScrub(0);
+                    host.onScrub(false);
                 }
                 if (pendingDelete >= 0) {
                     int panel = pendingDelete;

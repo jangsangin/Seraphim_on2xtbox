@@ -826,6 +826,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     /** The page rail's actions: add or remove an independent extra panel. */
     private final class RailHost implements PageRail.Host {
+        @Override public void onScrub(boolean active) { fadeHeader(active); }
+
         @Override public boolean canAddPanel() { return railPanels.size() < PageRail.MAX_EXTRA_PANELS; }
 
         @Override public int addPanel() {
@@ -861,6 +863,49 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private Map<String, NativeTile> railTiles() {
         if (railTilePool == null) railTilePool = new RailTilePool(api.tileApi, other.getContext());
         return railTilePool.tiles(stockTiles());
+    }
+
+    private final List<View> fadedHeader = new ArrayList<>();
+    private final Map<View, Float> headerAlpha = new java.util.HashMap<>();
+
+    /**
+     * While the rail is scrubbed the stock header above the tiles (edit and settings buttons, carrier and
+     * status icons) fades out, and fades back in when the finger lifts.
+     */
+    private void fadeHeader(boolean hide) {
+        if (hide) {
+            fadedHeader.clear();
+            Rect grid = new Rect(0, 0, scroll.getWidth(), scroll.getHeight());
+            root.offsetDescendantRectToMyCoords(scroll, grid);
+            collectHeader(root, grid.top, fadedHeader);
+            for (View view : fadedHeader) {
+                headerAlpha.putIfAbsent(view, view.getAlpha());
+                view.animate().cancel();
+                view.animate().alpha(0).setDuration(180).start();
+            }
+        } else {
+            for (View view : fadedHeader) {
+                Float alpha = headerAlpha.remove(view);
+                view.animate().cancel();
+                view.animate().alpha(alpha != null ? alpha : 1).setDuration(220).start();
+            }
+            fadedHeader.clear();
+        }
+    }
+
+    /** Views that lie wholly above {@code top}: whole containers when they can, else their children. */
+    private void collectHeader(View view, int top, List<View> out) {
+        if (view == scroll || view == rail || view.getVisibility() != View.VISIBLE || view.getHeight() == 0) return;
+        Rect bounds = new Rect(0, 0, view.getWidth(), view.getHeight());
+        if (view != root) root.offsetDescendantRectToMyCoords(view, bounds);
+        if (view != root && bounds.bottom <= top + dp(2)) {
+            out.add(view);
+            return;
+        }
+        if (bounds.top >= top) return;
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) collectHeader(group.getChildAt(i), top, out);
+        }
     }
 
     private static void copyLayout(SharedPreferences from, SharedPreferences to) {
@@ -976,6 +1021,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     private void unmountRail() {
         stockEditingNow = false;
+        if (!fadedHeader.isEmpty()) fadeHeader(false);
         scroll.setAlpha(1);
         scroll.setRailShown(false);
         scroll.setStackMode(false);
