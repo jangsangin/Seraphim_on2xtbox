@@ -689,7 +689,10 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
      * portrait with more than one page, and not while the tile catalog is open.
      */
     private void updateRail(boolean adding, boolean horizontalSwipe, boolean editing, boolean locked) {
-        boolean show = railEnabled && !landscape && !adding && scroll.isLaidOut() && scroll.getWidth() > 0;
+        // The stock catalog opened from an extra panel keeps that panel behind it (the rail itself hides).
+        boolean catalogOverPanel = adding && catalogPanel >= 0;
+        boolean show = railEnabled && !landscape && (!adding || catalogOverPanel)
+                && scroll.isLaidOut() && scroll.getWidth() > 0;
         if (!show) {
             unmountRail();
             return;
@@ -725,7 +728,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         }
         // Follow the grid through the stock opening and closing motion.
         rail.setTranslationY(scroll.getTranslationY());
-        railSwipeHidden = horizontalSwipe;
+        railSwipeHidden = horizontalSwipe || catalogOverPanel;
         applyCloseFade();
         scroll.setRailShown(true);
         rail.invalidate();

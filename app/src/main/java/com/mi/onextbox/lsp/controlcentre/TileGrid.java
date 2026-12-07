@@ -2871,11 +2871,16 @@ final class TileGrid extends ViewGroup {
             float shrink = Math.max(0, Math.min(1, (1 - stackScale) / (1 - STACK_SCALE)));
             float shiftX = 0;
             float centerX = getScrollX() + width / 2f, centerY = viewport * .5f;
+            // Small panels sit in the middle of the screen, across and down.
+            getLocationOnScreen(screenOffset);
+            android.util.DisplayMetrics display = getResources().getDisplayMetrics();
+            screenCenterX = getScrollX() + display.widthPixels / 2f - screenOffset[0];
+            screenCenterY = display.heightPixels / 2f - screenOffset[1];
             float travel = 36 * density;
             stackDrawing = true;
             // Only the tile area shows while panels shrink and swap: nothing spills over the header above it.
             int clip = canvas.save();
-            canvas.clipRect(getScrollX(), 0, getScrollX() + width, viewport);
+            canvas.clipRect(getScrollX(), 0, getScrollX() + width, getHeight());
             try {
                 if (swap < 1) {
                     drawPanel(canvas, drawingTime, fromPanel, shiftX, -swapDirection * travel * swap,
@@ -2892,8 +2897,8 @@ final class TileGrid extends ViewGroup {
         }
 
         private final RectF contentBox = new RectF();
-        /** Where the top edge of every shrunk panel sits, below the top of the tile area. */
-        private static final float STACK_TOP_DP = 8;
+        private final int[] screenOffset = new int[2];
+        private float screenCenterX, screenCenterY;
 
         /** Bounds of a panel's tiles in panel coordinates (0 at the panel's left edge). */
         private boolean contentBounds(View view, int gridPage, RectF out) {
@@ -2916,9 +2921,11 @@ final class TileGrid extends ViewGroup {
             // panel (the top of the tile area); it grows back to its real place as it returns to full size.
             float shrink = Math.max(0, Math.min(1, (1 - stackScale) / (1 - STACK_SCALE)));
             if (shrink > 0 && contentBounds(view, gridPage, contentBox)) {
-                dx += (centerX - (getScrollX() + contentBox.centerX())) * shrink;
-                float scaledTop = centerY + (contentBox.top - centerY) * stackScale;
-                dy += (STACK_TOP_DP * getResources().getDisplayMetrics().density - scaledTop) * shrink;
+                // Centre the scaled tiles on the screen's centre.
+                float scaledX = centerX + (getScrollX() + contentBox.centerX() - centerX) * stackScale;
+                float scaledY = centerY + (contentBox.centerY() - centerY) * stackScale;
+                dx += (screenCenterX - scaledX) * shrink;
+                dy += (screenCenterY - scaledY) * shrink;
             }
             int save = canvas.save();
             canvas.translate(dx, dy);
