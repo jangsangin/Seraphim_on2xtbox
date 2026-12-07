@@ -28,10 +28,12 @@ final class PageRail extends View {
 
     /** What the rail asks of the panel session. */
     interface Host {
-        /** Adds an empty panel after the last one; returns its grid page, or -1. */
+        /** True while fewer than {@link #MAX_EXTRA_PANELS} extra panels exist. */
+        boolean canAddPanel();
+        /** Adds an empty independent panel after the last one; returns its panel index, or -1. */
         int addPanel();
-        /** Removes the last panel if it is an empty extra panel; returns true when removed. */
-        boolean removePanel(int page);
+        /** Removes the extra panel at {@code panel} if it is the last one; returns true when removed. */
+        boolean removePanel(int panel);
     }
 
     enum Kind { MAIN, MEDIA, PANEL, ADD }
@@ -70,16 +72,38 @@ final class PageRail extends View {
     }
 
     /** Width of the rail's touch area. */
-    static int widthDp() { return 28; }
+    static int widthDp() { return 44; }
 
-    /** The marks for {@code gridPages} grid pages, with the media panel second when there is one. */
-    static List<Item> items(int gridPages, boolean media) {
+    /** Where the marks rest, from the rail's left edge; the session centres this in the gutter. */
+    static int restMarkDp() { return 28; }
+
+    private static final float SCRUB_MARK_DP = 15, DOT_DP = 36;
+    private float scrub;
+    private android.animation.ValueAnimator scrubAnimator;
+    private float[] emphasis = new float[0];
+    private long lastFrame;
+
+    private void animateScrub(float target) {
+        if (scrubAnimator != null) scrubAnimator.cancel();
+        scrubAnimator = android.animation.ValueAnimator.ofFloat(scrub, target);
+        scrubAnimator.setDuration(target > scrub ? 240 : 380);
+        scrubAnimator.setInterpolator(target > scrub
+                ? new android.view.animation.PathInterpolator(.2f, 0, 0, 1)
+                : new android.view.animation.OvershootInterpolator(.9f));
+        scrubAnimator.addUpdateListener(frame -> {
+            scrub = Math.max(0, (float) frame.getAnimatedValue());
+            invalidate();
+        });
+        scrubAnimator.start();
+    }
+
+    /** The marks for the pager's panels, then "+" when another panel can be added. */
+    static List<Item> items(TileGrid.Pager pager, boolean canAdd) {
         List<Item> result = new ArrayList<>();
-        result.add(new Item(Kind.MAIN, 0, 0));
-        if (media) result.add(new Item(Kind.MEDIA, 1, -1));
-        int offset = media ? 1 : 0;
-        for (int page = 1; page < gridPages; page++) result.add(new Item(Kind.PANEL, page + offset, page));
-        if (gridPages - 1 < MAX_EXTRA_PANELS) result.add(new Item(Kind.ADD, -1, -1));
+        for (int panel = 0; panel < pager.panelCount(); panel++) {
+            result.add(new Item(pager.panelKind(panel), panel, pager.pageOfPanel(panel)));
+        }
+        if (canAdd) result.add(new Item(Kind.ADD, -1, -1));
         return List.copyOf(result);
     }
 
@@ -102,7 +126,14 @@ final class PageRail extends View {
             case MEDIA -> "music";
             case ADD -> "add";
             case MAIN -> icons.isEmpty() ? "heart" : icons.get(0);
-            case PANEL -> item.page() < icons.size() ? icons.get(item.page()) : "dot";
+            case PANEL -> {
+                int order = 0;
+                for (Item other : items) {
+                    if (other.kind() == Kind.PANEL) order++;
+                    if (other == item) break;
+                }
+                yield order < icons.size() ? icons.get(order) : "dot";
+            }
         };
     }
 
@@ -116,7 +147,7 @@ final class PageRail extends View {
     }
 
     private List<Item> refreshItems() {
-        items = items(pager.pageCount(), pager.hasMediaPanel());
+        items = items(pager, host.canAddPanel());
         return items;
     }
 
@@ -132,7 +163,9 @@ final class PageRail extends View {
                 if (getAlpha() <= 0 || getVisibility() != VISIBLE) return false;
                 List<Item> current = refreshItems();
                 float first = firstMark(current.size());
-                // Only a touch near the marks belongs to the rail; the rest of the strip stays stock.
+                // Only a touch near the marks belongs to the rail; the rest of the strip stays stock, and the
+                // part of the strip over the grid's right edge stays with the tiles.
+                if (event.getX() < (restMarkDp() - 13) * density) return false;
                 if (event.getY() < first - step() * .7f
                         || event.getY() > first + step() * (current.size() - .3f)) return false;
                 tracking = true;
@@ -143,6 +176,7 @@ final class PageRail extends View {
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 scrubbedPanel = pager.currentPanel();
                 pager.beginStack();
+                animateScrub(1);
                 follow(event.getY(), current);
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
                 return true;
@@ -159,7 +193,10 @@ final class PageRail extends View {
             case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 boolean wasTracking = tracking;
                 removeCallbacks(longPress);
-                if (wasTracking) pager.endStack(scrubbedPanel);
+                if (wasTracking) {
+                    pager.endStack(scrubbedPanel);
+                    animateScrub(0);
+                }
                 if (tracking && event.getActionMasked() == MotionEvent.ACTION_UP
                         && trackedItem >= 0 && trackedItem < items.size()) {
                     release(items.get(trackedItem));
@@ -208,7 +245,7 @@ final class PageRail extends View {
         if (!tracking || movedAway || trackedItem < 0 || trackedItem >= items.size()) return;
         Item item = items.get(trackedItem);
         if (item.kind() != Kind.PANEL) return;
-        boolean removed = host.removePanel(item.page());
+        boolean removed = host.removePanel(item.panel());
         performHapticFeedback(removed ? HapticFeedbackConstants.LONG_PRESS : HapticFeedbackConstants.REJECT);
         // The gesture is spent: lifting the finger must not act on the mark now under it.
         trackedItem = -1;
@@ -221,20 +258,44 @@ final class PageRail extends View {
         int count = current.size();
         if (count == 0) return;
         float progress = pager.panelProgress();
-        float cx = getWidth() / 2f;
+        float markX = (restMarkDp() + (SCRUB_MARK_DP - restMarkDp()) * scrub) * density;
+        float dotX = DOT_DP * density;
         float first = firstMark(count);
+        if (emphasis.length != count) emphasis = new float[count];
+        long now = android.os.SystemClock.uptimeMillis();
+        float follow = lastFrame == 0 ? 1 : 1 - (float) Math.exp(-Math.min(48, now - lastFrame) / 70f);
+        lastFrame = now;
+        boolean settling = false;
+        // The dot column and the knob appear while the finger is on the rail.
+        if (scrub > 0) {
+            for (int i = 0; i < count; i++) {
+                if (current.get(i).kind() == Kind.ADD) continue;
+                marks.setColor((Math.round(120 * Math.min(1, scrub)) << 24) | 0xffffff);
+                canvas.drawCircle(dotX, first + step() * i, 3.6f * density * Math.min(1, scrub), marks);
+            }
+        }
         for (int i = 0; i < count; i++) {
             Item item = current.get(i);
-            float selected = item.panel() < 0 ? 0 : 1 - Math.max(0, Math.min(1, Math.abs(progress - item.panel())));
-            int alpha = Math.round(110 + (255 - 110) * selected);
+            float target = item.panel() < 0 ? 0 : 1 - Math.max(0, Math.min(1, Math.abs(progress - item.panel())));
+            emphasis[i] += (target - emphasis[i]) * follow;
+            if (Math.abs(target - emphasis[i]) > .01f) settling = true;
+            float selected = emphasis[i];
+            int alpha = Math.round(115 + (255 - 115) * selected);
             marks.setColor((alpha << 24) | 0xffffff);
             strokes.setColor(marks.getColor());
             float cy = first + step() * i;
+            // The chosen mark grows while the finger is on the rail, as in the stock-style reference.
+            float size = (6.5f + (1.5f + 3.5f * scrub) * selected) * density;
             String icon = iconOf(item);
-            if (icon.equals("dot")) canvas.drawCircle(cx, cy, (3.2f + 1.3f * selected) * density, marks);
-            else drawIcon(canvas, icon, cx, cy, (7 + 2 * selected) * density);
+            if (icon.equals("dot")) canvas.drawCircle(markX, cy, size * .5f, marks);
+            else drawIcon(canvas, icon, markX, cy, size);
         }
-        if (tracking && fingerY >= 0) canvas.drawCircle(cx, fingerY, 9 * density, knob);
+        if (tracking && fingerY >= 0) {
+            knob.setColor((Math.round(235 * Math.min(1, scrub)) << 24) | 0xffffff);
+            canvas.drawCircle(dotX, fingerY, 8.5f * density, knob);
+        }
+        if (settling || scrubAnimator != null && scrubAnimator.isRunning()) postInvalidateOnAnimation();
+        else lastFrame = 0;
     }
 
     /** Draws a rail mark centred on (cx, cy) within about {@code r} of the centre. */
