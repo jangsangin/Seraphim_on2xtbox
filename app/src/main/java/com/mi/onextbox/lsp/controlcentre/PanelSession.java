@@ -826,6 +826,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     /** The page rail's actions: add or remove an independent extra panel. */
     private final class RailHost implements PageRail.Host {
+        @Override public void onScrub(boolean active) { fadeHeader(active); }
+
         @Override public boolean canAddPanel() { return railPanels.size() < PageRail.MAX_EXTRA_PANELS; }
 
         @Override public int addPanel() {
@@ -840,13 +842,17 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
         @Override public boolean removePanel(int index) {
             if (!active || closed || railPanels.isEmpty()) return false;
-            RailPanel last = railPanels.get(railPanels.size() - 1);
-            if (scroll.viewOfPanel(index) != last) return false;
-            railPanels.remove(last);
-            scroll.removePanelView(last);
-            last.dispose();
+            View view = scroll.viewOfPanel(index);
+            int position = railPanels.indexOf(view);
+            if (position < 0) return false;
+            RailPanel removed = railPanels.remove(position);
+            scroll.removePanelView(removed);
+            removed.dispose();
+            // Later panels move up one place: their saved layouts move with them.
+            for (int i = position; i < railPanels.size(); i++) copyLayout(railLayout(i + 1), railLayout(i));
             railLayout(railPanels.size()).edit().clear().apply();
             saveRailPanels();
+            rebuildRailPanels();
             return true;
         }
     }
@@ -857,6 +863,79 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private Map<String, NativeTile> railTiles() {
         if (railTilePool == null) railTilePool = new RailTilePool(api.tileApi, other.getContext());
         return railTilePool.tiles(stockTiles());
+    }
+
+    private final List<View> fadedHeader = new ArrayList<>();
+    private final Map<View, Float> headerAlpha = new java.util.HashMap<>();
+
+    /**
+     * While the rail is scrubbed the stock header above the tiles (edit and settings buttons, carrier and
+     * status icons) fades out, and fades back in when the finger lifts.
+     */
+    private void fadeHeader(boolean hide) {
+        if (hide) {
+            fadedHeader.clear();
+            Rect grid = new Rect(0, 0, scroll.getWidth(), scroll.getHeight());
+            root.offsetDescendantRectToMyCoords(scroll, grid);
+            collectHeader(root, grid.top, fadedHeader);
+            for (View view : fadedHeader) {
+                headerAlpha.putIfAbsent(view, view.getAlpha());
+                view.animate().cancel();
+                view.animate().alpha(0).setDuration(180).start();
+            }
+        } else {
+            for (View view : fadedHeader) {
+                Float alpha = headerAlpha.remove(view);
+                view.animate().cancel();
+                view.animate().alpha(alpha != null ? alpha : 1).setDuration(220).start();
+            }
+            fadedHeader.clear();
+        }
+    }
+
+    /** Views that lie wholly above {@code top}: whole containers when they can, else their children. */
+    private void collectHeader(View view, int top, List<View> out) {
+        if (view == scroll || view == rail || view.getVisibility() != View.VISIBLE || view.getHeight() == 0) return;
+        Rect bounds = new Rect(0, 0, view.getWidth(), view.getHeight());
+        if (view != root) root.offsetDescendantRectToMyCoords(view, bounds);
+        if (view != root && bounds.bottom <= top + dp(2)) {
+            out.add(view);
+            return;
+        }
+        if (bounds.top >= top) return;
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) collectHeader(group.getChildAt(i), top, out);
+        }
+    }
+
+    private static void copyLayout(SharedPreferences from, SharedPreferences to) {
+        SharedPreferences.Editor editor = to.edit().clear();
+        for (var entry : from.getAll().entrySet()) {
+            Object value = entry.getValue();
+            String key = entry.getKey();
+            if (value instanceof String text) editor.putString(key, text);
+            else if (value instanceof Integer number) editor.putInt(key, number);
+            else if (value instanceof Long number) editor.putLong(key, number);
+            else if (value instanceof Float number) editor.putFloat(key, number);
+            else if (value instanceof Boolean flag) editor.putBoolean(key, flag);
+            else if (value instanceof java.util.Set<?> set) {
+                java.util.Set<String> strings = new java.util.HashSet<>();
+                for (Object item : set) strings.add(String.valueOf(item));
+                editor.putStringSet(key, strings);
+            }
+        }
+        editor.commit();
+    }
+
+    /** Recreates the extra panels from what is saved, so each one reads its layout under its new place. */
+    private void rebuildRailPanels() {
+        for (RailPanel panel : railPanels) {
+            scroll.removePanelView(panel);
+            panel.dispose();
+        }
+        railPanels.clear();
+        railPanelsLoaded = false;
+        ensureRailPanels();
     }
 
     /** Tiles of the main panel that are stock quick tiles, in stock order. */
@@ -942,6 +1021,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     private void unmountRail() {
         stockEditingNow = false;
+        if (!fadedHeader.isEmpty()) fadeHeader(false);
         scroll.setAlpha(1);
         scroll.setRailShown(false);
         scroll.setStackMode(false);
