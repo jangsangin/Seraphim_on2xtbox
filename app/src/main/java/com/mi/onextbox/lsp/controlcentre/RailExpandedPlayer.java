@@ -216,14 +216,47 @@ final class RailExpandedPlayer extends View {
             songTitle = null;
             songArtist = null;
         }
-        if (bitmap != artwork) {
-            artwork = bitmap;
-            artShader = bitmap != null ? new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) : null;
+        if (bitmap != sourceArtwork) {
+            sourceArtwork = bitmap;
+            artwork = bitmap != null ? withoutBars(bitmap) : null;
+            artShader = artwork != null ? new BitmapShader(artwork, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) : null;
         }
         invalidate();
     }
 
     /** The app's own buttons (like, repeat, shuffle…) go left and right of the transport buttons. */
+    private Bitmap sourceArtwork;
+
+    /**
+     * Video thumbnails (YouTube and the like) often carry black bars above and below the picture. Cut them off,
+     * so the picture itself fills the top of the card and fades out like the stock one.
+     */
+    private static Bitmap withoutBars(Bitmap bitmap) {
+        try {
+            Bitmap readable = bitmap.getConfig() == Bitmap.Config.HARDWARE
+                    ? bitmap.copy(Bitmap.Config.ARGB_8888, false) : bitmap;
+            if (readable == null) return bitmap;
+            int width = readable.getWidth(), height = readable.getHeight();
+            int top = 0, bottom = height;
+            while (top < height / 4 && darkRow(readable, top, width)) top++;
+            while (bottom > height * 3 / 4 && darkRow(readable, bottom - 1, width)) bottom--;
+            if (top < 2 && height - bottom < 2) return readable;
+            return Bitmap.createBitmap(readable, 0, top, width, bottom - top);
+        } catch (RuntimeException unreadable) {
+            return bitmap;
+        }
+    }
+
+    private static boolean darkRow(Bitmap bitmap, int y, int width) {
+        for (int i = 0; i < 16; i++) {
+            int color = bitmap.getPixel(Math.min(width - 1, (int) ((i + .5f) * width / 16)), y);
+            if (Color.red(color) + Color.green(color) + Color.blue(color) > 3 * 24 || Color.alpha(color) < 200) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void readActions() {
         leftCustom = rightCustom = null;
         leftAction = rightAction = null;
@@ -328,7 +361,8 @@ final class RailExpandedPlayer extends View {
         // controls are spaced in the rest.
         // Positions are fractions of the card width, as measured on the stock expanded player.
         u = cardHeight / CARD_RATIO;
-        float artSize = u;
+        // The picture runs a little past the title and fades out into the glass, like the stock player's.
+        float artSize = u * 1.08f;
         v = dp * Math.max(.7f, Math.min(1.15f, u / (330 * dp)));
         art.set(0, top, width, top + artSize);
 
@@ -348,13 +382,21 @@ final class RailExpandedPlayer extends View {
             matrix.postTranslate(art.centerX() - artwork.getWidth() * scale / 2,
                     art.centerY() - artwork.getHeight() * scale / 2);
             artShader.setLocalMatrix(matrix);
+            // Fade the picture itself out (an alpha mask, no opaque colour on top), so it melts into the
+            // translucent card instead of ending in a dark band.
+            int layer = canvas.saveLayer(art, null);
             paint.setShader(artShader);
             canvas.drawRect(art, paint);
-            // Fade the artwork into the card below it.
-            paint.setShader(new LinearGradient(0, art.bottom - art.height() * 0.4f, 0, art.bottom,
-                    0x00303034, 0xff2c2c30, Shader.TileMode.CLAMP));
-            canvas.drawRect(art.left, art.bottom - art.height() * 0.4f, art.right, art.bottom + 1, paint);
+            float fadeTop = art.top + art.height() * .5f;
+            // A light shade under the title keeps it readable on bright pictures.
+            paint.setShader(new LinearGradient(0, fadeTop, 0, art.bottom, 0x00000000, 0x55000000, Shader.TileMode.CLAMP));
+            canvas.drawRect(art.left, fadeTop, art.right, art.bottom, paint);
+            paint.setShader(new LinearGradient(0, fadeTop, 0, art.bottom, 0xff000000, 0x00000000, Shader.TileMode.CLAMP));
+            paint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN));
+            canvas.drawRect(art.left, fadeTop, art.right, art.bottom + 1, paint);
+            paint.setXfermode(null);
             paint.setShader(null);
+            canvas.restoreToCount(layer);
         } else {
             paint.setColor(0x1affffff);
             float inset = artSize * 0.3f;
@@ -459,7 +501,7 @@ final class RailExpandedPlayer extends View {
             marqueeText = text;
             marqueeStart = now;
         }
-        float gap = 48 * dp, cycle = textWidth + gap;
+        float gap = Math.max(48 * dp, space / 3), cycle = textWidth + gap;
         float travel = Math.max(0, now - marqueeStart - 1500) * 0.03f * dp;
         float offset = travel;
         // One full lap: the start of the title is back at the left edge, so rest there a moment again.
@@ -468,13 +510,24 @@ final class RailExpandedPlayer extends View {
             offset = 0;
         }
         float left = contentLeft;
-        canvas.save();
-        canvas.clipRect(left, baseline - title.getTextSize() * 1.3f, left + space, baseline + title.getTextSize() * .5f);
+        float textTop = baseline - title.getTextSize() * 1.3f, textBottom = baseline + title.getTextSize() * .5f;
+        int layer = canvas.saveLayer(left, textTop, left + space, textBottom, null);
+        canvas.clipRect(left, textTop, left + space, textBottom);
         title.setTextAlign(Paint.Align.LEFT);
         canvas.drawText(text, left - offset, baseline, title);
         canvas.drawText(text, left - offset + cycle, baseline, title);
         title.setTextAlign(Paint.Align.CENTER);
-        canvas.restore();
+        // Soft edges, like a stock marquee: letters fade in and out at both ends instead of being cut.
+        float edge = 18 * dp;
+        paint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT));
+        paint.setShader(new LinearGradient(left, 0, left + edge, 0, 0xff000000, 0x00000000, Shader.TileMode.CLAMP));
+        if (offset > 0) canvas.drawRect(left, textTop, left + edge, textBottom, paint);
+        paint.setShader(new LinearGradient(left + space - edge, 0, left + space, 0, 0x00000000, 0xff000000,
+                Shader.TileMode.CLAMP));
+        canvas.drawRect(left + space - edge, textTop, left + space, textBottom, paint);
+        paint.setShader(null);
+        paint.setXfermode(null);
+        canvas.restoreToCount(layer);
         if (isShown()) postInvalidateOnAnimation();
     }
     /** Spacing unit for the controls under the artwork. */
