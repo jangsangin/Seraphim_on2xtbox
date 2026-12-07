@@ -146,7 +146,8 @@ final class RailPanel extends FrameLayout {
         if (this.editing != editing) {
             this.editing = editing;
             if (!editing) hideSheet();
-            addTiles.setVisibility(editing && !locked ? VISIBLE : GONE);
+            // Tiles are added with the stock "+" and its catalog, which now targets this panel.
+            addTiles.setVisibility(GONE);
             emptyHint.setVisibility(!grid.hasTiles() && !editing ? VISIBLE : GONE);
         }
     }
@@ -158,6 +159,12 @@ final class RailPanel extends FrameLayout {
         if (!grid.pageContentBounds(pager.currentPage(), out)) return false;
         out.offset(grid.getLeft() - pager.getScrollX() + pager.getLeft(), grid.getTop() + pager.getTop());
         return true;
+    }
+
+    /** Adds a tile picked in the stock catalog. */
+    void addTile(String id, Map<String, NativeTile> stock) {
+        if (!ids.contains(id)) ids.add(id);
+        refresh(stock);
     }
 
     private void remove(String id) {

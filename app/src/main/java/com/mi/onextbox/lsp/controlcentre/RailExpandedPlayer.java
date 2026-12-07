@@ -371,7 +371,7 @@ final class RailExpandedPlayer extends View {
         outputY = art.bottom + 295 * v;
         CharSequence output = outputText();
         float textW = small.measureText(output.toString()) * 1.15f;
-        float pillW = textW + 76 * dp;
+        float pillW = textW + 64 * dp;
         rect.set(width / 2f - pillW / 2, outputY - 22 * dp, width / 2f + pillW / 2, outputY + 22 * dp);
         paint.setColor(touchTarget == TARGET_OUTPUT ? 0x40ffffff : 0x1fffffff);
         canvas.drawRoundRect(rect, 22 * dp, 22 * dp, paint);
@@ -380,7 +380,7 @@ final class RailExpandedPlayer extends View {
         int color = subtitle.getColor();
         subtitle.setColor(Color.WHITE);
         float size = subtitle.getTextSize();
-        subtitle.setTextSize(size * 0.92f);
+        subtitle.setTextSize(size * 0.82f);
         canvas.drawText(output.toString(), rect.left + 54 * dp, outputY - (subtitle.descent() + subtitle.ascent()) / 2,
                 subtitle);
         subtitle.setTextSize(size);

@@ -302,6 +302,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             boolean editing = api.editing.getBoolean(controller);
             stockEditing = editing;
             boolean adding = api.adding.getBoolean(controller);
+            trackCatalogPanel(adding);
             boolean resting = (boolean) api.fullyExpanded.invoke(controller)
                     && !api.tracking.getBoolean(controller) && !api.closing.getBoolean(controller);
             boolean horizontalSwipe = nativeHorizontalSwipe
@@ -419,6 +420,96 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     boolean usesUnifiedCatalog(Object owner) throws IllegalAccessException {
         return owner == model && active && enabled && api.adding.getBoolean(controller);
+    }
+
+    /** Extra rail panel (0-based) the stock catalog was opened from, or -1 for the main panel. */
+    private int catalogPanel = -1;
+    private boolean wasAdding;
+
+    /** Remembers which extra panel the stock catalog was opened from, and shows it again afterwards. */
+    private void trackCatalogPanel(boolean adding) {
+        if (adding == wasAdding) return;
+        wasAdding = adding;
+        if (adding) {
+            catalogPanel = -1;
+            if (railMounted) {
+                View shown = scroll.viewOfPanel(scroll.currentPanel());
+                for (int i = 0; i < railPanels.size(); i++) if (railPanels.get(i) == shown) catalogPanel = i;
+            }
+            if (catalogPanel >= 0) Log.i(ControlCentreModule.TAG, "Rail catalog: adding to extra panel " + catalogPanel);
+        } else if (catalogPanel >= 0) {
+            int panel = catalogPanel;
+            catalogPanel = -1;
+            root.post(() -> {
+                if (closed || panel >= railPanels.size()) return;
+                int index = scroll.panelOfView(railPanels.get(panel));
+                if (index >= 0) scroll.showPanelAfterLayout(index);
+            });
+        }
+    }
+
+    /** Adds a tile picked in the stock catalog to the extra panel it was opened from. */
+    boolean addCatalogTileToRailPanel(Object owner, Object info) throws ReflectiveOperationException {
+        if (owner != model || catalogPanel < 0) return false;
+        Object data = api.data.invoke(info);
+        String spec = catalogSpec(data);
+        if (spec == null) {
+            Log.w(ControlCentreModule.TAG, "Rail catalog: no tile spec in " + (data == null ? null : data.getClass()));
+            return false;
+        }
+        List<List<String>> panels = new ArrayList<>(gridPreferences.railPanels());
+        if (catalogPanel >= panels.size()) return false;
+        List<String> ids = new ArrayList<>(panels.get(catalogPanel));
+        if (!ids.contains(spec)) ids.add(spec);
+        panels.set(catalogPanel, ids);
+        gridPreferences.saveRailPanels(panels);
+        if (catalogPanel < railPanels.size()) railPanels.get(catalogPanel).addTile(spec, railTiles());
+        Log.i(ControlCentreModule.TAG, "Rail catalog: added " + spec + " to extra panel " + catalogPanel);
+        return true;
+    }
+
+    /** The tile spec of a stock catalog entry (a tile view model or a tile preview). */
+    private String catalogSpec(Object data) {
+        if (data == null) return null;
+        if (api.tileViewModel.isInstance(data)) {
+            try {
+                return (String) api.spec.invoke(data);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Try the generic accessors below.
+            }
+        }
+        if (data.getClass().getSimpleName().equals("MediaViewModel")) return SystemControls.MEDIA_SPEC;
+        for (String name : new String[]{"getSpec", "getTileSpec", "getKey", "getId"}) {
+            try {
+                java.lang.reflect.Method method = data.getClass().getMethod(name);
+                Object value = method.invoke(data);
+                if (value instanceof String text && !text.isEmpty()) return text;
+                if (value != null && !(value instanceof Number)) {
+                    // A TileSpec object: its own spec string.
+                    for (String inner : new String[]{"getSpec", "getTileSpec"}) {
+                        try {
+                            Object text = value.getClass().getMethod(inner).invoke(value);
+                            if (text instanceof String string && !string.isEmpty()) return string;
+                        } catch (ReflectiveOperationException ignored) {
+                            // Next accessor.
+                        }
+                    }
+                    String text = value.toString();
+                    if (!text.isEmpty() && !text.contains("@") && !text.contains("(")) return text;
+                }
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Next accessor.
+            }
+        }
+        for (String name : new String[]{"spec", "tileSpec"}) {
+            try {
+                Object value = ControlCentreModule.field(data.getClass(), name).get(data);
+                if (value instanceof String text && !text.isEmpty()) return text;
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Next field.
+            }
+        }
+        return null;
     }
 
     boolean addCatalogDevice(Object info) {
@@ -681,8 +772,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
      * other than the main one is shown, hide it; those panels have their own "+ 타일 추가" button.
      */
     private void updateStockAddButton() {
+        // The stock "+" now adds to the extra panel on screen; only the media panel has nothing to add to.
         boolean hide = railMounted && stockEditingNow
-                && scroll.panelKind(scroll.currentPanel()) != PageRail.Kind.MAIN;
+                && scroll.panelKind(scroll.currentPanel()) == PageRail.Kind.MEDIA;
         if (!hide) {
             for (View view : hiddenStockAdd) {
                 view.setAlpha(1);

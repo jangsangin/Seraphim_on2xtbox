@@ -238,6 +238,7 @@ final class NativeWidgets {
             if (intentBar != null) installIntentBarHooks(module, hooks);
             if (mediaAnimationFrame != null) {
                 hooks.add(module.hook(mediaAnimationFrame).intercept(chain -> {
+                    logExpandedPlayer(chain.getThisObject(), (float) chain.getArg(0));
                     Object source = mediaAnimationSource.get(chain.getThisObject());
                     if (layoutOf(source) == null && !largeAppearances.containsKey(source)) return chain.proceed();
                     drawingYamadaAnimation.set(true);
@@ -249,6 +250,55 @@ final class NativeWidgets {
                 }));
                 hooks.add(module.hook(mediaDebugEnabled).intercept(chain ->
                         Boolean.TRUE.equals(drawingYamadaAnimation.get()) ? false : chain.proceed()));
+            }
+        }
+
+        private boolean expandedPlayerLogged;
+
+        /**
+         * Once, when the stock media player first expands to full screen: logs the views the stock animator
+         * holds, so the rail media panel can host the stock expanded player.
+         */
+        private void logExpandedPlayer(Object animator, float fraction) {
+            if (expandedPlayerLogged || fraction < .99f) return;
+            expandedPlayerLogged = true;
+            try {
+                for (Class<?> type = animator.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+                    for (Field field : type.getDeclaredFields()) {
+                        if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+                        field.setAccessible(true);
+                        Object value = field.get(animator);
+                        String shown = value == null ? "null" : value.getClass().getName();
+                        if (value instanceof View view) {
+                            shown += " " + view.getWidth() + "x" + view.getHeight() + " " + idName(view)
+                                    + " parent=" + (view.getParent() == null ? null : view.getParent().getClass().getName());
+                            Log.i(ControlCentreModule.TAG, "Expanded media: " + field.getName() + " = " + shown);
+                            if (view instanceof ViewGroup group) logTree(group, 1);
+                        } else {
+                            Log.i(ControlCentreModule.TAG, "Expanded media: " + field.getName() + " = " + shown);
+                        }
+                    }
+                }
+            } catch (ReflectiveOperationException | RuntimeException error) {
+                Log.w(ControlCentreModule.TAG, "Expanded media: unable to log", error);
+            }
+        }
+
+        private static void logTree(ViewGroup group, int depth) {
+            if (depth > 3) return;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View child = group.getChildAt(i);
+                Log.i(ControlCentreModule.TAG, "Expanded media: " + "  ".repeat(depth) + child.getClass().getName()
+                        + " " + idName(child) + " " + child.getWidth() + "x" + child.getHeight());
+                if (child instanceof ViewGroup inner) logTree(inner, depth + 1);
+            }
+        }
+
+        private static String idName(View view) {
+            try {
+                return view.getId() == View.NO_ID ? "" : view.getResources().getResourceEntryName(view.getId());
+            } catch (RuntimeException missing) {
+                return "#" + Integer.toHexString(view.getId());
             }
         }
 
