@@ -49,7 +49,7 @@ object ConfigBackup {
     )
 
     internal fun includePreference(key: String): Boolean =
-        key != LauncherGridSettings.REQUEST && key != LspConfig.RETIRED_GLOBAL_EXTREME_REFRESH_KEY
+        key != LauncherGridSettings.REQUEST
 
     fun defaultFileName(): String {
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
