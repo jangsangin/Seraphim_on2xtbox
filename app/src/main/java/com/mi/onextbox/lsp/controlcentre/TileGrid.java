@@ -2873,6 +2873,9 @@ final class TileGrid extends ViewGroup {
             float centerX = getScrollX() + width / 2f, centerY = viewport * .5f;
             float travel = 36 * density;
             stackDrawing = true;
+            // Only the tile area shows while panels shrink and swap: nothing spills over the header above it.
+            int clip = canvas.save();
+            canvas.clipRect(getScrollX(), 0, getScrollX() + width, viewport);
             try {
                 if (swap < 1) {
                     drawPanel(canvas, drawingTime, fromPanel, shiftX, -swapDirection * travel * swap,
@@ -2881,6 +2884,7 @@ final class TileGrid extends ViewGroup {
                 drawPanel(canvas, drawingTime, toPanel, shiftX, swapDirection * travel * (1 - swap),
                         swap, centerX, centerY, width, viewport);
             } finally {
+                canvas.restoreToCount(clip);
                 stackDrawing = false;
             }
             // Live content: the views keep updating (media progress and so on) while the panel is small.
@@ -2888,10 +2892,13 @@ final class TileGrid extends ViewGroup {
         }
 
         private final RectF contentBox = new RectF();
+        /** Where the top edge of every shrunk panel sits, below the top of the tile area. */
+        private static final float STACK_TOP_DP = 8;
 
         /** Bounds of a panel's tiles in panel coordinates (0 at the panel's left edge). */
         private boolean contentBounds(View view, int gridPage, RectF out) {
             if (view instanceof RailPanel railPanel) return railPanel.contentBounds(out);
+            if (view instanceof RailMediaPanel media) return media.contentBounds(out);
             if (view != null) return false;
             if (!grid().pageContentBounds(gridPage, out)) return false;
             out.offset(-grid().pageOffset(gridPage), 0);
@@ -2905,12 +2912,13 @@ final class TileGrid extends ViewGroup {
             int gridPage = pageOfPanel(panel);
             if (view == null && gridPage < 0) return;
             float margin = 24 * getResources().getDisplayMetrics().density;
-            // The small panel is centred on its tiles, wherever they sit in the panel, and grows back to its
-            // real place as it returns to full size.
+            // The small panel is centred sideways on its tiles and its top edge sits on the same line for every
+            // panel (the top of the tile area); it grows back to its real place as it returns to full size.
             float shrink = Math.max(0, Math.min(1, (1 - stackScale) / (1 - STACK_SCALE)));
             if (shrink > 0 && contentBounds(view, gridPage, contentBox)) {
                 dx += (centerX - (getScrollX() + contentBox.centerX())) * shrink;
-                dy += (centerY - contentBox.centerY()) * shrink;
+                float scaledTop = centerY + (contentBox.top - centerY) * stackScale;
+                dy += (STACK_TOP_DP * getResources().getDisplayMetrics().density - scaledTop) * shrink;
             }
             int save = canvas.save();
             canvas.translate(dx, dy);
@@ -3062,7 +3070,9 @@ final class TileGrid extends ViewGroup {
             float y = event.getRawY() - downY;
             float startSlop = usesLandscapePaging() ? slop * 1.6f : slop;
             if (Math.max(Math.abs(x), Math.abs(y)) <= startSlop) return false;
-            if (!stackMode && Math.abs(x) > Math.abs(y) && (x < 0 ? page + 1 < grid().pageCount : page > 0)) return true;
+            // With the rail, the main panel still pages sideways through its own pages.
+            if ((!stackMode || showingView == null) && Math.abs(x) > Math.abs(y)
+                    && (x < 0 ? page + 1 < grid().pageCount : page > 0)) return true;
             nativeGesture = true;
             return false;
         }
@@ -3293,7 +3303,7 @@ final class TileGrid extends ViewGroup {
             canvas.clipRect(left, clip.top, right, catalogOpen ? viewportHeight() : clip.bottom);
             super.dispatchDraw(canvas);
             int pages = grid().pageCount;
-            if (pages > 1 && !catalogOpen && !railShown && indicatorAlpha > 0 && getWidth() > 0) {
+            if (pages > 1 && !catalogOpen && (!railShown || showingView == null) && indicatorAlpha > 0 && getWidth() > 0) {
                 float step = Math.min(indicatorSpace(this) * .46f, getWidth() / (float) pages);
                 float progress = getScrollX() / (float) grid().pageStep;
                 IndicatorPose anchor = grid().indicatorPose(0);

@@ -273,6 +273,18 @@ public final class ControlCentreModule {
             Method tileInfo = add.getMethod("getGridTileInfo");
             hooks.add(hook(api.sendIntent).intercept(chain -> {
                 Object request = chain.getArg(0);
+                if (add.isInstance(request)) {
+                    // Opened from a rail panel: the stock catalog adds to that panel instead of the main one.
+                    for (PanelSession session : sessions.values()) {
+                        try {
+                            if (session.addCatalogTileToRailPanel(chain.getThisObject(), tileInfo.invoke(request))) {
+                                return null;
+                            }
+                        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                            log(Log.WARN, TAG, "Rail catalog routing failed", unavailable);
+                        }
+                    }
+                }
                 if (chain.getArg(1) == api.targetPersonal && add.isInstance(request)) {
                     for (PanelSession session : sessions.values()) {
                         if (!session.usesUnifiedCatalog(chain.getThisObject())) continue;

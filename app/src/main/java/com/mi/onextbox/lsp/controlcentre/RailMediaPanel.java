@@ -48,6 +48,13 @@ final class RailMediaPanel extends FrameLayout {
 
     View player() { return player; }
 
+    /** Bounds of the player in panel coordinates, for centring the small panel on it. */
+    boolean contentBounds(android.graphics.RectF out) {
+        if (player.getWidth() == 0 || player.getHeight() == 0) return false;
+        out.set(player.getLeft(), player.getTop(), player.getRight(), player.getBottom());
+        return true;
+    }
+
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int height = Math.min(MeasureSpec.getSize(heightSpec), Math.max(0, playerHeight.getAsInt()));
         LayoutParams params = (LayoutParams) player.getLayoutParams();

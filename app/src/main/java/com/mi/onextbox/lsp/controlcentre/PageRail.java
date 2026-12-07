@@ -108,6 +108,8 @@ final class PageRail extends View {
     static List<Item> items(TileGrid.Pager pager, boolean canAdd) {
         List<Item> result = new ArrayList<>();
         for (int panel = 0; panel < pager.panelCount(); panel++) {
+            // The main panel is one mark: its further pages are reached by swiping sideways in it.
+            if (pager.panelKind(panel) == Kind.MAIN && pager.pageOfPanel(panel) > 0) continue;
             result.add(new Item(pager.panelKind(panel), panel, pager.pageOfPanel(panel)));
         }
         if (canAdd) result.add(new Item(Kind.ADD, -1, -1));
@@ -143,6 +145,14 @@ final class PageRail extends View {
                 yield order < icons.size() ? icons.get(order) : "dot";
             }
         };
+    }
+
+    /** Progress over the main panel's further pages counts as the main panel (its single mark). */
+    private float shownProgress(float progress) {
+        int panel = Math.round(progress);
+        if (Math.abs(progress - panel) < .01f && panel > 0 && pager.panelKind(panel) == Kind.MAIN
+                && pager.pageOfPanel(panel) > 0) return 0;
+        return progress;
     }
 
     /** True while this rail owns the gesture that started with {@code event}'s down time. */
@@ -285,7 +295,7 @@ final class PageRail extends View {
         // The wave follows the finger, or rests on the chosen mark while it fades out.
         int selectedIndex = 0;
         for (int i = 0; i < count; i++) {
-            if (current.get(i).panel() >= 0 && Math.abs(progress - current.get(i).panel()) < .5f) selectedIndex = i;
+            if (current.get(i).panel() >= 0 && Math.abs(shownProgress(progress) - current.get(i).panel()) < .5f) selectedIndex = i;
         }
         float waveTarget = tracking && fingerY >= 0 ? fingerY : first + step() * selectedIndex;
         if (waveY < 0) waveY = waveTarget;
@@ -293,31 +303,10 @@ final class PageRail extends View {
         if (Math.abs(waveTarget - waveY) > .5f) settling = true;
         float strength = Math.min(1, Math.max(0, scrub));
 
-        if (strength > 0) {
-            // A soft glow behind the rail whose left edge bulges toward the finger.
-            float top = first - step() * .9f, bottom = first + step() * (count - .1f);
-            float right = getWidth();
-            glowShape.rewind();
-            glowShape.moveTo(right, top);
-            int segments = 28;
-            for (int k = 0; k <= segments; k++) {
-                float y = top + (bottom - top) * k / segments;
-                float edge = (GLOW_DP + GLOW_BULGE_DP * wave(y - waveY)) * density * strength;
-                // Round off both ends of the glow.
-                float end = Math.min(1, Math.min(y - top, bottom - y) / (step() * .6f));
-                float x = right - edge * (float) Math.sqrt(Math.max(0, end));
-                glowShape.lineTo(x, y);
-            }
-            glowShape.lineTo(right, bottom);
-            glowShape.close();
-            glow.setShader(new android.graphics.LinearGradient(right - (GLOW_DP + GLOW_BULGE_DP) * density, 0,
-                    right, 0, 0x00ffffff, (Math.round(46 * strength) << 24) | 0xffffff,
-                    android.graphics.Shader.TileMode.CLAMP));
-            canvas.drawPath(glowShape, glow);
-        }
         for (int i = 0; i < count; i++) {
             Item item = current.get(i);
-            float target = item.panel() < 0 ? 0 : 1 - Math.max(0, Math.min(1, Math.abs(progress - item.panel())));
+            float target = item.panel() < 0 ? 0
+                    : 1 - Math.max(0, Math.min(1, Math.abs(shownProgress(progress) - item.panel())));
             emphasis[i] += (target - emphasis[i]) * follow;
             if (Math.abs(target - emphasis[i]) > .01f) settling = true;
             float selected = emphasis[i];
@@ -328,7 +317,7 @@ final class PageRail extends View {
             strokes.setColor(marks.getColor());
             // Marks near the finger bulge left and grow a little; no separate dots or knob.
             float x = markX - WAVE_DP * density * lift;
-            float size = (6.5f + 1.5f * selected + 3.4f * lift) * density;
+            float size = (6.5f + 3.2f * selected + 3.4f * lift) * density;
             String icon = iconOf(item);
             if (icon.equals("dot")) canvas.drawCircle(x, cy, size * .5f, marks);
             else drawIcon(canvas, icon, x, cy, size);
