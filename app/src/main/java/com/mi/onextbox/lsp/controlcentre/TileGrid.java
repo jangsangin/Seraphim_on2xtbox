@@ -2587,6 +2587,8 @@ final class TileGrid extends ViewGroup {
         private float swap = 1;
         private ValueAnimator swapAnimator;
         private View mediaPage, showingView;
+        /** Told whenever the panel on screen changes. */
+        Runnable panelChanged;
         private final List<View> panelViews = new ArrayList<>();
         private boolean stackMode, stackDrawing;
         private float stackScale = 1, stackPosition;
@@ -2600,6 +2602,7 @@ final class TileGrid extends ViewGroup {
                 cancelStack();
                 showingView = null;
             }
+            updatePanelTouch();
             invalidate();
         }
 
@@ -2639,6 +2642,22 @@ final class TileGrid extends ViewGroup {
         }
 
         int panelCount() { return pageCount() + (mediaPage != null ? 1 : 0) + panelViews.size(); }
+
+        /** Lets only the panel on screen take touches; the main grid gets them when no panel view is shown. */
+        private void updatePanelTouch() {
+            if (panelChanged != null) panelChanged.run();
+            for (int i = 1; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                boolean on = stackMode && child == showingView;
+                if (child instanceof RailPanel panel) panel.setTouchable(on);
+                else if (child instanceof RailMediaPanel media) media.setTouchable(on);
+            }
+        }
+
+        @Override public void onViewAdded(View child) {
+            super.onViewAdded(child);
+            updatePanelTouch();
+        }
 
         /**
          * Panels in rail order: grid page 1, the media panel, the main grid's other pages, then the extra
@@ -2757,6 +2776,7 @@ final class TileGrid extends ViewGroup {
         private void commitPanel(int panel) {
             View view = viewOfPanel(panel);
             showingView = view;
+            updatePanelTouch();
             if (view == null) showPage(pageOfPanel(panel), false);
             stackPosition = panel;
             invalidate();
@@ -3172,6 +3192,7 @@ final class TileGrid extends ViewGroup {
             indicatorAlpha = 0;
             cancelStack();
             showingView = null;
+            updatePanelTouch();
             showPage(0, false);
         }
 

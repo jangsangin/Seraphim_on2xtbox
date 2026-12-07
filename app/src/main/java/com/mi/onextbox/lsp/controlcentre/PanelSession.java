@@ -211,6 +211,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 api.reflow == null ? null : api.reflow.animator(personalController),
                 this::isLockScreenShowing, this::requestUnlock, api.controller.getClassLoader(), root);
         scroll = new TileGrid.Pager(context);
+        scroll.panelChanged = this::updateStockAddButton;
         scroll.setStockSettingsButton(findStockView(root, "quicksettings_settings_button"));
         scroll.setId(View.generateViewId());
         scroll.addView(grid, new FrameLayout.LayoutParams(-1, -2));
@@ -634,6 +635,58 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         rail.setAlpha(horizontalSwipe ? 0 : 1);
         scroll.setRailShown(true);
         rail.invalidate();
+        stockEditingNow = editing;
+        updateStockAddButton();
+    }
+
+    private boolean stockEditingNow;
+    private final java.util.List<View> hiddenStockAdd = new java.util.ArrayList<>();
+
+    /**
+     * The stock edit-mode "+" opens the stock catalog, which only fills the main panel. While a rail panel
+     * other than the main one is shown, hide it; those panels have their own "+ 타일 추가" button.
+     */
+    private void updateStockAddButton() {
+        boolean hide = railMounted && stockEditingNow
+                && scroll.panelKind(scroll.currentPanel()) != PageRail.Kind.MAIN;
+        if (!hide) {
+            for (View view : hiddenStockAdd) {
+                view.setAlpha(1);
+                view.setEnabled(true);
+            }
+            hiddenStockAdd.clear();
+            return;
+        }
+        if (hiddenStockAdd.isEmpty()) findStockAddButtons(root, hiddenStockAdd);
+        for (View view : hiddenStockAdd) {
+            view.setAlpha(0);
+            view.setEnabled(false);
+        }
+    }
+
+    /** Small clickable stock views in the top left corner above the grid: the edit-mode "+" button. */
+    private void findStockAddButtons(View view, java.util.List<View> out) {
+        if (view == scroll || view == rail || view.getVisibility() != View.VISIBLE) return;
+        if (view.isClickable() && view.getWidth() > 0 && view.getWidth() < dp(120) && view.getHeight() < dp(90)) {
+            Rect bounds = new Rect(0, 0, view.getWidth(), view.getHeight());
+            root.offsetDescendantRectToMyCoords(view, bounds);
+            Rect grid = new Rect(0, 0, scroll.getWidth(), scroll.getHeight());
+            root.offsetDescendantRectToMyCoords(scroll, grid);
+            if (bounds.bottom <= grid.top + dp(8) && bounds.centerX() < root.getWidth() / 3) {
+                out.add(view);
+                String name;
+                try {
+                    name = view.getId() != View.NO_ID ? view.getResources().getResourceEntryName(view.getId()) : "";
+                } catch (RuntimeException missing) {
+                    name = "";
+                }
+                Log.i(ControlCentreModule.TAG, "Rail: hiding stock edit button " + view.getClass().getName() + " " + name);
+                return;
+            }
+        }
+        if (view instanceof android.view.ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) findStockAddButtons(group.getChildAt(i), out);
+        }
     }
 
     /** The page rail's actions: add or remove an independent extra panel. */
@@ -729,6 +782,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     private void unmountRail() {
+        stockEditingNow = false;
         scroll.setRailShown(false);
         scroll.setStackMode(false);
         releaseRailMedia();
@@ -736,6 +790,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (!railMounted) return;
         railMounted = false;
         root.removeView(rail);
+        updateStockAddButton();
     }
 
     private int hideStock(View stock, int original) {

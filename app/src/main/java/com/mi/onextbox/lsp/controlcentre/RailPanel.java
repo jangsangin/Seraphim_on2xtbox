@@ -6,10 +6,8 @@ import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.Menu;
 import android.view.View;
 import android.widget.FrameLayout;
-import android.widget.PopupMenu;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -91,6 +89,18 @@ final class RailPanel extends FrameLayout {
         };
     }
 
+    private boolean touchable;
+
+    /**
+     * Only the panel on screen takes touches. Rail panels sit above the main grid in the pager, so a hidden
+     * one must not swallow touches meant for the main grid's tiles.
+     */
+    void setTouchable(boolean touchable) { this.touchable = touchable; }
+
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        return touchable && super.dispatchTouchEvent(event);
+    }
+
     List<String> ids() { return List.copyOf(ids); }
 
     /**
@@ -156,7 +166,6 @@ final class RailPanel extends FrameLayout {
     }
 
     private void showPicker(View anchor) {
-        PopupMenu menu = new PopupMenu(getContext(), anchor, Gravity.TOP);
         List<String> choices = new ArrayList<>(available.keySet());
         Map<String, CharSequence> labels = new LinkedHashMap<>();
         for (String id : choices) {
@@ -169,19 +178,84 @@ final class RailPanel extends FrameLayout {
             choices.add(0, SystemControls.MEDIA_SPEC);
             labels.put(SystemControls.MEDIA_SPEC, label("rail_panel_media"));
         }
-        for (int i = 0; i < choices.size(); i++) {
-            String id = choices.get(i);
-            menu.getMenu().add(Menu.NONE, i, i, labels.get(id)).setCheckable(true).setChecked(ids.contains(id));
-        }
-        menu.setOnMenuItemClickListener(item -> {
-            String id = choices.get(item.getItemId());
+        // A popup of our own: the SystemUI theme gives PopupMenu white text on a white sheet.
+        Context context = getContext();
+        float density = getResources().getDisplayMetrics().density;
+        android.widget.ListPopupWindow popup = new android.widget.ListPopupWindow(context);
+        android.graphics.drawable.GradientDrawable sheet = new android.graphics.drawable.GradientDrawable();
+        sheet.setColor(0xf0262628);
+        sheet.setCornerRadius(22 * density);
+        sheet.setStroke(Math.max(1, Math.round(density / 2)), 0x33ffffff);
+        popup.setBackgroundDrawable(sheet);
+        popup.setAnchorView(anchor);
+        popup.setModal(true);
+        popup.setWidth(Math.round(240 * density));
+        popup.setHeight(Math.round(Math.min(choices.size() * 52 + 16, 420) * density));
+        popup.setAdapter(new android.widget.BaseAdapter() {
+            @Override public int getCount() { return choices.size(); }
+            @Override public Object getItem(int position) { return choices.get(position); }
+            @Override public long getItemId(int position) { return position; }
+            @Override public View getView(int position, View convert, android.view.ViewGroup parent) {
+                TextView row = convert instanceof TextView text ? text : new TextView(context);
+                if (convert == null) {
+                    row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                    row.setSingleLine(true);
+                    row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    int pad = Math.round(18 * density);
+                    row.setPadding(pad, 0, pad, 0);
+                    row.setMinHeight(Math.round(52 * density));
+                    row.setCompoundDrawablePadding(Math.round(10 * density));
+                }
+                String id = choices.get(position);
+                boolean added = ids.contains(id);
+                row.setText(labels.get(id));
+                row.setTextColor(added ? 0xffffffff : 0xccffffff);
+                row.setCompoundDrawablesRelative(null, null, added ? checkMark(density) : null, null);
+                return row;
+            }
+        });
+        popup.setOnItemClickListener((parent, view, position, rowId) -> {
+            String id = choices.get(position);
             if (ids.contains(id)) ids.remove(id);
             else ids.add(id);
             save.accept(ids());
             refresh(available);
-            return true;
+            // Stays open so several tiles can be picked in one go.
+            ((android.widget.BaseAdapter) parent.getAdapter()).notifyDataSetChanged();
         });
-        menu.show();
+        popup.show();
+        if (popup.getListView() != null) {
+            popup.getListView().setDivider(null);
+            popup.getListView().setSelector(new android.graphics.drawable.ColorDrawable(0x1affffff));
+        }
+    }
+
+    private static android.graphics.drawable.Drawable checkMark(float density) {
+        int size = Math.round(20 * density);
+        android.graphics.drawable.ShapeDrawable mark = new android.graphics.drawable.ShapeDrawable(
+                new android.graphics.drawable.shapes.Shape() {
+                    @Override public void draw(android.graphics.Canvas canvas, android.graphics.Paint paint) {
+                        paint.setColor(0xff4c8dff);
+                        paint.setStyle(android.graphics.Paint.Style.FILL);
+                        float r = getWidth() / 2f;
+                        canvas.drawCircle(r, r, r, paint);
+                        paint.setColor(0xffffffff);
+                        paint.setStyle(android.graphics.Paint.Style.STROKE);
+                        paint.setStrokeWidth(r * 0.22f);
+                        paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                        paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+                        android.graphics.Path tick = new android.graphics.Path();
+                        tick.moveTo(r * 0.55f, r * 1.02f);
+                        tick.lineTo(r * 0.88f, r * 1.35f);
+                        tick.lineTo(r * 1.48f, r * 0.7f);
+                        canvas.drawPath(tick, paint);
+                    }
+                });
+        mark.setBounds(0, 0, size, size);
+        mark.setIntrinsicWidth(size);
+        mark.setIntrinsicHeight(size);
+        return mark;
     }
 
     void dispose() {

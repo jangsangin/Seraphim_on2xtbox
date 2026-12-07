@@ -23,6 +23,18 @@ final class RailMediaPanel extends FrameLayout {
         addView(player.view, new LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
     }
 
+    private boolean touchable;
+
+    /**
+     * Only the panel on screen takes touches. Rail panels sit above the main grid in the pager, so a hidden
+     * one must not swallow touches meant for the main grid's tiles.
+     */
+    void setTouchable(boolean touchable) { this.touchable = touchable; }
+
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        return touchable && super.dispatchTouchEvent(event);
+    }
+
     View player() { return player.view; }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
