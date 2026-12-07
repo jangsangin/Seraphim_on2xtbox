@@ -631,6 +631,19 @@ final class NativeTile implements TileSource {
         }
     }
 
+    /** A source of its own over the same stock tile (its own callback and listening owner). */
+    NativeTile copy(Context context) {
+        try {
+            return new NativeTile(api, id, context, tile);
+        } catch (RuntimeException | LinkageError error) {
+            Log.w(ControlCentreModule.TAG, "Unable to copy tile " + id + " for a rail panel", error);
+            return null;
+        }
+    }
+
+    /** The stock tile object this source wraps, so a rail panel can show the same tile on its own. */
+    Object stockTile() { return tile; }
+
     private CharSequence readLabel(Object state) throws ReflectiveOperationException {
         if (state != null) {
             CharSequence label = (CharSequence) api.importantLabel.get(state);

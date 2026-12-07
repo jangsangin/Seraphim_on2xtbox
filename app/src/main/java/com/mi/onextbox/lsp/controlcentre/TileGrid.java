@@ -356,26 +356,8 @@ final class TileGrid extends ViewGroup {
         return !views.isEmpty();
     }
 
-    private int minimumPages = 1;
-
-    /** Keeps at least {@code pages} pages, empty or not (the page rail's extra panels). */
-    void setMinimumPages(int pages) {
-        pages = Math.max(1, pages);
-        if (minimumPages == pages) return;
-        minimumPages = pages;
-        requestLayout();
-    }
-
-    int minimumPages() { return minimumPages; }
-
     int pageCount() { return pageCount; }
 
-    boolean pageHasTiles(int page) {
-        for (TileView view : views) {
-            if (view.cell != null && layout.page(view.cell) == page) return true;
-        }
-        return false;
-    }
 
     View dialogAnchor(String spec) {
         TileView tile = tiles.get(spec);
@@ -484,7 +466,7 @@ final class TileGrid extends ViewGroup {
         contentRows = rows;
         int savedRows = Math.max(rows, TileLayout.bottomRow(occupied));
         int visibleRows = editing ? Math.min(TileLayout.MAX_SAVED_ROWS, savedRows + 1) : savedRows;
-        pageCount = Math.max(minimumPages, (visibleRows + layout.rowsPerPage - 1) / layout.rowsPerPage);
+        pageCount = Math.max(1, (visibleRows + layout.rowsPerPage - 1) / layout.rowsPerPage);
         setMeasuredDimension(pageOffset(pageCount - 1) + width, height);
     }
 
@@ -2577,7 +2559,7 @@ final class TileGrid extends ViewGroup {
 
         @Override protected void onScrollChanged(int left, int top, int oldLeft, int oldTop) {
             super.onScrollChanged(left, top, oldLeft, oldTop);
-            if (mediaPage != null) mediaPage.setTranslationX(left);
+            for (int i = 1; i < getChildCount(); i++) getChildAt(i).setTranslationX(left);
             if (pageScrollListener != null) pageScrollListener.run();
         }
 
@@ -2592,8 +2574,9 @@ final class TileGrid extends ViewGroup {
         private int fromPanel, toPanel, swapDirection = 1;
         private float swap = 1;
         private ValueAnimator swapAnimator;
-        private View mediaPage;
-        private boolean stackMode, showingMedia, stackDrawing;
+        private View mediaPage, showingView;
+        private final List<View> panelViews = new ArrayList<>();
+        private boolean stackMode, stackDrawing;
         private float stackScale = 1, stackPosition;
         private int pendingPanel = -1;
         private ValueAnimator stackScaleAnimator;
@@ -2603,7 +2586,7 @@ final class TileGrid extends ViewGroup {
             stackMode = on;
             if (!on) {
                 cancelStack();
-                showingMedia = false;
+                showingView = null;
             }
             invalidate();
         }
@@ -2616,33 +2599,81 @@ final class TileGrid extends ViewGroup {
                 addView(page, new FrameLayout.LayoutParams(-1, -1));
                 page.setTranslationX(getScrollX());
             }
-            if (page == null && showingMedia) showingMedia = false;
+            if (showingView != null && showingView != page && showingView == mediaPage) showingView = null;
             requestLayout();
             invalidate();
         }
 
         boolean hasMediaPanel() { return mediaPage != null; }
 
-        int panelCount() { return pageCount() + (mediaPage != null ? 1 : 0); }
+        /** Adds an independent extra panel after the others. */
+        void addPanelView(View panel) {
+            panelViews.add(panel);
+            addView(panel, new FrameLayout.LayoutParams(-1, -1));
+            panel.setTranslationX(getScrollX());
+            requestLayout();
+            invalidate();
+        }
 
-        /** Grid page of a panel, or -1 for the media panel. */
+        void removePanelView(View panel) {
+            if (!panelViews.remove(panel)) return;
+            if (showingView == panel) {
+                showingView = null;
+                showPage(0, false);
+            }
+            removeView(panel);
+            requestLayout();
+            invalidate();
+        }
+
+        int panelCount() { return pageCount() + (mediaPage != null ? 1 : 0) + panelViews.size(); }
+
+        /**
+         * Panels in rail order: grid page 1, the media panel, the main grid's other pages, then the extra
+         * panels. Returns the grid page of a panel, or -1 for a panel that is a view of its own.
+         */
         int pageOfPanel(int panel) {
-            if (mediaPage == null) return panel;
-            return panel == 0 ? 0 : panel == 1 ? -1 : panel - 1;
+            if (panel <= 0) return 0;
+            int rest = panel - 1;
+            if (mediaPage != null) {
+                if (rest == 0) return -1;
+                rest--;
+            }
+            return rest < pageCount() - 1 ? rest + 1 : -1;
+        }
+
+        /** The view of a panel that is not a grid page, or null. */
+        View viewOfPanel(int panel) {
+            if (panel <= 0) return null;
+            int rest = panel - 1;
+            if (mediaPage != null) {
+                if (rest == 0) return mediaPage;
+                rest--;
+            }
+            rest -= pageCount() - 1;
+            return rest >= 0 && rest < panelViews.size() ? panelViews.get(rest) : null;
         }
 
         int panelOfPage(int gridPage) {
             return mediaPage == null || gridPage == 0 ? gridPage : gridPage + 1;
         }
 
-        int currentPanel() { return showingMedia ? 1 : panelOfPage(page); }
+        int panelOfView(View view) {
+            if (view == mediaPage) return 1;
+            int index = panelViews.indexOf(view);
+            return index < 0 ? -1 : (mediaPage != null ? 1 : 0) + pageCount() + index;
+        }
+
+        PageRail.Kind panelKind(int panel) {
+            if (panel == 0) return PageRail.Kind.MAIN;
+            return viewOfPanel(panel) == mediaPage && mediaPage != null ? PageRail.Kind.MEDIA : PageRail.Kind.PANEL;
+        }
+
+        int currentPanel() { return showingView != null ? panelOfView(showingView) : panelOfPage(page); }
 
         /** Position in panels, for the rail's marks. */
         float panelProgress() {
-            if (stackActive()) return stackPosition;
-            if (showingMedia) return 1;
-            float progress = pageProgress();
-            return mediaPage == null || progress <= 0 ? progress : progress + 1;
+            return stackActive() ? stackPosition : currentPanel();
         }
 
         private boolean stackActive() {
@@ -2712,9 +2743,9 @@ final class TileGrid extends ViewGroup {
         }
 
         private void commitPanel(int panel) {
-            int gridPage = pageOfPanel(panel);
-            showingMedia = gridPage < 0;
-            if (gridPage >= 0) showPage(gridPage, false);
+            View view = viewOfPanel(panel);
+            showingView = view;
+            if (view == null) showPage(pageOfPanel(panel), false);
             stackPosition = panel;
             invalidate();
         }
@@ -2755,8 +2786,13 @@ final class TileGrid extends ViewGroup {
         }
 
         @Override protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-            if (child == mediaPage && (!stackMode || !showingMedia) && !stackDrawing) return false;
-            if (child != mediaPage && stackMode && showingMedia && !stackDrawing) return false;
+            if (!stackDrawing) {
+                if (child == getChildAt(0)) {
+                    if (stackMode && showingView != null) return false;
+                } else if (!stackMode || child != showingView) {
+                    return false;
+                }
+            }
             return super.drawChild(canvas, child, drawingTime);
         }
 
@@ -2786,8 +2822,9 @@ final class TileGrid extends ViewGroup {
         private void drawPanel(Canvas canvas, long drawingTime, int panel, float dx, float dy, float alpha,
                                float centerX, float centerY, int width, int viewport) {
             if (alpha <= 0 || panel < 0 || panel >= panelCount()) return;
+            View view = viewOfPanel(panel);
             int gridPage = pageOfPanel(panel);
-            if (gridPage < 0 && mediaPage == null) return;
+            if (view == null && gridPage < 0) return;
             float margin = 24 * getResources().getDisplayMetrics().density;
             int save = canvas.save();
             canvas.translate(dx, dy);
@@ -2797,8 +2834,8 @@ final class TileGrid extends ViewGroup {
                 canvas.saveLayerAlpha(getScrollX() - margin, -margin, getScrollX() + width + margin,
                         viewport + margin, Math.round(255 * alpha));
             }
-            if (gridPage < 0) {
-                drawChild(canvas, mediaPage, drawingTime);
+            if (view != null) {
+                drawChild(canvas, view, drawingTime);
             } else {
                 canvas.translate(getScrollX() - grid().pageOffset(gridPage), 0);
                 drawChild(canvas, grid(), drawingTime);
@@ -2810,8 +2847,8 @@ final class TileGrid extends ViewGroup {
             setMeasuredDimension(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec));
             grid().measure(MeasureSpec.makeMeasureSpec(getMeasuredWidth(), MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY));
-            if (mediaPage != null) {
-                mediaPage.measure(MeasureSpec.makeMeasureSpec(getMeasuredWidth(), MeasureSpec.EXACTLY),
+            for (int i = 1; i < getChildCount(); i++) {
+                getChildAt(i).measure(MeasureSpec.makeMeasureSpec(getMeasuredWidth(), MeasureSpec.EXACTLY),
                         MeasureSpec.makeMeasureSpec(viewportHeight(), MeasureSpec.EXACTLY));
             }
         }
@@ -2819,9 +2856,10 @@ final class TileGrid extends ViewGroup {
         @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
             TileGrid grid = grid();
             grid.layout(0, 0, grid.getMeasuredWidth(), grid.getMeasuredHeight());
-            if (mediaPage != null) {
-                mediaPage.layout(0, 0, mediaPage.getMeasuredWidth(), mediaPage.getMeasuredHeight());
-                mediaPage.setTranslationX(getScrollX());
+            for (int i = 1; i < getChildCount(); i++) {
+                View panel = getChildAt(i);
+                panel.layout(0, 0, panel.getMeasuredWidth(), panel.getMeasuredHeight());
+                panel.setTranslationX(getScrollX());
             }
             if (panelAfterLayout >= 0) {
                 int panel = panelAfterLayout;
@@ -2841,16 +2879,16 @@ final class TileGrid extends ViewGroup {
             }
             if (catalogOpen) return false;
             if (stackMode && stackActive()) return false;
-            if (stackMode && showingMedia && mediaPage != null) {
-                // The stock player's seekbars may lock the gesture against the shade and the panel pager.
+            if (stackMode && showingView != null) {
+                // Seekbars and tiles in the panel may lock the gesture against the shade and the panel pager.
                 if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                     draggableControl = true;
                     controlGestureLocked = false;
                 }
                 MotionEvent local = MotionEvent.obtain(event);
-                local.offsetLocation(getScrollX() - mediaPage.getLeft() - mediaPage.getTranslationX(),
-                        -mediaPage.getTop());
-                boolean handled = mediaPage.dispatchTouchEvent(local);
+                local.offsetLocation(getScrollX() - showingView.getLeft() - showingView.getTranslationX(),
+                        -showingView.getTop());
+                boolean handled = showingView.dispatchTouchEvent(local);
                 local.recycle();
                 return handled;
             }
@@ -3104,7 +3142,7 @@ final class TileGrid extends ViewGroup {
             if (indicatorFade != null) indicatorFade.cancel();
             indicatorAlpha = 0;
             cancelStack();
-            showingMedia = false;
+            showingView = null;
             showPage(0, false);
         }
 

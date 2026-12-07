@@ -28,10 +28,12 @@ final class PageRail extends View {
 
     /** What the rail asks of the panel session. */
     interface Host {
-        /** Adds an empty panel after the last one; returns its grid page, or -1. */
+        /** True while fewer than {@link #MAX_EXTRA_PANELS} extra panels exist. */
+        boolean canAddPanel();
+        /** Adds an empty independent panel after the last one; returns its panel index, or -1. */
         int addPanel();
-        /** Removes the last panel if it is an empty extra panel; returns true when removed. */
-        boolean removePanel(int page);
+        /** Removes the extra panel at {@code panel} if it is the last one; returns true when removed. */
+        boolean removePanel(int panel);
     }
 
     enum Kind { MAIN, MEDIA, PANEL, ADD }
@@ -95,14 +97,13 @@ final class PageRail extends View {
         scrubAnimator.start();
     }
 
-    /** The marks for {@code gridPages} grid pages, with the media panel second when there is one. */
-    static List<Item> items(int gridPages, boolean media) {
+    /** The marks for the pager's panels, then "+" when another panel can be added. */
+    static List<Item> items(TileGrid.Pager pager, boolean canAdd) {
         List<Item> result = new ArrayList<>();
-        result.add(new Item(Kind.MAIN, 0, 0));
-        if (media) result.add(new Item(Kind.MEDIA, 1, -1));
-        int offset = media ? 1 : 0;
-        for (int page = 1; page < gridPages; page++) result.add(new Item(Kind.PANEL, page + offset, page));
-        if (gridPages - 1 < MAX_EXTRA_PANELS) result.add(new Item(Kind.ADD, -1, -1));
+        for (int panel = 0; panel < pager.panelCount(); panel++) {
+            result.add(new Item(pager.panelKind(panel), panel, pager.pageOfPanel(panel)));
+        }
+        if (canAdd) result.add(new Item(Kind.ADD, -1, -1));
         return List.copyOf(result);
     }
 
@@ -125,7 +126,14 @@ final class PageRail extends View {
             case MEDIA -> "music";
             case ADD -> "add";
             case MAIN -> icons.isEmpty() ? "heart" : icons.get(0);
-            case PANEL -> item.page() < icons.size() ? icons.get(item.page()) : "dot";
+            case PANEL -> {
+                int order = 0;
+                for (Item other : items) {
+                    if (other.kind() == Kind.PANEL) order++;
+                    if (other == item) break;
+                }
+                yield order < icons.size() ? icons.get(order) : "dot";
+            }
         };
     }
 
@@ -139,7 +147,7 @@ final class PageRail extends View {
     }
 
     private List<Item> refreshItems() {
-        items = items(pager.pageCount(), pager.hasMediaPanel());
+        items = items(pager, host.canAddPanel());
         return items;
     }
 
@@ -237,7 +245,7 @@ final class PageRail extends View {
         if (!tracking || movedAway || trackedItem < 0 || trackedItem >= items.size()) return;
         Item item = items.get(trackedItem);
         if (item.kind() != Kind.PANEL) return;
-        boolean removed = host.removePanel(item.page());
+        boolean removed = host.removePanel(item.panel());
         performHapticFeedback(removed ? HapticFeedbackConstants.LONG_PRESS : HapticFeedbackConstants.REJECT);
         // The gesture is spent: lifting the finger must not act on the mark now under it.
         trackedItem = -1;
