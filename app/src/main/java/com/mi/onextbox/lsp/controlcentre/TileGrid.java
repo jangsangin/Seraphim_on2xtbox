@@ -1193,7 +1193,10 @@ final class TileGrid extends ViewGroup {
     }
 
     private void extractFolderTile(String folderId, TileView member, TileLayout.Cell destination) {
-        if (!editing || tiles.get(member.source.id()) != member) return;
+        if (!editing || tiles.get(member.source.id()) != member) {
+            diag("Folder drop: not extracted, editing=" + editing);
+            return;
+        }
         List<String> remaining = new ArrayList<>(folders.getOrDefault(folderId, List.of()));
         if (!remaining.remove(member.source.id())) return;
         if (remaining.size() < 2) folders.remove(folderId);
@@ -1201,14 +1204,24 @@ final class TileGrid extends ViewGroup {
         preferences.saveFolders(folders);
         member.cell = null;
         submit(installedSources);
-        if (destination == null || !views.contains(member)) return;
+        if (destination == null || !views.contains(member)) {
+            diag("Folder drop: " + member.source.id() + " placed by the grid, in grid=" + views.contains(member));
+            return;
+        }
         List<TileLayout.Cell> placements = layout.afterMove(occupied, member.cell, destination);
+        diag("Folder drop: " + member.source.id() + " from " + member.cell + " to " + destination
+                + (placements == null ? " has no room" : ""));
         if (placements == null) return;
         for (int i = 0; i < views.size(); i++) views.get(i).cell = placements.get(i);
         member.manuallyPlaced = true;
         saveLayout();
         animateLayout = true;
         requestLayout();
+    }
+
+    private static void diag(String text) {
+        com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(android.util.Log.INFO, ControlCentreModule.TAG,
+                text, null);
     }
 
     private void showFolder(TileView folder) {
@@ -1323,6 +1336,9 @@ final class TileGrid extends ViewGroup {
         private TileView candidate, dragged, removeTarget;
         private FrameLayout originalCell;
         private TileLayout.Cell drop;
+        // While a member is carried past the pager's left or right edge, the grid turns to that page.
+        private int edgeDirection;
+        private final Runnable edgeTurn = this::turnEdgePage;
 
         FolderPanel(TileView folder, List<TileView> members) {
             super(TileGrid.this.getContext());
@@ -1750,7 +1766,11 @@ final class TileGrid extends ViewGroup {
                 if (index >= 0 && (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)) {
                     moveMember(event.getRawX(index), event.getRawY(index));
                 }
+                if (action == MotionEvent.ACTION_UP && draggedOut) {
+                    diag("Folder drop: out at " + event.getRawX() + "," + event.getRawY() + " -> " + drop);
+                }
                 if (action == MotionEvent.ACTION_UP && drop != null) {
+                    removeCallbacks(edgeTurn);
                     TileView member = dragged;
                     TileLayout.Cell destination = drop;
                     closing = true;
@@ -1814,7 +1834,74 @@ final class TileGrid extends ViewGroup {
                 animateMotion(0);
             }
             drop = overCard ? null : folderDrop(x, y);
+            if (overCard && !draggedOut) reorderUnder(x, y);
+            scheduleEdgePage(draggedOut ? x : -1);
             drawProgress(progress);
+        }
+
+        /** Inside the card the other members make room under the finger, like the launcher's folders. */
+        private void reorderUnder(float x, float y) {
+            if (originalCell == null) return;
+            int from = cells.indexOf(originalCell);
+            for (int i = 0; i < cells.size(); i++) {
+                if (i == from || !contains(cells.get(i), x, y)) continue;
+                Map<FrameLayout, int[]> before = new LinkedHashMap<>();
+                for (FrameLayout cell : cells) {
+                    int[] at = new int[2];
+                    cell.getLocationOnScreen(at);
+                    at[0] -= Math.round(cell.getTranslationX());
+                    at[1] -= Math.round(cell.getTranslationY());
+                    before.put(cell, at);
+                }
+                swapMembers(from, i);
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                contents.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                    @Override public boolean onPreDraw() {
+                        contents.getViewTreeObserver().removeOnPreDrawListener(this);
+                        for (var entry : before.entrySet()) {
+                            FrameLayout cell = entry.getKey();
+                            int[] now = new int[2];
+                            cell.getLocationOnScreen(now);
+                            now[0] -= Math.round(cell.getTranslationX());
+                            now[1] -= Math.round(cell.getTranslationY());
+                            float dx = entry.getValue()[0] - now[0] + cell.getTranslationX();
+                            float dy = entry.getValue()[1] - now[1] + cell.getTranslationY();
+                            if (dx == 0 && dy == 0) continue;
+                            cell.animate().cancel();
+                            cell.setTranslationX(dx);
+                            cell.setTranslationY(dy);
+                            cell.animate().translationX(0).translationY(0).setDuration(200)
+                                    .setInterpolator(new DecelerateInterpolator()).start();
+                        }
+                        return true;
+                    }
+                });
+                return;
+            }
+        }
+
+        private void scheduleEdgePage(float x) {
+            int direction = 0;
+            if (x >= 0 && TileGrid.this.getParent() instanceof Pager pager) {
+                pager.getLocationOnScreen(location);
+                if (x < location[0] + dp(32)) direction = -1;
+                else if (x > location[0] + pager.getWidth() - dp(32)) direction = 1;
+            }
+            if (direction == edgeDirection) return;
+            removeCallbacks(edgeTurn);
+            edgeDirection = direction;
+            if (direction != 0) postDelayed(edgeTurn, EDGE_PAGE_DELAY_MS);
+        }
+
+        private void turnEdgePage() {
+            if (dragged == null || edgeDirection == 0 || !(TileGrid.this.getParent() instanceof Pager pager)) return;
+            int next = pager.currentPage() + edgeDirection;
+            if (next >= 0 && next < pageCount && !pager.isSettlingPage()) {
+                pager.showPage(next, true);
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            }
+            // Still at the edge: keep turning, one page at a time.
+            postDelayed(edgeTurn, EDGE_PAGE_DELAY_MS + 300);
         }
 
         private TileLayout.Cell folderDrop(float x, float y) {
@@ -1839,6 +1926,8 @@ final class TileGrid extends ViewGroup {
             originalCell = null;
             candidate = null;
             drop = null;
+            removeCallbacks(edgeTurn);
+            edgeDirection = 0;
             removeView(member);
             resetMemberTransform(member);
             member.releaseNativeView();
@@ -1866,6 +1955,7 @@ final class TileGrid extends ViewGroup {
             java.util.Collections.swap(members, from, to);
             for (int index : new int[]{from, to}) {
                 TileView member = members.get(index);
+                if (member == dragged) continue;
                 member.releaseNativeView();
                 prepareMemberRenderer(member);
             }
@@ -1913,6 +2003,8 @@ final class TileGrid extends ViewGroup {
 
         void reset() {
             closing = true;
+            removeCallbacks(edgeTurn);
+            edgeDirection = 0;
             dragged = null;
             originalCell = null;
             candidate = null;
