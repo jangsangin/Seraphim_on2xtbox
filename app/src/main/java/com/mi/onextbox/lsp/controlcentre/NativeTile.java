@@ -36,6 +36,7 @@ final class NativeTile implements TileSource {
         final Method tileIcon, iconImage, clickExpandable, expandableView;
         final SquareMaterial squareMaterial;
         final NativeOutline outline;
+        final FolderTileStroke folderStroke;
         final Object expandableFactory;
         final Object spans;
         final Field label, importantLabel, secondary, stateDescription, vendorDescription, state, icon, iconSupplier;
@@ -119,6 +120,7 @@ final class NativeTile implements TileSource {
             }
             ringer = threeStage;
             outline = NativeOutline.resolve(loader, base);
+            folderStroke = FolderTileStroke.resolve(loader);
             squareMaterial = SquareMaterial.resolve(loader, base);
             init = base.getMethod("init", tile);
             setStateImmediately = base.getMethod("setStateImmediately", tileState);
@@ -436,6 +438,16 @@ final class NativeTile implements TileSource {
             return api.outline.apply(shape, requested, fallback, square);
         } catch (ReflectiveOperationException | RuntimeException unavailable) {
             return requested < 0 ? fallback : requested;
+        }
+    }
+
+    /** Folder tiles show the stock material stroke only while ColorOS has it switched on. */
+    void applyFolderStroke(View renderer, boolean enabled) {
+        if (renderer == null || api.outline == null || api.folderStroke == null) return;
+        try {
+            api.folderStroke.apply((Drawable) api.outline.transition.invoke(renderer), enabled);
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            Log.d(ControlCentreModule.TAG, "Folder tile material unavailable", unavailable);
         }
     }
 
