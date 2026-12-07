@@ -409,7 +409,8 @@ final class TileGrid extends ViewGroup {
     void setAppearance(PanelSettings.Appearance next) {
         if (appearance.equals(next)) return;
         appearance = next;
-        for (TileView view : views) {
+        // Every tile, not only the laid-out ones: folder previews and members hidden in a folder follow too.
+        for (TileView view : tiles.values()) {
             if (view.nativeView instanceof FolderPreview preview) {
                 preview.applyAppearance();
                 preview.requestLayout();
@@ -433,6 +434,14 @@ final class TileGrid extends ViewGroup {
     private float configuredRadius(TileLayout.Span span, int width, int height) {
         float fraction = appearance.radiusFraction(span);
         return fraction < 0 ? -1 : Math.min(width, height) * .5f * fraction;
+    }
+
+    /** The icon size setting scales the glyph inside a compact stock tile, never its material. */
+    private void applyCompactIconScale(View icon, View renderer) {
+        if (icon == null || icon == renderer) return;
+        float scale = appearance.iconPercent() / 100f;
+        icon.setScaleX(scale);
+        icon.setScaleY(scale);
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -2128,6 +2137,8 @@ final class TileGrid extends ViewGroup {
         private float creationProgress = 1;
 
         private record Thumbnail(NativeTile tile, View view) {}
+        // Exactly four members fill the preview as an even 2x2 instead of three tiles and one mini tile.
+        private boolean fourFullTiles;
 
         FolderPreview(String id) {
             super(TileGrid.this.getContext());
@@ -2150,6 +2161,7 @@ final class TileGrid extends ViewGroup {
 
         void syncMembers() {
             List<TileView> members = folderMembers(id).stream().limit(FOLDER_PREVIEW_COUNT).toList();
+            fourFullTiles = members.size() == 4;
             for (String key : List.copyOf(thumbnails.keySet())) {
                 Thumbnail current = thumbnails.get(key);
                 if (members.stream().noneMatch(member -> member.source == current.tile())) {
@@ -2248,6 +2260,7 @@ final class TileGrid extends ViewGroup {
                 view.setScaleY(scale);
                 float compactRadius = configuredRadius(TileLayout.Span.SMALL, tileSize, tileSize);
                 thumbnail.tile().cornerRadius(view, compactRadius, tileSize / 2f, false);
+                applyCompactIconScale(thumbnail.tile().resizeContent(view), view);
             }
             if (creation != null) renderCreation(creationProgress);
             else startCreation();
@@ -2305,10 +2318,10 @@ final class TileGrid extends ViewGroup {
 
         private void thumbnailBounds(int i, RectF out) {
             float side = Math.min(getWidth(), getHeight()) * .37f;
-            float centerX = getWidth() * (i == 1 ? .71f : .29f);
-            float centerY = getHeight() * (i == 2 ? .71f : .29f);
+            float centerX = getWidth() * (i == 1 || fourFullTiles && i == 3 ? .71f : .29f);
+            float centerY = getHeight() * (i == 2 || fourFullTiles && i == 3 ? .71f : .29f);
             float shownSize = side;
-            if (i >= 3) {
+            if (i >= 3 && !(fourFullTiles && i == 3)) {
                 int index = Math.min(i, FOLDER_PREVIEW_COUNT - 1) - 3;
                 float step = side / 2;
                 centerX = getWidth() * .71f - side / 2 + (index % 2 + .5f) * step;
@@ -2331,12 +2344,12 @@ final class TileGrid extends ViewGroup {
             super.dispatchDraw(canvas);
             List<TileView> members = folderMembers(id);
             float size = Math.min(width, height) * .235f;
-            for (int i = 0; i < Math.min(3, members.size()); i++) {
+            for (int i = 0; i < Math.min(fourFullTiles ? 4 : 3, members.size()); i++) {
                 TileView member = members.get(i);
                 if (member.state == null || thumbnails.containsKey(member.source.id())) continue;
-                float x = width * (i == 1 ? .71f : .29f), y = height * (i == 2 ? .71f : .29f);
+                thumbnailBounds(i, miniBounds);
                 int save = canvas.save();
-                canvas.translate(x - size, y - size);
+                canvas.translate(miniBounds.centerX() - size, miniBounds.centerY() - size);
                 member.drawIcon(canvas, size * 2, size * 2, true, member.state.state() == 2);
                 canvas.restoreToCount(save);
             }
@@ -3939,11 +3952,7 @@ final class TileGrid extends ViewGroup {
                     float applied = tile.cornerRadius(renderer, radius, corner, span.equals(TileLayout.Span.LARGE));
                     if (renderer == nativeView) corner = applied;
                 }
-                if (rendererContent[0] != null && rendererContent[0] != renderers[0]) {
-                    float scale = appearance.iconPercent() / 100f;
-                    rendererContent[0].setScaleX(scale);
-                    rendererContent[0].setScaleY(scale);
-                }
+                applyCompactIconScale(rendererContent[0], renderers[0]);
             } else if (source instanceof NativeWidgets.Media media && nativeView != null) {
                 corner = media.cornerRadius(nativeView, requested, corner);
             } else if (source instanceof NativeWidgets.Slider slider && nativeView != null) {
