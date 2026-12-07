@@ -23,7 +23,8 @@ import java.util.function.Consumer;
  * An extra panel of the page rail, independent of the main grid: it has its own tile list, its own layout
  * (positions, sizes and folders in its own preferences) and its own grid. A tile in it is its own
  * {@link NativeTile} over the same stock tile, so the same tile can be on the main grid and on any number of
- * rail panels at once. In the stock edit mode the panel shows "+ Add tiles", a list of the stock tiles to put
+ * rail panels at once. The media player can be added too: each panel gets a stock media player of its own,
+ * so it can sit on the main grid, the media panel and any rail panel at the same time. In the stock edit mode the panel shows "+ Add tiles", a list of the stock tiles to put
  * in or take out; the remove handle takes a tile out of this panel only.
  */
 final class RailPanel extends FrameLayout {
@@ -31,17 +32,20 @@ final class RailPanel extends FrameLayout {
     private final TileGrid.Pager pager;
     private final TextView addTiles, emptyHint;
     private final Consumer<List<String>> save;
-    private final Map<String, NativeTile> sources = new HashMap<>();
+    private final Map<String, TileSource> sources = new HashMap<>();
+    private final java.util.function.Supplier<TileSource> mediaFactory;
     private final List<String> ids;
     private Map<String, NativeTile> available = Map.of();
     private boolean editing;
 
     RailPanel(Context context, SharedPreferences layout, List<String> ids, Consumer<List<String>> save,
+              java.util.function.Supplier<TileSource> mediaFactory,
               ResizeSpring.Api springApi, BooleanSupplier isLocked, Runnable requestUnlock,
               ClassLoader stockLoader, FrameLayout folderHost) {
         super(context);
         this.ids = new ArrayList<>(ids);
         this.save = save;
+        this.mediaFactory = mediaFactory;
         setClipChildren(false);
         setClipToPadding(false);
         grid = new TileGrid(context, new GridPreferences(layout), this::remove, springApi, null, null,
@@ -82,6 +86,7 @@ final class RailPanel extends FrameLayout {
         boolean ko = "ko".equals(language), zh = "zh".equals(language);
         return switch (key) {
             case "rail_panel_add_tiles" -> ko ? "+ 타일 추가" : zh ? "+ 添加磁贴" : "+ Add tiles";
+            case "rail_panel_media" -> ko ? "미디어 플레이어" : zh ? "媒体播放器" : "Media player";
             default -> ko ? "편집에서 타일을 추가하세요" : zh ? "在编辑中添加磁贴" : "Add tiles in edit mode";
         };
     }
@@ -96,10 +101,19 @@ final class RailPanel extends FrameLayout {
         available = stock;
         List<TileSource> shown = new ArrayList<>();
         for (String id : ids) {
+            if (SystemControls.MEDIA_SPEC.equals(id)) {
+                TileSource media = sources.get(id);
+                if (media == null && mediaFactory != null) {
+                    media = mediaFactory.get();
+                    if (media != null) sources.put(id, media);
+                }
+                if (media != null) shown.add(media);
+                continue;
+            }
             NativeTile main = stock.get(id);
             if (main == null) continue;
-            NativeTile own = sources.get(id);
-            if (own == null || !own.wraps(main.stockTile())) {
+            TileSource own = sources.get(id);
+            if (!(own instanceof NativeTile tile) || !tile.wraps(main.stockTile())) {
                 own = main.copy(getContext());
                 if (own == null) continue;
                 sources.put(id, own);
@@ -143,6 +157,11 @@ final class RailPanel extends FrameLayout {
             labels.put(id, label == null || label.length() == 0 ? id : label);
         }
         choices.sort((a, b) -> labels.get(a).toString().compareToIgnoreCase(labels.get(b).toString()));
+        if (mediaFactory != null) {
+            // The media player first: it is not a stock quick tile, but each panel can have its own.
+            choices.add(0, SystemControls.MEDIA_SPEC);
+            labels.put(SystemControls.MEDIA_SPEC, label("rail_panel_media"));
+        }
         for (int i = 0; i < choices.size(); i++) {
             String id = choices.get(i);
             menu.getMenu().add(Menu.NONE, i, i, labels.get(id)).setCheckable(true).setChecked(ids.contains(id));
