@@ -367,22 +367,23 @@ final class RailExpandedPlayer extends View {
         volumeBarLeft = volumeLeft;
         volumeBarRight = volumeRight;
 
-        // Media output.
+        // Media output: a compact pill like the stock one, icon and text side by side.
         outputY = art.bottom + 295 * v;
-        CharSequence output = outputText();
-        float textW = small.measureText(output.toString()) * 1.15f;
-        float pillW = textW + 64 * dp;
-        rect.set(width / 2f - pillW / 2, outputY - 22 * dp, width / 2f + pillW / 2, outputY + 22 * dp);
-        paint.setColor(touchTarget == TARGET_OUTPUT ? 0x40ffffff : 0x1fffffff);
-        canvas.drawRoundRect(rect, 22 * dp, 22 * dp, paint);
-        drawOutputIcon(canvas, rect.left + 30 * dp, outputY);
-        subtitle.setTextAlign(Paint.Align.LEFT);
+        String output = outputText().toString();
+        float scaled = getResources().getDisplayMetrics().scaledDensity;
         int color = subtitle.getColor();
-        subtitle.setColor(Color.WHITE);
         float size = subtitle.getTextSize();
-        subtitle.setTextSize(size * 0.82f);
-        canvas.drawText(output.toString(), rect.left + 54 * dp, outputY - (subtitle.descent() + subtitle.ascent()) / 2,
-                subtitle);
+        subtitle.setTextSize(14 * scaled);
+        subtitle.setColor(Color.WHITE);
+        subtitle.setTextAlign(Paint.Align.LEFT);
+        float iconSize = 24 * dp, gap = 7 * dp, padStart = 10 * dp, padEnd = 16 * dp, half = 20 * dp;
+        float pillW = padStart + iconSize + gap + subtitle.measureText(output) + padEnd;
+        rect.set(width / 2f - pillW / 2, outputY - half, width / 2f + pillW / 2, outputY + half);
+        paint.setColor(touchTarget == TARGET_OUTPUT ? 0x40ffffff : 0x1fffffff);
+        canvas.drawRoundRect(rect, half, half, paint);
+        float textLeft = rect.left + padStart + iconSize + gap;
+        drawOutputIcon(canvas, rect.left + padStart + iconSize / 2, outputY, iconSize / 2);
+        canvas.drawText(output, textLeft, outputY - (subtitle.descent() + subtitle.ascent()) / 2, subtitle);
         subtitle.setTextSize(size);
         subtitle.setColor(color);
         subtitle.setTextAlign(Paint.Align.CENTER);
@@ -467,20 +468,24 @@ final class RailExpandedPlayer extends View {
         paint.setStyle(Paint.Style.FILL);
     }
 
-    private void drawOutputIcon(Canvas canvas, float x, float y) {
+    /** The stock media output mark: broadcast rings over a small triangle, inside a thin circle. */
+    private void drawOutputIcon(Canvas canvas, float x, float y, float r) {
         paint.setColor(Color.WHITE);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(1.8f * dp);
         paint.setStrokeCap(Paint.Cap.ROUND);
-        for (float r : new float[]{5 * dp, 9.5f * dp}) {
-            rect.set(x - r, y - r - 2 * dp, x + r, y + r - 2 * dp);
-            canvas.drawArc(rect, 135, 270, false, paint);
+        paint.setStrokeWidth(r * .12f);
+        canvas.drawCircle(x, y, r * .94f, paint);
+        paint.setStrokeWidth(r * .13f);
+        float cy = y - r * .08f;
+        for (float ring : new float[]{r * .3f, r * .56f}) {
+            rect.set(x - ring, cy - ring, x + ring, cy + ring);
+            canvas.drawArc(rect, 140, 260, false, paint);
         }
         paint.setStyle(Paint.Style.FILL);
         path.reset();
-        path.moveTo(x, y + 1 * dp);
-        path.lineTo(x + 6 * dp, y + 10 * dp);
-        path.lineTo(x - 6 * dp, y + 10 * dp);
+        path.moveTo(x, cy + r * .05f);
+        path.lineTo(x + r * .42f, y + r * .7f);
+        path.lineTo(x - r * .42f, y + r * .7f);
         path.close();
         canvas.drawPath(path, paint);
     }
@@ -557,7 +562,7 @@ final class RailExpandedPlayer extends View {
         if (art.contains(x, y) && y < art.bottom - 40 * dp) return TARGET_ART;
         if (Math.abs(y - progressY) < slop && x > contentLeft - slop && x < contentRight + slop) return TARGET_PROGRESS;
         if (Math.abs(y - volumeY) < slop && x > volumeBarLeft - slop && x < volumeBarRight + slop) return TARGET_VOLUME;
-        if (Math.abs(y - outputY) < slop) return Math.abs(x - getWidth() / 2f) < 110 * dp ? TARGET_OUTPUT : -1;
+        if (Math.abs(y - outputY) < slop) return Math.abs(x - getWidth() / 2f) < 80 * dp ? TARGET_OUTPUT : -1;
         if (Math.abs(y - controlsY) < 34 * dp) {
             float step = (contentRight - contentLeft) / 4;
             float[] centers = {contentLeft + 8 * dp, contentLeft + step, getWidth() / 2f, contentRight - step,
