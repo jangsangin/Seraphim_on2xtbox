@@ -23,6 +23,7 @@ internal fun ControlCentreGridRow() {
     var enabled by remember { mutableStateOf(ControlCentreGridSettings.enabled(context)) }
     var tileNames by remember { mutableStateOf(ControlCentreGridSettings.tileNames(context)) }
     var wideFolders by remember { mutableStateOf(ControlCentreGridSettings.wideFolders(context)) }
+    var pageRail by remember { mutableStateOf(ControlCentreGridSettings.pageRail(context)) }
     SettingsToggleRow(
         title = stringResource(R.string.control_centre_grid_title),
         summary = stringResource(R.string.control_centre_grid_summary),
@@ -53,6 +54,18 @@ internal fun ControlCentreGridRow() {
         onCheckedChange = { on ->
             wideFolders = on
             scope.launch { withContext(Dispatchers.IO) { ControlCentreGridSettings.setWideFolders(context, on) } }
+        },
+        hasDividerAbove = true,
+        hasDividerBelow = true,
+    )
+    SettingsDivider()
+    SettingsToggleRow(
+        title = stringResource(R.string.control_centre_grid_page_rail_title),
+        summary = stringResource(R.string.control_centre_grid_page_rail_summary),
+        checked = pageRail,
+        onCheckedChange = { on ->
+            pageRail = on
+            scope.launch { withContext(Dispatchers.IO) { ControlCentreGridSettings.setPageRail(context, on) } }
         },
         hasDividerAbove = true,
     )

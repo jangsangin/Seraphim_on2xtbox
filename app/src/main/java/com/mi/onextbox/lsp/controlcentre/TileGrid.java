@@ -2530,6 +2530,32 @@ final class TileGrid extends ViewGroup {
 
         int currentPage() { return page; }
 
+        int pageCount() { return getChildCount() == 0 ? 1 : grid().pageCount; }
+
+        /** Scroll position in pages (1.5 = halfway between the second and third page). */
+        float pageProgress() {
+            int step = getChildCount() == 0 ? 0 : grid().pageStep;
+            return step <= 0 ? page : getScrollX() / (float) step;
+        }
+
+        private Runnable pageScrollListener;
+        private boolean railShown;
+
+        /** Called whenever the pages scroll, for the page rail. */
+        void setPageScrollListener(Runnable listener) { pageScrollListener = listener; }
+
+        /** While the page rail is shown it replaces the dots under the grid. */
+        void setRailShown(boolean shown) {
+            if (railShown == shown) return;
+            railShown = shown;
+            invalidate();
+        }
+
+        @Override protected void onScrollChanged(int left, int top, int oldLeft, int oldTop) {
+            super.onScrollChanged(left, top, oldLeft, oldTop);
+            if (pageScrollListener != null) pageScrollListener.run();
+        }
+
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
             setMeasuredDimension(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec));
             grid().measure(MeasureSpec.makeMeasureSpec(getMeasuredWidth(), MeasureSpec.EXACTLY),
@@ -2859,7 +2885,7 @@ final class TileGrid extends ViewGroup {
             canvas.clipRect(left, clip.top, right, catalogOpen ? viewportHeight() : clip.bottom);
             super.dispatchDraw(canvas);
             int pages = grid().pageCount;
-            if (pages > 1 && !catalogOpen && indicatorAlpha > 0 && getWidth() > 0) {
+            if (pages > 1 && !catalogOpen && !railShown && indicatorAlpha > 0 && getWidth() > 0) {
                 float step = Math.min(indicatorSpace(this) * .46f, getWidth() / (float) pages);
                 float progress = getScrollX() / (float) grid().pageStep;
                 IndicatorPose anchor = grid().indicatorPose(0);

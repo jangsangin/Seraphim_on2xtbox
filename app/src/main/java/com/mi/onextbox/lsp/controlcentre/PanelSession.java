@@ -137,6 +137,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private final ViewGroup tilePanel;
     private final View personal, other, landscapeOther, indicator, indicatorDots, bottomIndicator;
     private final TileGrid.Pager scroll;
+    private final PageRail rail;
+    private final FrameLayout.LayoutParams railParams;
+    private boolean railEnabled, railMounted;
     private final TileGrid grid;
     private final NativeWidgets.SliderPair sliderPair;
     private final SharedPreferences settings;
@@ -205,6 +208,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         scroll.setStockSettingsButton(findStockView(root, "quicksettings_settings_button"));
         scroll.setId(View.generateViewId());
         scroll.addView(grid, new FrameLayout.LayoutParams(-1, -2));
+        rail = new PageRail(context, scroll);
+        railParams = new FrameLayout.LayoutParams(dp(PageRail.widthDp()), 0);
+        scroll.setPageScrollListener(rail::onPageScroll);
         mountParams = (ViewGroup.MarginLayoutParams) api.mountLayout.newInstance(0, 0);
         api.mountLeft.setInt(mountParams, 0);
         api.mountRight.setInt(mountParams, 0);
@@ -212,7 +218,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         settingsListener = (preferences, key) -> {
             if (key == null || PanelSettings.ENABLED.equals(key) || PanelSettings.CASCADE.equals(key)
                     || PanelSettings.APPEARANCE.equals(key) || PanelSettings.WIDE_FOLDERS.equals(key)
-                    || PanelSettings.TILE_NAMES.equals(key)) {
+                    || PanelSettings.TILE_NAMES.equals(key) || PanelSettings.PAGE_RAIL.equals(key)) {
                 root.post(applySettings);
             }
         };
@@ -230,6 +236,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             grid.setAppearance(PanelSettings.readAppearance(settings));
             grid.setWideFolders(settings.getBoolean(PanelSettings.WIDE_FOLDERS, false));
             tileNames = settings.getBoolean(PanelSettings.TILE_NAMES, true);
+            railEnabled = settings.getBoolean(PanelSettings.PAGE_RAIL, false);
         } catch (RuntimeException error) {
             Log.w(ControlCentreModule.TAG, "Unable to read the grid setting", error);
         }
@@ -323,6 +330,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             grid.setTileNames(tileNames);
             grid.setEditing(editing && !adding && !landscape && !locked);
             activate();
+            updateRail(adding, horizontalSwipe);
             grid.refreshPluginHosts(root.isShown() && tilePanel.isShown(), editing);
             reportGridStatus(locked ? "active on lock screen" : "active");
             grid.setListening(root.isShown() && tilePanel.isShown());
@@ -427,7 +435,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     boolean wantsGridSwipe(MotionEvent event) {
-        return active && (grid.hasFolderTouch(event) || scroll.wantsPageSwipe(event));
+        return active && (railMounted && rail.ownsGesture(event)
+                || grid.hasFolderTouch(event) || scroll.wantsPageSwipe(event));
     }
 
     void setNativeHorizontalSwipe(boolean activeSwipe) {
@@ -571,6 +580,52 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         }
     }
 
+    /**
+     * Places the page rail in the gutter right of the grid, level with the grid's viewport. Only shown in
+     * portrait with more than one page, and not while the tile catalog is open.
+     */
+    private void updateRail(boolean adding, boolean horizontalSwipe) {
+        boolean show = railEnabled && !landscape && !adding && scroll.pageCount() > 1
+                && scroll.isLaidOut() && scroll.getWidth() > 0;
+        if (!show) {
+            unmountRail();
+            return;
+        }
+        // The offset subtracts the pager's own horizontal page scroll; add it back for its resting bounds.
+        box.set(scroll.getScrollX(), scroll.getScrollY(), scroll.getScrollX() + scroll.getWidth(),
+                scroll.getScrollY() + scroll.viewportHeight());
+        root.offsetDescendantRectToMyCoords(scroll, box);
+        int width = dp(PageRail.widthDp());
+        int gutterCenter = (box.right + root.getWidth()) / 2;
+        int left = Math.max(0, Math.min(root.getWidth() - width, gutterCenter - width / 2));
+        int top = box.top;
+        int height = Math.max(0, box.height());
+        if (!railMounted) {
+            railParams.leftMargin = left;
+            railParams.topMargin = top;
+            railParams.height = height;
+            root.addView(rail, railParams);
+            railMounted = true;
+        } else if (railParams.leftMargin != left || railParams.topMargin != top || railParams.height != height) {
+            railParams.leftMargin = left;
+            railParams.topMargin = top;
+            railParams.height = height;
+            rail.setLayoutParams(railParams);
+        }
+        // Follow the grid through the stock opening and closing motion.
+        rail.setTranslationY(scroll.getTranslationY());
+        rail.setAlpha(horizontalSwipe ? 0 : 1);
+        scroll.setRailShown(true);
+        rail.invalidate();
+    }
+
+    private void unmountRail() {
+        scroll.setRailShown(false);
+        if (!railMounted) return;
+        railMounted = false;
+        root.removeView(rail);
+    }
+
     private int hideStock(View stock, int original) {
         int visibility = stock.getVisibility();
         if (visibility == View.VISIBLE) stock.setVisibility(View.INVISIBLE);
@@ -586,6 +641,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         swipeBound = false;
         nativeHorizontalSwipe = false;
         tilePanel.removeView(scroll);
+        unmountRail();
         tilePanel.setClipChildren(originalClipChildren);
         tilePanel.setClipToPadding(originalClipPadding);
         personal.setImportantForAccessibility(originalPersonalAccessibility);

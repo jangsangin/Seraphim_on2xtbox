@@ -2644,4 +2644,6 @@
     <string name="control_centre_grid_tile_names_summary">Show the name under each compact tile, including tiles inside an open folder. Applies right away</string>
     <string name="control_centre_grid_wide_folders_title">Wide folders</string>
     <string name="control_centre_grid_wide_folders_summary">Open folders with wide tiles in two columns instead of compact ones. Applies the next time a folder opens</string>
+    <string name="control_centre_grid_page_rail_title">Page rail</string>
+    <string name="control_centre_grid_page_rail_summary">Show a vertical rail with a heart and dots at the right edge of the Control Centre. Tap a mark or slide along it to jump between grid pages. Applies right away</string>
 </resources>
