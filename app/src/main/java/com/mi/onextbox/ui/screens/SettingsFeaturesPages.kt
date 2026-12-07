@@ -104,6 +104,9 @@ internal fun SettingsFeaturesPage(
     var settingsRefreshRateUnlocked by rememberSaveable {
         mutableStateOf(LspConfig.isSettingsRefreshRateUnlocked(context))
     }
+    var settingsForceGlobalExtremeRefreshRate by rememberSaveable {
+        mutableStateOf(LspConfig.isSettingsForceGlobalExtremeRefreshRateEnabled(context))
+    }
     var settingsDisableAdaptiveRefreshRate by rememberSaveable {
         mutableStateOf(LspConfig.isSettingsDisableAdaptiveRefreshRateEnabled(context))
     }
@@ -263,6 +266,22 @@ internal fun SettingsFeaturesPage(
                             }
                         }
                     },
+                    hasDividerBelow = true,
+                )}
+            SettingsDivider()
+            run {SettingsToggleRow(
+                    title = stringResource(R.string.feature_settings_force_global_extreme_refresh_rate_title),
+                    summary = stringResource(R.string.feature_settings_force_global_extreme_refresh_rate_summary),
+                    checked = settingsForceGlobalExtremeRefreshRate,
+                    onCheckedChange = { enabled ->
+                        settingsForceGlobalExtremeRefreshRate = enabled
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                LspConfig.setSettingsForceGlobalExtremeRefreshRateEnabled(context, enabled)
+                            }
+                        }
+                    },
+                    hasDividerAbove = true,
                     hasDividerBelow = true,
                 )}
             SettingsDivider()
