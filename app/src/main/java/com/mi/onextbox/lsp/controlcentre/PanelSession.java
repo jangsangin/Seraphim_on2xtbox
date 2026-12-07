@@ -436,7 +436,13 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 View shown = scroll.viewOfPanel(scroll.currentPanel());
                 for (int i = 0; i < railPanels.size(); i++) if (railPanels.get(i) == shown) catalogPanel = i;
             }
-            if (catalogPanel >= 0) Log.i(ControlCentreModule.TAG, "Rail catalog: adding to extra panel " + catalogPanel);
+            if (catalogPanel >= 0) {
+                Log.i(ControlCentreModule.TAG, "Rail catalog: adding to extra panel " + catalogPanel);
+                // Once the catalog has loaded, log its model to find what greys out the main panel's tiles.
+                root.postDelayed(() -> {
+                    if (!closed) CatalogDiag.dumpOnce(model);
+                }, 800);
+            }
         } else if (catalogPanel >= 0) {
             int panel = catalogPanel;
             catalogPanel = -1;
