@@ -772,13 +772,20 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     private void ensureRailMedia() {
         if (railMedia != null || railMediaFailed) return;
-        NativeWidgets.StandalonePlayer player = NativeWidgets.StandalonePlayer.create(
-                api.widgets, stub, other.getContext());
-        if (player == null) {
-            railMediaFailed = true;
-            return;
+        // The expanded player like the stock full-screen one; the stock large player if media sessions fail.
+        try {
+            RailExpandedPlayer expanded = new RailExpandedPlayer(other.getContext());
+            railMedia = new RailMediaPanel(root.getContext(), expanded, () -> scroll.viewportHeight());
+        } catch (RuntimeException | LinkageError error) {
+            Log.w(ControlCentreModule.TAG, "Rail media: expanded player unavailable", error);
+            NativeWidgets.StandalonePlayer player = NativeWidgets.StandalonePlayer.create(
+                    api.widgets, stub, other.getContext());
+            if (player == null) {
+                railMediaFailed = true;
+                return;
+            }
+            railMedia = new RailMediaPanel(root.getContext(), player, () -> scroll.rowsHeight(player.rows));
         }
-        railMedia = new RailMediaPanel(root.getContext(), player, () -> scroll.rowsHeight(player.rows));
         scroll.setMediaPage(railMedia);
         Log.i(ControlCentreModule.TAG, "Page rail media panel created");
     }
