@@ -1786,14 +1786,8 @@ final class TileGrid extends ViewGroup {
                     if (motionSettled) closeFolder();
                     else animateMotion(0);
                 } else if (action == MotionEvent.ACTION_UP && index >= 0) {
-                    int target = -1;
-                    for (int i = 0; i < cells.size(); i++) {
-                        if (contains(cells.get(i), event.getRawX(index), event.getRawY(index))) {
-                            target = i;
-                            break;
-                        }
-                    }
-                    returnMember(target);
+                    // The other members already made room while the finger moved: the empty slot is the drop.
+                    returnMember(-1);
                 } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
                         || action == MotionEvent.ACTION_POINTER_UP && event.getPointerId(event.getActionIndex()) == pointer) {
                     returnMember(-1);
@@ -1845,7 +1839,9 @@ final class TileGrid extends ViewGroup {
             if (originalCell == null) return;
             int from = cells.indexOf(originalCell);
             for (int i = 0; i < cells.size(); i++) {
-                if (i == from || !contains(cells.get(i), x, y)) continue;
+                // Test against where each cell rests, not where its slide animation draws it: a cell sliding
+                // away from under the finger would otherwise be hit again and swap straight back.
+                if (i == from || !restsUnder(cells.get(i), x, y)) continue;
                 Map<FrameLayout, int[]> before = new LinkedHashMap<>();
                 for (FrameLayout cell : cells) {
                     int[] at = new int[2];
@@ -1882,6 +1878,15 @@ final class TileGrid extends ViewGroup {
                 });
                 return;
             }
+        }
+
+        private boolean restsUnder(View cell, float x, float y) {
+            cell.getLocationOnScreen(location);
+            float left = location[0] - cell.getTranslationX(), top = location[1] - cell.getTranslationY();
+            // A small inset keeps the edge between two cells from flipping them back and forth.
+            float inset = Math.min(cell.getWidth(), cell.getHeight()) * .15f;
+            return x >= left + inset && x < left + cell.getWidth() - inset
+                    && y >= top + inset && y < top + cell.getHeight() - inset;
         }
 
         private void scheduleEdgePage(float x) {
@@ -1960,6 +1965,7 @@ final class TileGrid extends ViewGroup {
             if (target >= 0 && target != from) swapMembers(from, target);
             if (reordered) {
                 reordered = false;
+                if (folder.nativeView instanceof FolderPreview preview) preview.syncMembers();
                 for (TileView other : members) {
                     if (other == member) continue;
                     other.releaseNativeView();
@@ -2003,7 +2009,7 @@ final class TileGrid extends ViewGroup {
             }
             folders.put(id, stored);
             preferences.saveFolders(folders);
-            if (folder.nativeView instanceof FolderPreview preview) preview.syncMembers();
+            if (refresh && folder.nativeView instanceof FolderPreview preview) preview.syncMembers();
         }
 
         private void resetMemberTransform(TileView member) {
