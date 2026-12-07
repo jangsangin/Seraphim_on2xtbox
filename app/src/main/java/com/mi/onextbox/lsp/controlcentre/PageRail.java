@@ -15,10 +15,11 @@ import java.util.List;
 /**
  * Vertical panel rail at the right edge of the Control Centre (the ONextBox "page rail" switch).
  *
- * <p>The marks, top to bottom: the main panel (grid page 1, fixed), the media player (fixed; opens the stock
- * expanded player of the grid's media tile), then the extra panels (grid pages 2..), and a "+" that adds an
- * empty panel while fewer than {@link #MAX_EXTRA_PANELS} exist. Tapping a mark or sliding along the rail
- * jumps the grid to that panel; a long press on the last extra panel removes it when it holds no tiles.
+ * <p>The marks, top to bottom: the main panel (grid page 1, fixed), the media panel (fixed; a stock large
+ * player), then the extra panels (grid pages 2..), and a "+" that adds an empty panel while fewer than
+ * {@link #MAX_EXTRA_PANELS} exist. While the finger is on the rail the panels shrink into a vertical stack
+ * that follows it ({@link TileGrid.Pager#beginStack}); lifting the finger grows the chosen panel back. A long
+ * press on the last extra panel removes it when it holds no tiles.
  * Each panel's mark can be chosen in ONextBox, like favourites. The rail only drives {@link TileGrid.Pager}
  * and the stock media tile; it never touches the stock tiles, folders or their glass surfaces.
  */
@@ -27,8 +28,6 @@ final class PageRail extends View {
 
     /** What the rail asks of the panel session. */
     interface Host {
-        boolean hasMedia();
-        boolean openMedia();
         /** Adds an empty panel after the last one; returns its grid page, or -1. */
         int addPanel();
         /** Removes the last panel if it is an empty extra panel; returns true when removed. */
@@ -37,8 +36,8 @@ final class PageRail extends View {
 
     enum Kind { MAIN, MEDIA, PANEL, ADD }
 
-    /** One mark on the rail; {@code page} is the grid page of MAIN and PANEL marks, else -1. */
-    record Item(Kind kind, int page) {}
+    /** One mark on the rail: {@code panel} is its index in the pager's panels (-1 for "+"), {@code page} the grid page of MAIN and PANEL marks, else -1. */
+    record Item(Kind kind, int panel, int page) {}
 
     private final TileGrid.Pager pager;
     private final Host host;
@@ -55,7 +54,7 @@ final class PageRail extends View {
     private boolean tracking, movedAway;
     private long trackedDownTime = -1;
     private float downY, fingerY = -1;
-    private int trackedItem = -1;
+    private int trackedItem = -1, scrubbedPanel = -1;
 
     PageRail(Context context, TileGrid.Pager pager, Host host) {
         super(context);
@@ -73,13 +72,14 @@ final class PageRail extends View {
     /** Width of the rail's touch area. */
     static int widthDp() { return 28; }
 
-    /** The marks for {@code gridPages} grid pages. */
+    /** The marks for {@code gridPages} grid pages, with the media panel second when there is one. */
     static List<Item> items(int gridPages, boolean media) {
         List<Item> result = new ArrayList<>();
-        result.add(new Item(Kind.MAIN, 0));
-        if (media) result.add(new Item(Kind.MEDIA, -1));
-        for (int page = 1; page < gridPages; page++) result.add(new Item(Kind.PANEL, page));
-        if (gridPages - 1 < MAX_EXTRA_PANELS) result.add(new Item(Kind.ADD, -1));
+        result.add(new Item(Kind.MAIN, 0, 0));
+        if (media) result.add(new Item(Kind.MEDIA, 1, -1));
+        int offset = media ? 1 : 0;
+        for (int page = 1; page < gridPages; page++) result.add(new Item(Kind.PANEL, page + offset, page));
+        if (gridPages - 1 < MAX_EXTRA_PANELS) result.add(new Item(Kind.ADD, -1, -1));
         return List.copyOf(result);
     }
 
@@ -116,7 +116,7 @@ final class PageRail extends View {
     }
 
     private List<Item> refreshItems() {
-        items = items(pager.pageCount(), host.hasMedia());
+        items = items(pager.pageCount(), pager.hasMediaPanel());
         return items;
     }
 
@@ -141,7 +141,8 @@ final class PageRail extends View {
                 downY = event.getY();
                 trackedItem = -1;
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-                pager.setRailScrubbing(true);
+                scrubbedPanel = pager.currentPanel();
+                pager.beginStack();
                 follow(event.getY(), current);
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
                 return true;
@@ -158,11 +159,11 @@ final class PageRail extends View {
             case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 boolean wasTracking = tracking;
                 removeCallbacks(longPress);
+                if (wasTracking) pager.endStack(scrubbedPanel);
                 if (tracking && event.getActionMasked() == MotionEvent.ACTION_UP
                         && trackedItem >= 0 && trackedItem < items.size()) {
                     release(items.get(trackedItem));
                 }
-                if (wasTracking) pager.setRailScrubbing(false);
                 tracking = false;
                 fingerY = -1;
                 trackedItem = -1;
@@ -186,23 +187,20 @@ final class PageRail extends View {
         if (index != trackedItem) {
             trackedItem = index;
             Item item = current.get(index);
-            // Panels follow the finger; the media player and "+" act when the finger lifts on them.
-            if (item.page() >= 0 && item.page() != pager.currentPage()) pager.showPage(item.page(), true);
+            // The stack follows the finger; "+" acts when the finger lifts on it.
+            if (item.panel() >= 0) {
+                scrubbedPanel = item.panel();
+                pager.scrubToPanel(item.panel());
+            }
             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         }
         invalidate();
     }
 
     private void release(Item item) {
-        switch (item.kind()) {
-            case MEDIA -> {
-                if (host.openMedia()) performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
-                else performHapticFeedback(HapticFeedbackConstants.REJECT);
-            }
-            case ADD -> performHapticFeedback(host.addPanel() >= 0
+        if (item.kind() == Kind.ADD) {
+            performHapticFeedback(host.addPanel() >= 0
                     ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.REJECT);
-            default -> {
-            }
         }
     }
 
@@ -222,12 +220,12 @@ final class PageRail extends View {
         List<Item> current = tracking ? items : refreshItems();
         int count = current.size();
         if (count == 0) return;
-        float progress = pager.pageProgress();
+        float progress = pager.panelProgress();
         float cx = getWidth() / 2f;
         float first = firstMark(count);
         for (int i = 0; i < count; i++) {
             Item item = current.get(i);
-            float selected = item.page() < 0 ? 0 : 1 - Math.max(0, Math.min(1, Math.abs(progress - item.page())));
+            float selected = item.panel() < 0 ? 0 : 1 - Math.max(0, Math.min(1, Math.abs(progress - item.panel())));
             int alpha = Math.round(110 + (255 - 110) * selected);
             marks.setColor((alpha << 24) | 0xffffff);
             strokes.setColor(marks.getColor());

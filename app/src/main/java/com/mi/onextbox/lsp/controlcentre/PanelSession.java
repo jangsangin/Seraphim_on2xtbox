@@ -139,7 +139,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private final TileGrid.Pager scroll;
     private final PageRail rail;
     private final FrameLayout.LayoutParams railParams;
-    private boolean railEnabled, railMounted;
+    private boolean railEnabled, railMounted, railMediaFailed;
+    private RailMediaPanel railMedia;
     private final TileGrid grid;
     private final NativeWidgets.SliderPair sliderPair;
     private final SharedPreferences settings;
@@ -602,6 +603,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         int left = Math.max(0, Math.min(root.getWidth() - width, gutterCenter - width / 2));
         int top = box.top;
         int height = Math.max(0, box.height());
+        scroll.setStackMode(true);
+        ensureRailMedia();
         if (!railMounted) {
             railParams.leftMargin = left;
             railParams.topMargin = top;
@@ -621,17 +624,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         rail.invalidate();
     }
 
-    /** The page rail's actions: open the stock media player, add or remove an extra panel. */
+    /** The page rail's actions: add or remove an extra panel. */
     private final class RailHost implements PageRail.Host {
-        @Override public boolean hasMedia() { return grid.hasMediaPlayer(); }
-
-        @Override public boolean openMedia() {
-            if (!active || closed) return false;
-            boolean opened = grid.openMediaPlayer();
-            if (!opened) Log.w(ControlCentreModule.TAG, "Page rail: the media tile did not open its player");
-            return opened;
-        }
-
         @Override public int addPanel() {
             if (!active || closed) return -1;
             int pages = grid.pageCount();
@@ -639,7 +633,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             gridPreferences.setExtraPanels(pages);
             grid.setMinimumPages(pages + 1);
             // The new page exists after the next layout.
-            scroll.post(() -> scroll.showPage(pages, true));
+            scroll.showPanelAfterLayout(scroll.panelOfPage(pages));
             return pages;
         }
 
@@ -651,13 +645,35 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             }
             gridPreferences.setExtraPanels(page - 1);
             grid.setMinimumPages(page);
-            if (scroll.currentPage() >= page) scroll.showPage(page - 1, true);
+            if (scroll.currentPage() >= page) scroll.showPanel(scroll.panelOfPage(page - 1));
             return true;
         }
     }
 
+    private void ensureRailMedia() {
+        if (railMedia != null || railMediaFailed) return;
+        NativeWidgets.StandalonePlayer player = NativeWidgets.StandalonePlayer.create(
+                api.widgets, stub, other.getContext());
+        if (player == null) {
+            railMediaFailed = true;
+            return;
+        }
+        railMedia = new RailMediaPanel(root.getContext(), player, () -> scroll.rowsHeight(2));
+        scroll.setMediaPage(railMedia);
+        Log.i(ControlCentreModule.TAG, "Page rail media panel created");
+    }
+
+    private void releaseRailMedia() {
+        if (railMedia == null) return;
+        scroll.setMediaPage(null);
+        railMedia.release();
+        railMedia = null;
+    }
+
     private void unmountRail() {
         scroll.setRailShown(false);
+        scroll.setStackMode(false);
+        releaseRailMedia();
         if (!railMounted) return;
         railMounted = false;
         root.removeView(rail);

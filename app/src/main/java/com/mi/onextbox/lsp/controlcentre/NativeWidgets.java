@@ -997,6 +997,65 @@ final class NativeWidgets {
         }
     }
 
+    /**
+     * A stock large (4x2) media player of its own, for the page rail's media panel. It keeps the stock glass
+     * material and updates itself like the player inside the media tile.
+     */
+    static final class StandalonePlayer {
+        private final Api api;
+        private final Object element, size;
+        final View view;
+
+        private StandalonePlayer(Api api, Object element, Object size, View view) {
+            this.api = api;
+            this.element = element;
+            this.size = size;
+            this.view = view;
+        }
+
+        static StandalonePlayer create(Api api, Object stub, Context context) {
+            api.inflatingLargePlayer.set(true);
+            try {
+                Object media = api.bindMedia.invoke(stub, "media", context);
+                Object size = api.mediaSize.newInstance(4, 2);
+                View view = (View) api.createMedia.invoke(media, size, true, true);
+                if (view == null || view.getParent() != null) return null;
+                if (MediaSeekbarAppearance.find(view, "oplus_media_panel_container_progress") instanceof ProgressBar seekbar) {
+                    var appearance = new MediaSeekbarAppearance(view, seekbar);
+                    api.largeAppearances.put(view, appearance);
+                    if (api.intentBar != null) {
+                        try {
+                            appearance.useIntentBar(api.intentBar);
+                        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                            Log.w(ControlCentreModule.TAG, "Rail media panel: native seekbar unavailable", unavailable);
+                        }
+                    }
+                    appearance.layoutControls(api.largeControls);
+                    if (api.setAnimationSeekbar != null) api.setAnimationSeekbar.invoke(view, appearance.animationBar());
+                }
+                return new StandalonePlayer(api, media, size, view);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                Log.w(ControlCentreModule.TAG, "Unable to create the rail media panel", error);
+                return null;
+            } finally {
+                api.inflatingLargePlayer.remove();
+            }
+        }
+
+        void release() {
+            try {
+                var appearance = api.largeAppearances.remove(view);
+                if (appearance != null) {
+                    appearance.releaseIntentBar();
+                    if (api.setAnimationSeekbar != null) api.setAnimationSeekbar.invoke(view, appearance.animationBar());
+                }
+                api.recycleMedia.invoke(element, size, view);
+            } catch (ReflectiveOperationException | RuntimeException error) {
+                Log.w(ControlCentreModule.TAG, "Unable to release the rail media panel", error);
+            }
+        }
+    }
+
     static final class Media extends SystemControls.Media {
         private final Api api;
         private final NativeTile.Api templates;
