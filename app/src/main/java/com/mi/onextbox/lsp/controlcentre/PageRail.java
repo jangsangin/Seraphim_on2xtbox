@@ -282,7 +282,7 @@ final class PageRail extends View {
         int count = current.size();
         if (count == 0) return;
         float progress = pager.panelProgress();
-        float markX = (restMarkDp() + (SCRUB_MARK_DP - restMarkDp()) * scrub) * density;
+        float markX = restMarkDp() * density;
         float first = firstMark(count);
         if (emphasis.length != count) emphasis = new float[count];
         long now = android.os.SystemClock.uptimeMillis();
@@ -312,12 +312,13 @@ final class PageRail extends View {
             float selected = emphasis[i];
             float cy = first + step() * i;
             float lift = wave(cy - waveY) * strength;
-            int alpha = Math.round(115 + (255 - 115) * Math.max(selected, lift * .6f));
+            int alpha = Math.round(115 + (255 - 115) * selected);
             marks.setColor((alpha << 24) | 0xffffff);
             strokes.setColor(marks.getColor());
-            // Marks near the finger bulge left and grow a little; no separate dots or knob.
-            float x = markX - WAVE_DP * density * lift;
-            float size = (6.5f + 3.2f * selected + 3.4f * lift) * density;
+            // The marks stay in place; only the active panel's mark moves left and grows while scrolling.
+            float active = selected * strength;
+            float x = markX - WAVE_DP * density * active;
+            float size = (6.5f + 1.5f * selected + 5.5f * active) * density;
             String icon = iconOf(item);
             if (icon.equals("dot")) canvas.drawCircle(x, cy, size * .5f, marks);
             else drawIcon(canvas, icon, x, cy, size);
