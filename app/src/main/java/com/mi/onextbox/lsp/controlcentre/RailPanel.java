@@ -142,6 +142,13 @@ final class RailPanel extends FrameLayout {
 
     void setViewportHeight(int height) { pager.setViewportHeight(height); }
 
+    /** Bounds of this panel's tiles in panel coordinates, or false when it has none. */
+    boolean contentBounds(android.graphics.RectF out) {
+        if (!grid.pageContentBounds(pager.currentPage(), out)) return false;
+        out.offset(grid.getLeft() - pager.getScrollX() + pager.getLeft(), grid.getTop() + pager.getTop());
+        return true;
+    }
+
     private void remove(String id) {
         if (!ids.remove(id)) return;
         save.accept(ids());

@@ -716,7 +716,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             railMediaFailed = true;
             return;
         }
-        railMedia = new RailMediaPanel(root.getContext(), player, () -> scroll.rowsHeight(2));
+        railMedia = new RailMediaPanel(root.getContext(), player, () -> scroll.rowsHeight(player.rows));
         scroll.setMediaPage(railMedia);
         Log.i(ControlCentreModule.TAG, "Page rail media panel created");
     }
