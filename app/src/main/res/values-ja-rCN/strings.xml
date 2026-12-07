@@ -2566,8 +2566,9 @@
     <string name="control_centre_grid_wide_folders_title">ワイドフォルダ</string>
     <string name="control_centre_grid_wide_folders_summary">フォルダを開いたとき、タイルをコンパクトではなく2列のワイド表示にします。次にフォルダを開いたときから反映されます</string>
     <string name="control_centre_grid_page_rail_title">ページレール</string>
-    <string name="control_centre_grid_page_rail_summary">コントロールセンターの右端に縦レールを表示します。下でお気に入りのようにページごとのマークを選べます。マークをタップするかレールに沿ってスライドすると、そのグリッドページへ移動します。すぐに反映されます</string>
-    <string name="control_centre_grid_page_rail_icon_title">%1$d ページ目のマーク</string>
+    <string name="control_centre_grid_page_rail_summary">コントロールセンターの右端に縦レールを表示します。メインパネル、メディアプレーヤー、「+」で追加するパネル（最大 4 個、空の最後のパネルは長押しで削除）の順です。レールに沿ってスライドするとパネルが切り替わります。すぐに反映されます</string>
+    <string name="control_centre_grid_page_rail_icon_main">メインパネルのマーク</string>
+    <string name="control_centre_grid_page_rail_icon_title">追加パネル %1$d のマーク</string>
     <string name="control_centre_grid_page_rail_icon_heart">ハート</string>
     <string name="control_centre_grid_page_rail_icon_music">音楽</string>
     <string name="control_centre_grid_page_rail_icon_signal">接続</string>

@@ -2645,8 +2645,9 @@
     <string name="control_centre_grid_wide_folders_title">Wide folders</string>
     <string name="control_centre_grid_wide_folders_summary">Open folders with wide tiles in two columns instead of compact ones. Applies the next time a folder opens</string>
     <string name="control_centre_grid_page_rail_title">Page rail</string>
-    <string name="control_centre_grid_page_rail_summary">Show a vertical rail at the right edge of the Control Centre. Choose each page\'s mark below, like favourites. Tap a mark or slide along the rail to jump to that grid page. Applies right away</string>
-    <string name="control_centre_grid_page_rail_icon_title">Page %1$d mark</string>
+    <string name="control_centre_grid_page_rail_summary">Show a vertical rail at the right edge of the Control Centre: the main panel, the media player, then up to 4 panels you add with \"+\" (long-press an empty last panel to remove it). Slide along the rail to switch panels. Applies right away</string>
+    <string name="control_centre_grid_page_rail_icon_main">Main panel mark</string>
+    <string name="control_centre_grid_page_rail_icon_title">Extra panel %1$d mark</string>
     <string name="control_centre_grid_page_rail_icon_heart">Heart</string>
     <string name="control_centre_grid_page_rail_icon_music">Music</string>
     <string name="control_centre_grid_page_rail_icon_signal">Connections</string>

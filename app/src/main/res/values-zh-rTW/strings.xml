@@ -2567,8 +2567,9 @@
     <string name="control_centre_grid_wide_folders_title">寬資料夾</string>
     <string name="control_centre_grid_wide_folders_summary">展開資料夾時以兩欄寬磁貼取代精簡磁貼。下次展開資料夾時生效</string>
     <string name="control_centre_grid_page_rail_title">頁面導覽列</string>
-    <string name="control_centre_grid_page_rail_summary">在控制中心右側顯示直向導覽列。可在下方像收藏一樣為每頁選擇標記。點按或沿導覽列滑動即可跳到對應格線頁面。立即生效</string>
-    <string name="control_centre_grid_page_rail_icon_title">第 %1$d 頁標記</string>
+    <string name="control_centre_grid_page_rail_summary">在控制中心右側顯示直向導覽列：主面板、媒體播放器，以及用「+」新增的面板（最多 4 個，長按空的最後一個面板可刪除）。沿導覽列滑動即可切換面板。立即生效</string>
+    <string name="control_centre_grid_page_rail_icon_main">主面板標記</string>
+    <string name="control_centre_grid_page_rail_icon_title">附加面板 %1$d 標記</string>
     <string name="control_centre_grid_page_rail_icon_heart">愛心</string>
     <string name="control_centre_grid_page_rail_icon_music">音樂</string>
     <string name="control_centre_grid_page_rail_icon_signal">連線</string>

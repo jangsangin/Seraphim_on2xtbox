@@ -79,7 +79,8 @@ internal fun ControlCentreGridRow() {
             SettingsWindowDropdownPreference(
                 items = iconLabels,
                 selectedIndex = PanelSettings.RAIL_ICONS.indexOf(icon),
-                title = stringResource(R.string.control_centre_grid_page_rail_icon_title, page + 1),
+                title = if (page == 0) stringResource(R.string.control_centre_grid_page_rail_icon_main)
+                else stringResource(R.string.control_centre_grid_page_rail_icon_title, page),
                 onSelectedIndexChange = { index ->
                     val updated = railIcons.toMutableList().also { it[page] = PanelSettings.RAIL_ICONS[index] }
                     railIcons = updated

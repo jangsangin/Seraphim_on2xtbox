@@ -356,6 +356,43 @@ final class TileGrid extends ViewGroup {
         return !views.isEmpty();
     }
 
+    private int minimumPages = 1;
+
+    /** Keeps at least {@code pages} pages, empty or not (the page rail's extra panels). */
+    void setMinimumPages(int pages) {
+        pages = Math.max(1, pages);
+        if (minimumPages == pages) return;
+        minimumPages = pages;
+        requestLayout();
+    }
+
+    int minimumPages() { return minimumPages; }
+
+    int pageCount() { return pageCount; }
+
+    boolean pageHasTiles(int page) {
+        for (TileView view : views) {
+            if (view.cell != null && layout.page(view.cell) == page) return true;
+        }
+        return false;
+    }
+
+    private MediaTileLayout mediaPlayer() {
+        for (TileView view : views) {
+            if (view.cell != null && view.source instanceof NativeWidgets.Media
+                    && view.nativeView instanceof MediaTileLayout media) return media;
+        }
+        return null;
+    }
+
+    boolean hasMediaPlayer() { return mediaPlayer() != null; }
+
+    /** Opens the stock expanded media player of the media tile; false when there is none. */
+    boolean openMediaPlayer() {
+        MediaTileLayout media = mediaPlayer();
+        return media != null && media.openExpandedPlayer();
+    }
+
     View dialogAnchor(String spec) {
         TileView tile = tiles.get(spec);
         if (tile != null && !tile.isShown()) {
@@ -463,7 +500,7 @@ final class TileGrid extends ViewGroup {
         contentRows = rows;
         int savedRows = Math.max(rows, TileLayout.bottomRow(occupied));
         int visibleRows = editing ? Math.min(TileLayout.MAX_SAVED_ROWS, savedRows + 1) : savedRows;
-        pageCount = Math.max(1, (visibleRows + layout.rowsPerPage - 1) / layout.rowsPerPage);
+        pageCount = Math.max(minimumPages, (visibleRows + layout.rowsPerPage - 1) / layout.rowsPerPage);
         setMeasuredDimension(pageOffset(pageCount - 1) + width, height);
     }
 
@@ -2553,7 +2590,41 @@ final class TileGrid extends ViewGroup {
 
         @Override protected void onScrollChanged(int left, int top, int oldLeft, int oldTop) {
             super.onScrollChanged(left, top, oldLeft, oldTop);
+            if (scrubScale != 1) applyScrubPose();
             if (pageScrollListener != null) pageScrollListener.run();
+        }
+
+        private ValueAnimator scrubAnimator;
+        private float scrubScale = 1;
+
+        /**
+         * While the finger slides along the page rail the panel shrinks a little, and it grows back when a
+         * page is chosen. Only the ONextBox grid is scaled, never a stock surface.
+         */
+        void setRailScrubbing(boolean scrubbing) {
+            float target = scrubbing ? .88f : 1f;
+            if (scrubAnimator != null) scrubAnimator.cancel();
+            if (getChildCount() == 0 || scrubScale == target) return;
+            scrubAnimator = ValueAnimator.ofFloat(scrubScale, target);
+            scrubAnimator.setDuration(scrubbing ? 220 : 320);
+            scrubAnimator.setInterpolator(scrubbing ? new DecelerateInterpolator()
+                    : new android.view.animation.OvershootInterpolator(1.2f));
+            scrubAnimator.addUpdateListener(frame -> {
+                scrubScale = (float) frame.getAnimatedValue();
+                applyScrubPose();
+            });
+            scrubAnimator.start();
+        }
+
+        private void applyScrubPose() {
+            TileGrid grid = grid();
+            grid.setPivotX(getScrollX() + getWidth() / 2f);
+            grid.setPivotY(viewportHeight() / 2f);
+            grid.setScaleX(scrubScale);
+            grid.setScaleY(scrubScale);
+            float shrink = (1 - scrubScale) / .12f;
+            grid.setAlpha(1 - .25f * Math.max(0, Math.min(1, shrink)));
+            invalidate();
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -2826,6 +2897,11 @@ final class TileGrid extends ViewGroup {
             removeCallbacks(fadeIndicator);
             if (indicatorFade != null) indicatorFade.cancel();
             indicatorAlpha = 0;
+            if (scrubAnimator != null) scrubAnimator.cancel();
+            if (scrubScale != 1 && getChildCount() > 0) {
+                scrubScale = 1;
+                applyScrubPose();
+            }
             showPage(0, false);
         }
 

@@ -2617,8 +2617,9 @@
     <string name="control_centre_grid_wide_folders_title">宽文件夹</string>
     <string name="control_centre_grid_wide_folders_summary">展开文件夹时以两列宽磁贴代替紧凑磁贴。下次展开文件夹时生效</string>
     <string name="control_centre_grid_page_rail_title">页面导航条</string>
-    <string name="control_centre_grid_page_rail_summary">在控制中心右侧显示竖向导航条。可在下方像收藏一样为每页选择标记。点按或沿导航条滑动即可跳到对应网格页面。立即生效</string>
-    <string name="control_centre_grid_page_rail_icon_title">第 %1$d 页标记</string>
+    <string name="control_centre_grid_page_rail_summary">在控制中心右侧显示竖向导航条：主面板、媒体播放器，以及用\"+\"添加的面板（最多 4 个，长按空的最后一个面板可删除）。沿导航条滑动即可切换面板。立即生效</string>
+    <string name="control_centre_grid_page_rail_icon_main">主面板标记</string>
+    <string name="control_centre_grid_page_rail_icon_title">附加面板 %1$d 标记</string>
     <string name="control_centre_grid_page_rail_icon_heart">爱心</string>
     <string name="control_centre_grid_page_rail_icon_music">音乐</string>
     <string name="control_centre_grid_page_rail_icon_signal">连接</string>
