@@ -344,6 +344,14 @@ final class PageRail extends View {
             float x = markX - WAVE_DP * density * active;
             float size = (6.5f + 1.5f * selected + 5.5f * active) * density;
             String icon = iconOf(item);
+            boolean armed = item.panel() >= 0 && item.panel() == pendingDelete
+                    || item.kind() == Kind.ADD && pendingAdd;
+            if (armed) {
+                // An armed mark (red delete, blue add) has the same size and place whichever it is: that of the
+                // fully active mark.
+                x = markX - WAVE_DP * density * strength;
+                size = (6.5f + 1.5f + 5.5f * strength) * density;
+            }
             if (item.panel() >= 0 && item.panel() == pendingDelete) {
                 // Marked for removal: a red disc with a cross; lifting the finger here removes the panel.
                 marks.setColor(0xffff453a);
@@ -359,7 +367,7 @@ final class PageRail extends View {
                 canvas.drawCircle(x, cy, size * 1.05f, marks);
                 strokes.setColor(Color.WHITE);
                 strokes.setStrokeWidth(size * .22f);
-                float arm = size * .5f;
+                float arm = size * .45f;
                 canvas.drawLine(x - arm, cy, x + arm, cy, strokes);
                 canvas.drawLine(x, cy - arm, x, cy + arm, strokes);
             } else if (icon.equals("dot")) canvas.drawCircle(x, cy, size * .5f, marks);
