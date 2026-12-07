@@ -25,30 +25,36 @@ class DeviceSpaceIconSizeGuardTest {
         assertTrue(DeviceSpaceIconSizeRules.isOversized(Math.round(24 * density), huge, density))
     }
 
-    @Test fun fixedLayoutSizeWinsOverStockFallback() {
-        assertEquals(120, DeviceSpaceIconSizeRules.box(120, 3f))
-        assertEquals(72, DeviceSpaceIconSizeRules.box(-2, 3f)) // wrap_content
-        assertEquals(72, DeviceSpaceIconSizeRules.box(-1, 3f)) // match_parent
-        assertEquals(72, DeviceSpaceIconSizeRules.box(null, 3f))
+    @Test fun oversizedIconsShrinkToTheStockBoxKeepingAspect() {
+        assertEquals(84 to 84, DeviceSpaceIconSizeRules.clamp(2800, 2800, 3.5f))
+        assertEquals(84 to 42, DeviceSpaceIconSizeRules.clamp(2800, 1400, 3.5f))
+        assertEquals(42 to 84, DeviceSpaceIconSizeRules.clamp(1400, 2800, 3.5f))
+        assertEquals(84 to 84, DeviceSpaceIconSizeRules.clamp(-1, -1, 3.5f))
     }
 
-    @Test fun onlyDevicePluginHierarchyIsTargeted() {
-        assertTrue(DeviceSpaceIconSizeRules.isDeviceSpaceClass("com.oplus.deviceplugin.sdk.ui.view.separatecardview.SquareDeviceCardView"))
-        assertTrue(DeviceSpaceIconSizeRules.isDeviceSpaceClass("com.oplus.deviceplugin.sdk.ui.view.CustomConstraintLayout"))
-        assertFalse(DeviceSpaceIconSizeRules.isDeviceSpaceClass("com.android.systemui.qs.QSPanel"))
-        assertFalse(DeviceSpaceIconSizeRules.isDeviceSpaceClass("android.widget.ImageView"))
+    @Test fun onlyDevicePanelIconsOfSystemUiAreTargeted() {
+        val ui = "com.android.systemui"
+        for (name in listOf("icon_separate_default_watch", "icon_separate_default", "icon_separate_default_ear",
+            "icon_headset_box", "ear_left", "icon_pad_in_use", "icon_phone_not_in_use", "icon_pc_disabled_not_in_use",
+            "icon_cross_device_connectivity")) {
+            assertTrue(name, DeviceSpaceIconSizeRules.isDeviceIcon(ui, name))
+        }
+        for (name in listOf("status_bar_qs_wifi_active", "qs_vpn", "ic_keyboard_black_24dp", "oplus_qs_shutdown_tile_icon")) {
+            assertFalse(name, DeviceSpaceIconSizeRules.isDeviceIcon(ui, name))
+        }
+        assertFalse(DeviceSpaceIconSizeRules.isDeviceIcon("android", "icon_separate_default_watch"))
+        assertFalse(DeviceSpaceIconSizeRules.isDeviceIcon(ui, null))
     }
 
-    @Test fun guardConstrainsTheViewWithoutReplacingTheDrawableAndIsReversible() {
+    @Test fun guardSitsOnTheResourceLoaderAndOnlyWrapsTheThemeDrawable() {
         val guard = source("DeviceSpaceIconSizeGuard")
         assertTrue(source("SystemUiHooker").contains("DeviceSpaceIconSizeGuard.hook()"))
-        assertTrue(guard.contains("\"setImageDrawable\""))
-        assertTrue(guard.contains("\"setImageResource\""))
-        assertFalse(guard.contains("setImageDrawable(")) // never swaps the theme drawable
-        assertFalse(guard.contains("setLayoutParams"))
-        assertTrue(guard.contains("ImageView.ScaleType.FIT_CENTER"))
+        assertTrue(guard.contains("\"android.content.res.ResourcesImpl\""))
+        assertTrue(guard.contains("\"loadDrawable\""))
+        assertTrue(guard.contains(": DrawableWrapper(drawable)"))
+        assertTrue(guard.contains("drawable is ClampedIcon"))
+        assertTrue(guard.contains("isOversized(width, height, density)) return null"))
+        assertFalse(guard.contains("import android.widget.ImageView"))
         assertTrue(guard.contains("HotReloadLifecycle.register(KEY, detach ="))
-        assertTrue(guard.contains("forEach(::restore)"))
-        assertTrue(guard.contains("removeOnAttachStateChangeListener"))
     }
 }
