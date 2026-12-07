@@ -24,6 +24,11 @@ final class RailMediaPanel extends FrameLayout {
                 player.getWidth() > 0 ? player.preferredHeight(player.getWidth()) : playerHeight.getAsInt()));
     }
 
+    RailMediaPanel(Context context, StockExpandedPlayer player, IntSupplier playerHeight) {
+        this(context, player, player::release, () -> Math.min(playerHeight.getAsInt(),
+                player.getWidth() > 0 ? player.preferredHeight(player.getWidth()) : playerHeight.getAsInt()));
+    }
+
     private RailMediaPanel(Context context, View player, Runnable release, IntSupplier playerHeight) {
         super(context);
         this.player = player;
