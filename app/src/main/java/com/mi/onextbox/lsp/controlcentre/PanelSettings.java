@@ -20,6 +20,17 @@ public final class PanelSettings {
     public static final String WIDE_FOLDERS = "systemui_control_centre_grid_wide_folders";
     /** Show the stock tile names under the compact tiles (and under folder members); absent means on. */
     public static final String TILE_NAMES = "systemui_control_centre_grid_tile_names";
+    /** Vertical page rail (heart and dots) at the right edge that jumps between grid pages; absent means off. */
+    public static final String PAGE_RAIL = "systemui_control_centre_grid_page_rail";
+    /**
+     * Mark of each panel on the page rail, like favourites: a comma list of {@link #RAIL_ICONS} names for the
+     * main panel and extra panels 1..4 (the media mark is fixed). Missing or unknown entries use the default.
+     */
+    public static final String PAGE_RAIL_ICONS = "systemui_control_centre_grid_page_rail_icons";
+    /** Rail marks, in the order the ONextBox app offers them. */
+    public static final List<String> RAIL_ICONS = List.of("heart", "music", "signal", "star", "home", "dot");
+    /** Panels whose rail mark can be chosen: the main panel and the four extra panels. */
+    public static final int RAIL_ICON_PAGES = 5;
 
     private static final String RADIUS_FORMAT = "radius,";
     // 900 is divisible by both the old 90-degree scale and the 100-percent scale.
@@ -68,6 +79,29 @@ public final class PanelSettings {
         } catch (NumberFormatException invalid) {
             return DEFAULT_APPEARANCE;
         }
+    }
+
+    /** Default rail mark: a heart for the main panel, an antenna for the first extra panel, then dots. */
+    public static String defaultRailIcon(int page) { return page == 0 ? "heart" : page == 1 ? "signal" : "dot"; }
+
+    /** Rail marks for pages 1..{@link #RAIL_ICON_PAGES} from the stored comma list. */
+    public static List<String> parseRailIcons(String stored) {
+        String[] fields = stored == null ? new String[0] : stored.split(",", -1);
+        List<String> icons = new java.util.ArrayList<>(RAIL_ICON_PAGES);
+        for (int i = 0; i < RAIL_ICON_PAGES; i++) {
+            String field = i < fields.length ? fields[i].trim() : "";
+            icons.add(RAIL_ICONS.contains(field) ? field : defaultRailIcon(i));
+        }
+        return List.copyOf(icons);
+    }
+
+    /** Stored form of {@link #parseRailIcons}. */
+    public static String formatRailIcons(List<String> icons) {
+        return String.join(",", parseRailIcons(String.join(",", icons)));
+    }
+
+    static List<String> readRailIcons(SharedPreferences preferences) {
+        return parseRailIcons(preferences.getString(PAGE_RAIL_ICONS, ""));
     }
 
     private static int boundedRadius(int radius) { return radius < 0 ? -1 : Math.min(MAX_RADIUS, radius); }

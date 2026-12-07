@@ -1,0 +1,313 @@
+package com.mi.onextbox.lsp.controlcentre;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Vertical panel rail at the right edge of the Control Centre (the ONextBox "page rail" switch).
+ *
+ * <p>The marks, top to bottom: the main panel (grid page 1, fixed), the media player (fixed; opens the stock
+ * expanded player of the grid's media tile), then the extra panels (grid pages 2..), and a "+" that adds an
+ * empty panel while fewer than {@link #MAX_EXTRA_PANELS} exist. Tapping a mark or sliding along the rail
+ * jumps the grid to that panel; a long press on the last extra panel removes it when it holds no tiles.
+ * Each panel's mark can be chosen in ONextBox, like favourites. The rail only drives {@link TileGrid.Pager}
+ * and the stock media tile; it never touches the stock tiles, folders or their glass surfaces.
+ */
+final class PageRail extends View {
+    static final int MAX_EXTRA_PANELS = 4;
+
+    /** What the rail asks of the panel session. */
+    interface Host {
+        boolean hasMedia();
+        boolean openMedia();
+        /** Adds an empty panel after the last one; returns its grid page, or -1. */
+        int addPanel();
+        /** Removes the last panel if it is an empty extra panel; returns true when removed. */
+        boolean removePanel(int page);
+    }
+
+    enum Kind { MAIN, MEDIA, PANEL, ADD }
+
+    /** One mark on the rail; {@code page} is the grid page of MAIN and PANEL marks, else -1. */
+    record Item(Kind kind, int page) {}
+
+    private final TileGrid.Pager pager;
+    private final Host host;
+    private final Paint marks = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint strokes = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint knob = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path shape = new Path();
+    private final RectF arc = new RectF();
+    private final float density;
+    private final int slop;
+    private final Runnable longPress = this::onLongPress;
+    private List<String> icons = PanelSettings.parseRailIcons("");
+    private List<Item> items = List.of();
+    private boolean tracking, movedAway;
+    private long trackedDownTime = -1;
+    private float downY, fingerY = -1;
+    private int trackedItem = -1;
+
+    PageRail(Context context, TileGrid.Pager pager, Host host) {
+        super(context);
+        this.pager = pager;
+        this.host = host;
+        density = context.getResources().getDisplayMetrics().density;
+        slop = ViewConfiguration.get(context).getScaledTouchSlop();
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        setWillNotDraw(false);
+        knob.setColor(0x99ffffff);
+        strokes.setStyle(Paint.Style.STROKE);
+        strokes.setStrokeCap(Paint.Cap.ROUND);
+    }
+
+    /** Width of the rail's touch area. */
+    static int widthDp() { return 28; }
+
+    /** The marks for {@code gridPages} grid pages. */
+    static List<Item> items(int gridPages, boolean media) {
+        List<Item> result = new ArrayList<>();
+        result.add(new Item(Kind.MAIN, 0));
+        if (media) result.add(new Item(Kind.MEDIA, -1));
+        for (int page = 1; page < gridPages; page++) result.add(new Item(Kind.PANEL, page));
+        if (gridPages - 1 < MAX_EXTRA_PANELS) result.add(new Item(Kind.ADD, -1));
+        return List.copyOf(result);
+    }
+
+    /** The mark nearest to {@code y}, for {@code count} marks spaced {@code step} apart from {@code first}. */
+    static int itemAt(float y, float first, float step, int count) {
+        if (count <= 1 || step <= 0) return 0;
+        int index = Math.round((y - first) / step);
+        return Math.max(0, Math.min(count - 1, index));
+    }
+
+    void setIcons(List<String> icons) {
+        if (this.icons.equals(icons)) return;
+        this.icons = icons;
+        invalidate();
+    }
+
+    /** The main panel uses the first chosen mark, extra panel n the (n+1)th; media and "+" are fixed. */
+    private String iconOf(Item item) {
+        return switch (item.kind()) {
+            case MEDIA -> "music";
+            case ADD -> "add";
+            case MAIN -> icons.isEmpty() ? "heart" : icons.get(0);
+            case PANEL -> item.page() < icons.size() ? icons.get(item.page()) : "dot";
+        };
+    }
+
+    /** True while this rail owns the gesture that started with {@code event}'s down time. */
+    boolean ownsGesture(MotionEvent event) {
+        return trackedDownTime >= 0 && trackedDownTime == event.getDownTime();
+    }
+
+    void onPageScroll() {
+        invalidate();
+    }
+
+    private List<Item> refreshItems() {
+        items = items(pager.pageCount(), host.hasMedia());
+        return items;
+    }
+
+    private float step() { return 34 * density; }
+
+    private float firstMark(int count) {
+        return getHeight() / 2f - step() * (count - 1) / 2f;
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN -> {
+                if (getAlpha() <= 0 || getVisibility() != VISIBLE) return false;
+                List<Item> current = refreshItems();
+                float first = firstMark(current.size());
+                // Only a touch near the marks belongs to the rail; the rest of the strip stays stock.
+                if (event.getY() < first - step() * .7f
+                        || event.getY() > first + step() * (current.size() - .3f)) return false;
+                tracking = true;
+                movedAway = false;
+                trackedDownTime = event.getDownTime();
+                downY = event.getY();
+                trackedItem = -1;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                pager.setRailScrubbing(true);
+                follow(event.getY(), current);
+                postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
+                return true;
+            }
+            case MotionEvent.ACTION_MOVE -> {
+                if (!tracking) return false;
+                if (Math.abs(event.getY() - downY) > slop) {
+                    movedAway = true;
+                    removeCallbacks(longPress);
+                }
+                follow(event.getY(), items);
+                return true;
+            }
+            case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                boolean wasTracking = tracking;
+                removeCallbacks(longPress);
+                if (tracking && event.getActionMasked() == MotionEvent.ACTION_UP
+                        && trackedItem >= 0 && trackedItem < items.size()) {
+                    release(items.get(trackedItem));
+                }
+                if (wasTracking) pager.setRailScrubbing(false);
+                tracking = false;
+                fingerY = -1;
+                trackedItem = -1;
+                // Keep ownership until the stock interceptors have seen the end of this gesture.
+                post(() -> trackedDownTime = -1);
+                invalidate();
+                return wasTracking;
+            }
+            default -> {
+                return tracking;
+            }
+        }
+    }
+
+    private void follow(float y, List<Item> current) {
+        int count = current.size();
+        float first = firstMark(count);
+        float last = first + step() * (count - 1);
+        fingerY = Math.max(first - step() * .4f, Math.min(last + step() * .4f, y));
+        int index = itemAt(y, first, step(), count);
+        if (index != trackedItem) {
+            trackedItem = index;
+            Item item = current.get(index);
+            // Panels follow the finger; the media player and "+" act when the finger lifts on them.
+            if (item.page() >= 0 && item.page() != pager.currentPage()) pager.showPage(item.page(), true);
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        }
+        invalidate();
+    }
+
+    private void release(Item item) {
+        switch (item.kind()) {
+            case MEDIA -> {
+                if (host.openMedia()) performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+                else performHapticFeedback(HapticFeedbackConstants.REJECT);
+            }
+            case ADD -> performHapticFeedback(host.addPanel() >= 0
+                    ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.REJECT);
+            default -> {
+            }
+        }
+    }
+
+    private void onLongPress() {
+        if (!tracking || movedAway || trackedItem < 0 || trackedItem >= items.size()) return;
+        Item item = items.get(trackedItem);
+        if (item.kind() != Kind.PANEL) return;
+        boolean removed = host.removePanel(item.page());
+        performHapticFeedback(removed ? HapticFeedbackConstants.LONG_PRESS : HapticFeedbackConstants.REJECT);
+        // The gesture is spent: lifting the finger must not act on the mark now under it.
+        trackedItem = -1;
+        movedAway = true;
+        invalidate();
+    }
+
+    @Override protected void onDraw(Canvas canvas) {
+        List<Item> current = tracking ? items : refreshItems();
+        int count = current.size();
+        if (count == 0) return;
+        float progress = pager.pageProgress();
+        float cx = getWidth() / 2f;
+        float first = firstMark(count);
+        for (int i = 0; i < count; i++) {
+            Item item = current.get(i);
+            float selected = item.page() < 0 ? 0 : 1 - Math.max(0, Math.min(1, Math.abs(progress - item.page())));
+            int alpha = Math.round(110 + (255 - 110) * selected);
+            marks.setColor((alpha << 24) | 0xffffff);
+            strokes.setColor(marks.getColor());
+            float cy = first + step() * i;
+            String icon = iconOf(item);
+            if (icon.equals("dot")) canvas.drawCircle(cx, cy, (3.2f + 1.3f * selected) * density, marks);
+            else drawIcon(canvas, icon, cx, cy, (7 + 2 * selected) * density);
+        }
+        if (tracking && fingerY >= 0) canvas.drawCircle(cx, fingerY, 9 * density, knob);
+    }
+
+    /** Draws a rail mark centred on (cx, cy) within about {@code r} of the centre. */
+    private void drawIcon(Canvas canvas, String icon, float cx, float cy, float r) {
+        shape.rewind();
+        switch (icon) {
+            case "music" -> {
+                // A beamed pair of notes.
+                float head = r * .32f;
+                canvas.drawOval(cx - r * .85f, cy + r * .35f, cx - r * .85f + head * 2.1f, cy + r * .35f + head * 1.7f, marks);
+                canvas.drawOval(cx + r * .1f, cy + r * .15f, cx + r * .1f + head * 2.1f, cy + r * .15f + head * 1.7f, marks);
+                strokes.setStrokeWidth(r * .2f);
+                float leftStem = cx - r * .85f + head * 2f, rightStem = cx + r * .1f + head * 2f;
+                canvas.drawLine(leftStem, cy + r * .55f, leftStem, cy - r * .7f, strokes);
+                canvas.drawLine(rightStem, cy + r * .35f, rightStem, cy - r * .9f, strokes);
+                strokes.setStrokeWidth(r * .34f);
+                canvas.drawLine(leftStem, cy - r * .7f, rightStem, cy - r * .9f, strokes);
+            }
+            case "signal" -> {
+                // An antenna with two waves on each side.
+                strokes.setStrokeWidth(r * .2f);
+                canvas.drawCircle(cx, cy - r * .2f, r * .2f, marks);
+                canvas.drawLine(cx, cy - r * .1f, cx, cy + r * .95f, strokes);
+                for (float radius : new float[]{r * .55f, r * .95f}) {
+                    arc.set(cx - radius, cy - r * .2f - radius, cx + radius, cy - r * .2f + radius);
+                    canvas.drawArc(arc, 140, 80, false, strokes);
+                    canvas.drawArc(arc, -40, 80, false, strokes);
+                }
+            }
+            case "star" -> {
+                for (int point = 0; point < 10; point++) {
+                    double angle = Math.PI / 5 * point - Math.PI / 2;
+                    float radius = point % 2 == 0 ? r : r * .45f;
+                    float x = cx + (float) Math.cos(angle) * radius, y = cy + r * .08f + (float) Math.sin(angle) * radius;
+                    if (point == 0) shape.moveTo(x, y);
+                    else shape.lineTo(x, y);
+                }
+                shape.close();
+                canvas.drawPath(shape, marks);
+            }
+            case "home" -> {
+                shape.moveTo(cx, cy - r * .95f);
+                shape.lineTo(cx + r, cy - r * .05f);
+                shape.lineTo(cx + r * .7f, cy - r * .05f);
+                shape.lineTo(cx + r * .7f, cy + r * .9f);
+                shape.lineTo(cx + r * .2f, cy + r * .9f);
+                shape.lineTo(cx + r * .2f, cy + r * .35f);
+                shape.lineTo(cx - r * .2f, cy + r * .35f);
+                shape.lineTo(cx - r * .2f, cy + r * .9f);
+                shape.lineTo(cx - r * .7f, cy + r * .9f);
+                shape.lineTo(cx - r * .7f, cy - r * .05f);
+                shape.lineTo(cx - r, cy - r * .05f);
+                shape.close();
+                canvas.drawPath(shape, marks);
+            }
+            case "add" -> {
+                // "+" inside a thin ring.
+                strokes.setStrokeWidth(r * .16f);
+                canvas.drawCircle(cx, cy, r * .95f, strokes);
+                strokes.setStrokeWidth(r * .2f);
+                canvas.drawLine(cx - r * .45f, cy, cx + r * .45f, cy, strokes);
+                canvas.drawLine(cx, cy - r * .45f, cx, cy + r * .45f, strokes);
+            }
+            default -> {
+                // Heart.
+                shape.moveTo(cx, cy + r * .9f);
+                shape.cubicTo(cx - r * 1.5f, cy - r * .1f, cx - r * .9f, cy - r * 1.25f, cx, cy - r * .45f);
+                shape.cubicTo(cx + r * .9f, cy - r * 1.25f, cx + r * 1.5f, cy - r * .1f, cx, cy + r * .9f);
+                shape.close();
+                canvas.drawPath(shape, marks);
+            }
+        }
+    }
+}

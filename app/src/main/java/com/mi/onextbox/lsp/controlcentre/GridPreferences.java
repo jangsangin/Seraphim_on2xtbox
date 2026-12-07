@@ -72,6 +72,16 @@ final class GridPreferences {
         preferences.edit().putInt("catalog_my_devices", size == null ? 0 : size.columns()).apply();
     }
 
+    /** Extra panels added with the page rail's "+" (0..4). */
+    int extraPanels() {
+        return Math.max(0, Math.min(PageRail.MAX_EXTRA_PANELS, preferences.getInt("rail_extra_panels", 0)));
+    }
+
+    void setExtraPanels(int count) {
+        preferences.edit().putInt("rail_extra_panels",
+                Math.max(0, Math.min(PageRail.MAX_EXTRA_PANELS, count))).apply();
+    }
+
     TileLayout.Span pluginSize(String id, TileLayout.Span fallback) {
         int columns = preferences.getInt("plugin_width_" + id, 0);
         return switch (columns) {

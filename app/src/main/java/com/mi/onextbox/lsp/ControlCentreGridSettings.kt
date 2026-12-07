@@ -11,6 +11,10 @@ internal object ControlCentreGridSettings {
     const val TILE_NAMES_KEY = PanelSettings.TILE_NAMES
     /** Folders open with wide two-column tiles; read live by the grid in SystemUI. */
     const val WIDE_FOLDERS_KEY = PanelSettings.WIDE_FOLDERS
+    /** Vertical page rail at the right edge of the Control Centre; read live by the grid in SystemUI. */
+    const val PAGE_RAIL_KEY = PanelSettings.PAGE_RAIL
+    /** Rail mark of each page (heart, music, ...), like favourites; read live by the grid in SystemUI. */
+    const val PAGE_RAIL_ICONS_KEY = PanelSettings.PAGE_RAIL_ICONS
 
     fun enabled(context: Context) = LspPreferenceStore.prefs(context).getBoolean(KEY, false)
     fun set(context: Context, enabled: Boolean) = put(context, KEY, enabled)
@@ -21,6 +25,18 @@ internal object ControlCentreGridSettings {
 
     fun wideFolders(context: Context) = LspPreferenceStore.prefs(context).getBoolean(WIDE_FOLDERS_KEY, false)
     fun setWideFolders(context: Context, enabled: Boolean) = put(context, WIDE_FOLDERS_KEY, enabled)
+
+    fun pageRail(context: Context) = LspPreferenceStore.prefs(context).getBoolean(PAGE_RAIL_KEY, false)
+    fun setPageRail(context: Context, enabled: Boolean) = put(context, PAGE_RAIL_KEY, enabled)
+
+    fun pageRailIcons(context: Context): List<String> =
+        PanelSettings.parseRailIcons(LspPreferenceStore.prefs(context).getString(PAGE_RAIL_ICONS_KEY, "") ?: "")
+
+    fun setPageRailIcons(context: Context, icons: List<String>) {
+        check(LspPreferenceStore.prefs(context).edit()
+            .putString(PAGE_RAIL_ICONS_KEY, PanelSettings.formatRailIcons(icons)).commit())
+        LspConfig.syncReadableState(context)
+    }
 
     private fun put(context: Context, key: String, value: Boolean) {
         check(LspPreferenceStore.prefs(context).edit().putBoolean(key, value).commit())
