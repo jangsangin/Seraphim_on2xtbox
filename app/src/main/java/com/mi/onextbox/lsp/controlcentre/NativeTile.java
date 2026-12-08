@@ -663,6 +663,20 @@ final class NativeTile implements TileSource {
         }
     }
 
+    /** The tile's fixed name (the one the stock tile catalog shows), not its changing state label. */
+    java.util.List<CharSequence> catalogLabels() {
+        java.util.List<CharSequence> labels = new java.util.ArrayList<>();
+        try {
+            CharSequence fixed = (CharSequence) api.getLabel.invoke(tile);
+            if (!TextUtils.isEmpty(fixed)) labels.add(fixed);
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            // Only the state label below.
+        }
+        CharSequence current = currentLabel();
+        if (!TextUtils.isEmpty(current)) labels.add(current);
+        return labels;
+    }
+
     /** A source of its own over the same stock tile (its own callback and listening owner). */
     NativeTile copy(Context context) {
         try {
