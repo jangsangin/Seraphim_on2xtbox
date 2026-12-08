@@ -125,6 +125,13 @@ final class NativePluginTile implements TileSource {
         return restoreCatalogDevice(api, recycler, model, new TileLayout.Span(width, 1));
     }
 
+    /** The width (2 or 4 columns) picked for the My Devices entry in the stock catalog, or 0. */
+    static int catalogWidth(Api api, Object info) throws ReflectiveOperationException {
+        if (api == null || info == null) return 0;
+        int width = (int) api.columns().invoke(api.size().invoke(info));
+        return width == 2 || width == 4 ? width : 0;
+    }
+
     static NativePluginTile restoreCatalogDevice(Api api, View recycler, Object model, TileLayout.Span size)
             throws ReflectiveOperationException {
         Class<?> modelType = model.getClass();
