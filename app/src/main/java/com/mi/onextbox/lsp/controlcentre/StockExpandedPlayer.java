@@ -377,7 +377,6 @@ final class StockExpandedPlayer extends FrameLayout {
     }
 
     private Object stockListener;
-    private boolean stockListenerLooked;
 
     /**
      * The output pill was tapped. The stock full-screen player hands this to its dialog controller, which
@@ -403,27 +402,14 @@ final class StockExpandedPlayer extends FrameLayout {
 
     /** The stock IClickListener: the dialog controller itself, or one it holds; null if none is found. */
     private Object stockListener() {
-        if (stockListenerLooked) return stockListener;
-        stockListenerLooked = true;
+        // Looked up again on each tap until found: the stock adapter only exists once the stock player was opened.
+        if (stockListener != null) return stockListener;
         Object controller = api.dialogController;
         StringBuilder outputMethods = new StringBuilder();
         if (controller != null) {
-            if (api.clickListener.isInstance(controller)) stockListener = controller;
-            for (Class<?> type = controller.getClass(); stockListener == null && type != null && type != Object.class;
-                    type = type.getSuperclass()) {
-                for (Field field : type.getDeclaredFields()) {
-                    try {
-                        field.setAccessible(true);
-                        Object value = field.get(controller);
-                        if (api.clickListener.isInstance(value)) {
-                            stockListener = value;
-                            break;
-                        }
-                    } catch (ReflectiveOperationException | RuntimeException skipped) {
-                        // Not readable: not the listener.
-                    }
-                }
-            }
+            // The controller itself, a field of it, or (as on ColorOS 16/17) the IClickListener that the
+            // controller gave to its own pager adapter: one level deeper.
+            stockListener = listenerIn(controller, 2, java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
             for (Method candidate : controller.getClass().getDeclaredMethods()) {
                 if (candidate.getName().toLowerCase(java.util.Locale.ROOT).contains("output")) {
                     if (outputMethods.length() > 0) outputMethods.append(", ");
@@ -435,6 +421,32 @@ final class StockExpandedPlayer extends FrameLayout {
                 + (stockListener != null ? stockListener.getClass().getName() : "not found")
                 + "; dialog controller output methods: " + (outputMethods.length() == 0 ? "none" : outputMethods), null);
         return stockListener;
+    }
+
+    private Object listenerIn(Object owner, int depth, java.util.Set<Object> seen) {
+        if (owner == null || !seen.add(owner)) return null;
+        if (api.clickListener.isInstance(owner) && !Proxy.isProxyClass(owner.getClass())) return owner;
+        if (depth == 0) return null;
+        for (Class<?> type = owner.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            if (type.getName().startsWith("java.") || type.getName().startsWith("android.")) break;
+            for (Field field : type.getDeclaredFields()) {
+                if (field.getType().isPrimitive() || java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+                try {
+                    field.setAccessible(true);
+                    Object value = field.get(owner);
+                    if (value == null || value instanceof View || value instanceof CharSequence) continue;
+                    Object found = listenerIn(value, depth - 1, seen);
+                    if (found != null) {
+                        moduleLog(Log.INFO, "Rail media: stock output listener found at " + type.getSimpleName()
+                                + "." + field.getName(), null);
+                        return found;
+                    }
+                } catch (ReflectiveOperationException | RuntimeException skipped) {
+                    // Not readable: not the listener.
+                }
+            }
+        }
+        return null;
     }
 
     private void openOutput() {
