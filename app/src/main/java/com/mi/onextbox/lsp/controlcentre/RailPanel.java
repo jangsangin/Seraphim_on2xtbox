@@ -193,6 +193,10 @@ final class RailPanel extends FrameLayout {
 
     void setViewportHeight(int height) { pager.setViewportHeight(height); }
 
+    /** Follows the stock rows' pull and rebound motion, like the main panel's grid. */
+    void mirrorVerticalRows(List<PanelAnimation.RowPose> rows, float cascade) { grid.mirrorVerticalRows(rows, cascade); }
+    void settleVerticalRows() { grid.settleVerticalRows(); }
+
     /** Bounds of this panel's tiles in panel coordinates, or false when it has none. */
     boolean contentBounds(android.graphics.RectF out) {
         if (!grid.pageContentBounds(pager.currentPage(), out)) return false;
