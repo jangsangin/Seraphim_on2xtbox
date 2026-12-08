@@ -175,6 +175,7 @@ final class StockExpandedPlayer extends FrameLayout {
     void setSelectedPanel(boolean selected) {
         if (this.selected == selected) return;
         this.selected = selected;
+        if (!selected) closeOutputPage("panel left");
         refreshMedia();
     }
 
@@ -191,6 +192,7 @@ final class StockExpandedPlayer extends FrameLayout {
 
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(refresh);
+        closeOutputPage("panel closed");
         if (attached) {
             attached = false;
             try {
@@ -425,6 +427,8 @@ final class StockExpandedPlayer extends FrameLayout {
      */
     private void stockOutputClick(Method method, Object[] args) {
         performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+        // 리노 wants only the output page, inside the rail's media panel, not the stock full-screen media dialog.
+        if (showOutputInPanel()) return;
         // A listener found in an earlier stock dialog belongs to a dialog that is gone now.
         stockListener = null;
         Object listener = stockListener();
@@ -440,84 +444,221 @@ final class StockExpandedPlayer extends FrameLayout {
             }
         }
         if (showOutputDetail()) return;
-        if (openStockDialogForOutput(method, args)) return;
         openOutput();
     }
 
+    /** The output page shown over this card, its stock detail view, and the stock page controller it came from. */
+    private FrameLayout outputPage;
+    private View outputDetail;
+    private Object outputController;
+    private boolean outputPageDescribed;
+
+    boolean outputShowing() { return outputPage != null; }
+
     /**
-     * The media output page only exists inside the stock full-screen media dialog, whose ViewDialogAdapter is
-     * the media dialog controller itself (createDialogView, getViewTag, onShow...). Show that dialog through the
-     * controller's view-dialog interactor, as the stock media tile does, then press its output button through
-     * the dialog's own listener once it is up: the stock dialog then moves to its output page.
+     * Shows ColorOS's own media output page (the device list the stock media dialog moves to) inside this card,
+     * without the stock full-screen media dialog. The page is the dialog controller's mediaOutputDetailAdapter
+     * (OplusMediaOutputPageController, a QS DetailAdapter): its createDetailView builds the stock page, which is
+     * put over the card here, with a close button; it closes again when the panel is left.
      */
-    private boolean openStockDialogForOutput(Method method, Object[] args) {
+    private boolean showOutputInPanel() {
+        if (outputPage != null) return true;
         Object controller = api.dialogController;
         if (controller == null) return false;
+        FrameLayout host = null;
         try {
-            Object interactor = ControlCentreModule.field(controller.getClass(), "viewDialogInteractor").get(controller);
-            if (interactor == null) return false;
-            Method show = null;
-            for (Method candidate : interactor.getClass().getMethods()) {
-                if (candidate.getName().equals("showDialog") && candidate.getParameterCount() == 1
-                        && candidate.getParameterTypes()[0].isInstance(controller)) show = candidate;
-            }
-            if (show == null) {
-                moduleLog(Log.INFO, "Rail media: the media dialog controller is not a view dialog here", null);
+            Object page = ControlCentreModule.field(controller.getClass(), "mediaOutputDetailAdapter").get(controller);
+            if (page == null) {
+                moduleLog(Log.INFO, "Rail media: no stock output page controller yet", null);
                 return false;
             }
-            View open = stockDialogOutput();
-            if (open != null && open.isShown()) {
-                moduleLog(Log.INFO, "Rail media: the stock media dialog is already open", null);
-            } else {
-                show.invoke(interactor, controller);
-                moduleLog(Log.INFO, "Rail media: opened the stock media dialog for its output page", null);
+            describeOutputPage(page);
+            Object switching = prepareSwitchingController(page);
+            host = new FrameLayout(getContext());
+            android.graphics.drawable.GradientDrawable backdrop = new android.graphics.drawable.GradientDrawable();
+            backdrop.setColor(0xF01C1C1E);
+            float dp = getResources().getDisplayMetrics().density;
+            backdrop.setCornerRadius(24 * dp);
+            host.setBackground(backdrop);
+            host.setClipToOutline(true);
+            host.setClickable(true);
+            Method create = page.getClass().getMethod("createDetailView", Context.class, ViewGroup.class, boolean.class);
+            create.setAccessible(true);
+            View detail = (View) create.invoke(page, getContext(), host, false);
+            if (detail == null) {
+                moduleLog(Log.INFO, "Rail media: the stock output page made no view", null);
+                return false;
             }
-            pressOutputWhenShown(method, args, 0);
+            if (detail.getParent() instanceof ViewGroup parent && parent != host) parent.removeView(detail);
+            if (detail.getParent() == null) host.addView(detail, new LayoutParams(-1, -1));
+            host.addView(closeButton(dp), new LayoutParams(Math.round(40 * dp), Math.round(40 * dp),
+                    android.view.Gravity.TOP | android.view.Gravity.END));
+            addView(host, new LayoutParams(-1, -1));
+            outputPage = host;
+            outputDetail = detail;
+            outputController = page;
+            invokeQuietly(page, "onStart");
+            moduleLog(Log.INFO, "Rail media: output page shown in the panel (" + detail.getClass().getName()
+                    + ", switching controller " + (switching == null ? "none" : switching.getClass().getSimpleName()) + ")", null);
+            host.post(() -> {
+                if (outputDetail == null) return;
+                StringBuilder parts = new StringBuilder();
+                listParts(outputDetail, parts, 0);
+                moduleLog(Log.INFO, "Rail media: output page " + outputDetail.getWidth() + "x" + outputDetail.getHeight()
+                        + " parts: " + parts, null);
+            });
             return true;
-        } catch (ReflectiveOperationException | RuntimeException error) {
-            moduleLog(Log.WARN, "Rail media: unable to open the stock media dialog", error);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            moduleLog(Log.WARN, "Rail media: unable to show the output page in the panel", error);
+            if (host != null && host.getParent() == this) removeView(host);
+            outputPage = null;
+            outputDetail = null;
+            outputController = null;
             return false;
         }
     }
 
+    private View closeButton(float dp) {
+        android.widget.ImageView close = new android.widget.ImageView(getContext());
+        close.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
+        close.setImageTintList(android.content.res.ColorStateList.valueOf(0xffffffff));
+        int pad = Math.round(8 * dp);
+        close.setPadding(pad, pad, pad, pad);
+        close.setContentDescription("close");
+        close.setOnClickListener(view -> {
+            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            closeOutputPage("close button");
+        });
+        return close;
+    }
+
+    void closeOutputPage(String why) {
+        if (outputPage == null) return;
+        FrameLayout host = outputPage;
+        View detail = outputDetail;
+        Object page = outputController;
+        outputPage = null;
+        outputDetail = null;
+        outputController = null;
+        if (page != null) invokeQuietly(page, "onStop");
+        // The stock media dialog builds this page again from the same controller: leave it no parent here.
+        if (detail != null && detail.getParent() == host) host.removeView(detail);
+        if (host.getParent() == this) removeView(host);
+        moduleLog(Log.INFO, "Rail media: output page closed (" + why + ")", null);
+    }
+
     /**
-     * Once the stock media dialog is up, press its own output pill (the same view the stock player has), so
-     * the stock click path moves the dialog to its output page. The dialog lives in the shade window, next to
-     * this card, so it is found from the window's root, outside this card.
+     * The page lists devices through its MediaSwitchingController, which the stock dialog sets for the playing
+     * app before it opens the page. If none is set, one is made for the playing app through a factory the page
+     * (or the dialog controller) holds.
      */
-    private void pressOutputWhenShown(Method method, Object[] args, int attempt) {
-        postDelayed(() -> {
-            View output = stockDialogOutput();
-            if (output == null || !output.isShown() || !output.isLaidOut()) {
-                if (attempt < 12) pressOutputWhenShown(method, args, attempt + 1);
-                else moduleLog(Log.INFO, "Rail media: the stock dialog's output button never appeared", null);
-                return;
+    private Object prepareSwitchingController(Object page) {
+        Object current = invokeQuietly(page, "getMediaSwitchingController");
+        if (current != null) return current;
+        try {
+            Object media = api.currentMedia();
+            if (media != null) lastMedia = media;
+            String target = lastMedia == null ? null : (String) api.packageName.invoke(lastMedia);
+            MediaSession.Token token = lastMedia == null ? null : (MediaSession.Token) api.sessionToken.invoke(lastMedia);
+            Method set = null;
+            for (Method method : page.getClass().getMethods()) {
+                if (method.getName().equals("setMediaSwitchingController") && method.getParameterCount() == 1) set = method;
             }
-            boolean clicked = output.performClick();
-            moduleLog(Log.INFO, "Rail media: pressed the stock dialog's output button after " + (attempt + 1) * 150
-                    + " ms (" + (clicked ? "handled" : "no click handler") + ")", null);
-        }, 150);
-    }
-
-    /** The output pill of the stock full-screen media dialog, if it is showing; never this card's own. */
-    private View stockDialogOutput() {
-        View root = getRootView();
-        if (root == null) return null;
-        int id = getResources().getIdentifier("oplus_media_panel_ll_output_switch", "id", "com.android.systemui");
-        if (id == 0) return null;
-        return findOutsideSelf(root, id);
-    }
-
-    private View findOutsideSelf(View view, int id) {
-        if (view == this) return null;
-        if (view.getId() == id && view.getVisibility() == VISIBLE) return view;
-        if (view instanceof ViewGroup group) {
-            for (int i = 0; i < group.getChildCount(); i++) {
-                View found = findOutsideSelf(group.getChildAt(i), id);
-                if (found != null) return found;
+            if (set == null) return null;
+            Class<?> wanted = set.getParameterTypes()[0];
+            for (Object owner : new Object[]{page, api.dialogController}) {
+                for (Class<?> type = owner.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+                    for (Field field : type.getDeclaredFields()) {
+                        if (field.getType().isPrimitive()) continue;
+                        field.setAccessible(true);
+                        Object factory = field.get(owner);
+                        if (factory == null) continue;
+                        if (isProvider(factory.getClass())) {
+                            // A dagger Provider/Lazy around the factory.
+                            factory = factory.getClass().getMethod("get").invoke(factory);
+                            if (factory == null) continue;
+                        }
+                        for (Method create : factory.getClass().getMethods()) {
+                            if (!create.getName().equals("create") || !wanted.isAssignableFrom(create.getReturnType())) continue;
+                            Class<?>[] params = create.getParameterTypes();
+                            Object[] args = new Object[params.length];
+                            boolean fillable = true;
+                            for (int i = 0; i < params.length; i++) {
+                                if (params[i] == String.class) args[i] = target;
+                                else if (params[i] == android.os.UserHandle.class) args[i] = android.os.Process.myUserHandle();
+                                else if (params[i] == MediaSession.Token.class) args[i] = token;
+                                else if (params[i] == boolean.class) args[i] = false;
+                                else if (params[i].isPrimitive()) fillable = false;
+                                else args[i] = null;
+                            }
+                            if (!fillable) continue;
+                            create.setAccessible(true);
+                            Object made = create.invoke(factory, args);
+                            if (made == null) continue;
+                            set.invoke(page, made);
+                            moduleLog(Log.INFO, "Rail media: made a media switching controller for " + target + " via "
+                                    + factory.getClass().getName() + ".create" + java.util.Arrays.toString(params), null);
+                            return made;
+                        }
+                    }
+                }
             }
+            moduleLog(Log.INFO, "Rail media: the output page has no media switching controller and no factory was found", null);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            moduleLog(Log.WARN, "Rail media: unable to make a media switching controller", error);
         }
         return null;
+    }
+
+    private static boolean isProvider(Class<?> type) {
+        for (Class<?> at = type; at != null && at != Object.class; at = at.getSuperclass()) {
+            for (Class<?> face : at.getInterfaces()) {
+                String name = face.getName();
+                if (name.equals("javax.inject.Provider") || name.equals("dagger.Lazy") || name.equals("dagger.internal.Provider")) return true;
+            }
+        }
+        return false;
+    }
+
+    private void describeOutputPage(Object page) {
+        if (outputPageDescribed) return;
+        outputPageDescribed = true;
+        StringBuilder fields = new StringBuilder();
+        for (Class<?> type = page.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+                try {
+                    field.setAccessible(true);
+                    Object value = field.get(page);
+                    if (fields.length() > 0) fields.append(", ");
+                    fields.append(field.getName()).append('=')
+                            .append(value == null ? "null" : value.getClass().getName());
+                } catch (ReflectiveOperationException | RuntimeException unreadable) {
+                    // Skip it.
+                }
+            }
+        }
+        moduleLog(Log.INFO, "Rail media: output page controller fields: " + fields, null);
+    }
+
+    private void listParts(View view, StringBuilder out, int depth) {
+        if (depth > 4 || out.length() > 1500) return;
+        if (out.length() > 0) out.append(", ");
+        out.append(viewName(view)).append(view.getVisibility() == VISIBLE ? "" : "(hidden)");
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) listParts(group.getChildAt(i), out, depth + 1);
+        }
+    }
+
+    private static Object invokeQuietly(Object owner, String name) {
+        try {
+            Method method = owner.getClass().getMethod(name);
+            method.setAccessible(true);
+            return method.invoke(owner);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            moduleLog(Log.WARN, "Rail media: " + owner.getClass().getSimpleName() + "." + name + " failed", error);
+            return null;
+        }
     }
 
     private boolean outputDetailDescribed;
@@ -785,6 +926,7 @@ final class StockExpandedPlayer extends FrameLayout {
         if (released) return;
         released = true;
         removeCallbacks(refresh);
+        closeOutputPage("panel released");
         removeAllViews();
         try {
             api.destroy.invoke(adapter);
