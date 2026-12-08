@@ -397,7 +397,89 @@ final class StockExpandedPlayer extends FrameLayout {
                 moduleLog(Log.WARN, "Rail media: stock output handler failed, using the broadcast", error);
             }
         }
+        if (showOutputDetail()) return;
         openOutput();
+    }
+
+    private boolean outputDetailDescribed;
+
+    /**
+     * ColorOS shows media output as a control-centre detail page: the media dialog controller keeps it in
+     * mediaOutputDetailAdapter (OplusMediaOutputPageController, a QS detail adapter). The stock listener only
+     * exists while the stock full-screen dialog is open, so the detail page is shown here directly, through
+     * whichever of its dialog provider, dialog supply or the controller's view-dialog interactor has a
+     * show method that takes it.
+     */
+    private boolean showOutputDetail() {
+        Object controller = api.dialogController;
+        if (controller == null) return false;
+        try {
+            Object page = ControlCentreModule.field(controller.getClass(), "mediaOutputDetailAdapter").get(controller);
+            if (page == null) return false;
+            java.util.List<Object> hosts = new java.util.ArrayList<>();
+            for (String getter : new String[]{"getDialogProvider", "getQSDialogSupply"}) {
+                try {
+                    Object host = page.getClass().getMethod(getter).invoke(page);
+                    if (host != null) hosts.add(host);
+                } catch (ReflectiveOperationException | RuntimeException missing) {
+                    // Not on this firmware.
+                }
+            }
+            try {
+                Object interactor = ControlCentreModule.field(controller.getClass(), "viewDialogInteractor").get(controller);
+                if (interactor != null) hosts.add(interactor);
+            } catch (ReflectiveOperationException | RuntimeException missing) {
+                // Not on this firmware.
+            }
+            for (Object host : hosts) {
+                for (Class<?> type = host.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+                    for (Method method : type.getDeclaredMethods()) {
+                        String name = method.getName().toLowerCase(java.util.Locale.ROOT);
+                        if (!name.startsWith("show") || method.getParameterCount() == 0) continue;
+                        Class<?>[] params = method.getParameterTypes();
+                        if (!params[0].isInstance(page)) continue;
+                        Object[] args = new Object[params.length];
+                        args[0] = page;
+                        boolean fillable = true;
+                        for (int i = 1; i < params.length; i++) {
+                            if (params[i] == boolean.class) args[i] = false;
+                            else if (params[i] == int.class) args[i] = 0;
+                            else if (params[i] == long.class) args[i] = 0L;
+                            else if (params[i] == float.class) args[i] = 0f;
+                            else if (params[i].isPrimitive()) fillable = false;
+                            else if (View.class.isAssignableFrom(params[i])) args[i] = findOutput(this);
+                            else args[i] = null;
+                        }
+                        if (!fillable) continue;
+                        method.setAccessible(true);
+                        method.invoke(host, args);
+                        moduleLog(Log.INFO, "Rail media: output detail shown via " + host.getClass().getName() + "."
+                                + method.getName() + java.util.Arrays.toString(params), null);
+                        return true;
+                    }
+                }
+            }
+            if (!outputDetailDescribed) {
+                outputDetailDescribed = true;
+                for (Object host : hosts) {
+                    StringBuilder methods = new StringBuilder();
+                    for (Method method : host.getClass().getMethods()) {
+                        if (method.getDeclaringClass() == Object.class) continue;
+                        if (methods.length() > 0) methods.append(", ");
+                        methods.append(method.getName()).append(java.util.Arrays.toString(method.getParameterTypes()));
+                    }
+                    moduleLog(Log.INFO, "Rail media: output detail host " + host.getClass().getName() + " methods: " + methods, null);
+                }
+                StringBuilder types = new StringBuilder();
+                for (Class<?> type = page.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+                    types.append(type.getName()).append(java.util.Arrays.toString(type.getInterfaces())).append(' ');
+                }
+                moduleLog(Log.INFO, "Rail media: no show method takes the output page; page types: " + types, null);
+            }
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            moduleLog(Log.WARN, "Rail media: unable to show the output detail page", error);
+        }
+        return false;
     }
 
     /** The stock IClickListener: the dialog controller itself, or one it holds; null if none is found. */
