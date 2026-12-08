@@ -465,8 +465,13 @@ final class StockExpandedPlayer extends FrameLayout {
                 moduleLog(Log.INFO, "Rail media: the media dialog controller is not a view dialog here", null);
                 return false;
             }
-            show.invoke(interactor, controller);
-            moduleLog(Log.INFO, "Rail media: opened the stock media dialog for its output page", null);
+            View open = stockDialogOutput();
+            if (open != null && open.isShown()) {
+                moduleLog(Log.INFO, "Rail media: the stock media dialog is already open", null);
+            } else {
+                show.invoke(interactor, controller);
+                moduleLog(Log.INFO, "Rail media: opened the stock media dialog for its output page", null);
+            }
             pressOutputWhenShown(method, args, 0);
             return true;
         } catch (ReflectiveOperationException | RuntimeException error) {
@@ -475,24 +480,44 @@ final class StockExpandedPlayer extends FrameLayout {
         }
     }
 
+    /**
+     * Once the stock media dialog is up, press its own output pill (the same view the stock player has), so
+     * the stock click path moves the dialog to its output page. The dialog lives in the shade window, next to
+     * this card, so it is found from the window's root, outside this card.
+     */
     private void pressOutputWhenShown(Method method, Object[] args, int attempt) {
         postDelayed(() -> {
-            stockListener = null;
-            Object listener = stockListener();
-            if (listener == null) {
+            View output = stockDialogOutput();
+            if (output == null || !output.isShown() || !output.isLaidOut()) {
                 if (attempt < 12) pressOutputWhenShown(method, args, attempt + 1);
-                else moduleLog(Log.INFO, "Rail media: the stock dialog never gave an output listener", null);
+                else moduleLog(Log.INFO, "Rail media: the stock dialog's output button never appeared", null);
                 return;
             }
-            try {
-                Method target = listener.getClass().getMethod(method.getName(), method.getParameterTypes());
-                target.setAccessible(true);
-                target.invoke(listener, args);
-                moduleLog(Log.INFO, "Rail media: pressed output in the stock dialog after " + (attempt + 1) * 150 + " ms", null);
-            } catch (ReflectiveOperationException | RuntimeException error) {
-                moduleLog(Log.WARN, "Rail media: stock dialog output press failed", error);
-            }
+            boolean clicked = output.performClick();
+            moduleLog(Log.INFO, "Rail media: pressed the stock dialog's output button after " + (attempt + 1) * 150
+                    + " ms (" + (clicked ? "handled" : "no click handler") + ")", null);
         }, 150);
+    }
+
+    /** The output pill of the stock full-screen media dialog, if it is showing; never this card's own. */
+    private View stockDialogOutput() {
+        View root = getRootView();
+        if (root == null) return null;
+        int id = getResources().getIdentifier("oplus_media_panel_ll_output_switch", "id", "com.android.systemui");
+        if (id == 0) return null;
+        return findOutsideSelf(root, id);
+    }
+
+    private View findOutsideSelf(View view, int id) {
+        if (view == this) return null;
+        if (view.getId() == id && view.getVisibility() == VISIBLE) return view;
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = findOutsideSelf(group.getChildAt(i), id);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     private boolean outputDetailDescribed;
