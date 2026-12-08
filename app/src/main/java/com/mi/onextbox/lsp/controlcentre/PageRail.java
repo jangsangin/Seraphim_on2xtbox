@@ -284,6 +284,9 @@ final class PageRail extends View {
     /** "+" held long enough: lifting the finger on it adds a panel. */
     private boolean pendingAdd;
 
+    /** How far the finger's emphasis has moved onto "+" (0 to 1). */
+    private float addFocus;
+
     private void onLongPress() {
         if (!tracking || movedAway || trackedItem < 0 || trackedItem >= items.size()) return;
         Item item = items.get(trackedItem);
@@ -326,6 +329,10 @@ final class PageRail extends View {
         waveY += (waveTarget - waveY) * waveFollow;
         if (Math.abs(waveTarget - waveY) > .5f) settling = true;
         float strength = Math.min(1, Math.max(0, scrub));
+        // With the finger on "+", only "+" grows: the shown panel's mark gives its emphasis up meanwhile.
+        boolean onAdd = tracking && trackedItem >= 0 && trackedItem < count && current.get(trackedItem).kind() == Kind.ADD;
+        addFocus += ((onAdd ? 1 : 0) - addFocus) * follow;
+        if (Math.abs((onAdd ? 1 : 0) - addFocus) > .01f) settling = true;
 
         for (int i = 0; i < count; i++) {
             Item item = current.get(i);
@@ -333,7 +340,7 @@ final class PageRail extends View {
                     : 1 - Math.max(0, Math.min(1, Math.abs(shownProgress(progress) - item.panel())));
             emphasis[i] += (target - emphasis[i]) * follow;
             if (Math.abs(target - emphasis[i]) > .01f) settling = true;
-            float selected = emphasis[i];
+            float selected = item.kind() == Kind.ADD ? addFocus : emphasis[i] * (1 - addFocus);
             float cy = first + step() * i;
             float lift = wave(cy - waveY) * strength;
             int alpha = Math.round(115 + (255 - 115) * selected);
