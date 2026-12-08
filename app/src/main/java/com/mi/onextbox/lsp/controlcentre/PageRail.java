@@ -393,21 +393,58 @@ final class PageRail extends View {
         else lastFrame = 0;
     }
 
+    private final android.graphics.Matrix noteMatrix = new android.graphics.Matrix();
+    private final Path notePath = new Path();
+    private float noteR = -1, noteX, noteY;
+
+    /**
+     * The double note of the stock "nothing playing" cover, drawn in a 24-unit box like the stock vector:
+     * heads tilted by about 20 degrees, stems on their right side and a beam that climbs to the right.
+     */
+    private void drawStockNote(Canvas canvas, float cx, float cy, float r) {
+        if (r != noteR || cx != noteX || cy != noteY) {
+            noteR = r;
+            noteX = cx;
+            noteY = cy;
+            notePath.rewind();
+            Path head = new Path();
+            RectF oval = new RectF();
+            float[][] heads = {{6.9f, 18.6f}, {16.9f, 16.2f}};
+            for (float[] at : heads) {
+                oval.set(at[0] - 3.5f, at[1] - 2.6f, at[0] + 3.5f, at[1] + 2.6f);
+                head.rewind();
+                head.addOval(oval, Path.Direction.CW);
+                noteMatrix.setRotate(-20, at[0], at[1]);
+                head.transform(noteMatrix);
+                notePath.addPath(head);
+            }
+            // Stems on the right edge of each head.
+            notePath.addRect(9.3f, 6.6f, 10.9f, 18.2f, Path.Direction.CW);
+            notePath.addRect(19.3f, 4.2f, 20.9f, 15.8f, Path.Direction.CW);
+            // The beam, a little thicker than the stems and sloping up to the right.
+            notePath.moveTo(9.3f, 5.6f);
+            notePath.lineTo(20.9f, 2.4f);
+            notePath.lineTo(20.9f, 5.6f);
+            notePath.lineTo(9.3f, 8.8f);
+            notePath.close();
+            float scale = r * 2 / 24f;
+            noteMatrix.setTranslate(-13.9f, -11.6f);
+            noteMatrix.postScale(scale, scale);
+            noteMatrix.postTranslate(cx, cy);
+            notePath.transform(noteMatrix);
+            notePath.setFillType(Path.FillType.WINDING);
+        }
+        canvas.drawPath(notePath, marks);
+    }
+
     /** Draws a rail mark centred on (cx, cy) within about {@code r} of the centre. */
     private void drawIcon(Canvas canvas, String icon, float cx, float cy, float r) {
         shape.rewind();
         switch (icon) {
             case "music" -> {
-                // A beamed pair of notes.
-                float head = r * .32f;
-                canvas.drawOval(cx - r * .85f, cy + r * .35f, cx - r * .85f + head * 2.1f, cy + r * .35f + head * 1.7f, marks);
-                canvas.drawOval(cx + r * .1f, cy + r * .15f, cx + r * .1f + head * 2.1f, cy + r * .15f + head * 1.7f, marks);
-                strokes.setStrokeWidth(r * .2f);
-                float leftStem = cx - r * .85f + head * 2f, rightStem = cx + r * .1f + head * 2f;
-                canvas.drawLine(leftStem, cy + r * .55f, leftStem, cy - r * .7f, strokes);
-                canvas.drawLine(rightStem, cy + r * .35f, rightStem, cy - r * .9f, strokes);
-                strokes.setStrokeWidth(r * .34f);
-                canvas.drawLine(leftStem, cy - r * .7f, rightStem, cy - r * .9f, strokes);
+                // The stock media cover's own double note (ic_oplus_media_panel_cover_default's glyph):
+                // tilted oval heads, thin stems and a thick beam rising to the right.
+                drawStockNote(canvas, cx, cy, r);
             }
             case "signal" -> {
                 // An antenna with two waves on each side.
