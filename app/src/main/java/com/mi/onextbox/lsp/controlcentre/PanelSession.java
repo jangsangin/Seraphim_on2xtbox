@@ -350,6 +350,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             activate();
             updateRail(adding, horizontalSwipe, editing, locked);
             grid.refreshPluginHosts(root.isShown() && tilePanel.isShown(), editing);
+            // A rail panel's plug-in cards (My Devices) are mounted the same way, or they stay blank.
+            for (RailPanel panel : railPanels) panel.refreshPluginHosts(root.isShown() && tilePanel.isShown(), editing);
             reportGridStatus(locked ? "active on lock screen" : "active");
             grid.setListening(root.isShown() && tilePanel.isShown());
             if (root.isShown()) mirrorVerticalRows(editing, resting);
@@ -551,6 +553,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         markedItems.clear();
         for (View part : markedParts.keySet()) part.setOnTouchListener(null);
         markedParts.clear();
+        unhookCatalogLists();
     }
 
     private void markCatalog(View view) {
@@ -582,8 +585,126 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             return;
         }
         if (view instanceof ViewGroup group) {
+            if (isList(group)) hookCatalogList(group);
             for (int i = 0; i < group.getChildCount(); i++) markCatalog(group.getChildAt(i));
         }
+    }
+
+    // ---- Catalog taps, taken at the list itself ----
+    //
+    // A tap on an entry's own view can be lost: the stock list rebinds entries and sets its own touch handling,
+    // and a main-panel tile's entry is disabled, so the stock catalog refuses it. An item touch listener on the
+    // list sees every touch before the entries do, whatever the entries are doing.
+
+    private final Map<ViewGroup, Object> hookedLists = new java.util.HashMap<>();
+
+    private void hookCatalogList(ViewGroup list) {
+        if (hookedLists.containsKey(list)) return;
+        try {
+            Class<?> listenerType = null;
+            for (Class<?> type = list.getClass(); type != null && listenerType == null; type = type.getSuperclass()) {
+                if (type.getName().equals("androidx.recyclerview.widget.RecyclerView")) {
+                    listenerType = type.getClassLoader().loadClass("androidx.recyclerview.widget.RecyclerView$OnItemTouchListener");
+                }
+            }
+            if (listenerType == null) return;
+            float[] down = new float[2];
+            View[] downChild = new View[1];
+            Object listener = java.lang.reflect.Proxy.newProxyInstance(listenerType.getClassLoader(),
+                    new Class<?>[]{listenerType}, (proxy, method, args) -> {
+                        switch (method.getName()) {
+                            case "onInterceptTouchEvent" -> {
+                                return catalogListTouch((ViewGroup) args[0], (android.view.MotionEvent) args[1], down, downChild);
+                            }
+                            case "hashCode" -> { return System.identityHashCode(proxy); }
+                            case "equals" -> { return proxy == args[0]; }
+                            case "toString" -> { return "RailCatalogTouch"; }
+                            default -> { return null; }
+                        }
+                    });
+            list.getClass().getMethod("addOnItemTouchListener", listenerType).invoke(list, listener);
+            hookedLists.put(list, listener);
+            catalogLog("Rail catalog: watching taps on list " + list.getClass().getSimpleName());
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            hookedLists.put(list, null);
+            catalogLog("Rail catalog: list taps unavailable: " + unavailable);
+        }
+    }
+
+    private boolean catalogListTouch(ViewGroup list, android.view.MotionEvent event, float[] down, View[] downChild) {
+        if (catalogPanel < 0) return false;
+        switch (event.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_DOWN -> {
+                down[0] = event.getX();
+                down[1] = event.getY();
+                downChild[0] = childUnder(list, event.getX(), event.getY());
+                return false;
+            }
+            case android.view.MotionEvent.ACTION_UP -> {
+                View child = downChild[0];
+                downChild[0] = null;
+                if (child == null || Math.hypot(event.getX() - down[0], event.getY() - down[1]) >= dp(12)) return false;
+                if (childUnder(list, event.getX(), event.getY()) != child) return false;
+                String spec = listItemSpec(child);
+                String label = entryLabel(child);
+                boolean inPanel = spec != null ? panelSpecs.contains(spec) : label != null && panelLabels.contains(label);
+                String mainSpec = spec != null ? (mainSpecs.contains(spec) ? spec : null)
+                        : label == null ? null : mainByLabel.get(label);
+                if (inPanel) {
+                    catalogLog("Rail catalog: tap '" + label + "' already in panel");
+                    return true;
+                }
+                if (mainSpec == null) return false;
+                catalogLog("Rail catalog: tap '" + label + "' adds main-panel tile " + mainSpec);
+                child.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+                addSpecToRailPanel(mainSpec);
+                return true;
+            }
+            case android.view.MotionEvent.ACTION_CANCEL -> downChild[0] = null;
+            default -> { }
+        }
+        return false;
+    }
+
+    private static View childUnder(ViewGroup list, float x, float y) {
+        for (int i = list.getChildCount() - 1; i >= 0; i--) {
+            View child = list.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE) continue;
+            float left = child.getX(), top = child.getY();
+            if (x >= left && x < left + child.getWidth() && y >= top && y < top + child.getHeight()) return child;
+        }
+        return null;
+    }
+
+    /** The tile name shown in a catalog entry: its first non-empty text. */
+    private static String entryLabel(View view) {
+        if (view instanceof android.widget.TextView text && text.getText() != null && text.getText().length() > 0) {
+            return text.getText().toString();
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                String label = entryLabel(group.getChildAt(i));
+                if (label != null) return label;
+            }
+        }
+        return null;
+    }
+
+    private void unhookCatalogLists() {
+        for (var entry : hookedLists.entrySet()) {
+            if (entry.getValue() == null) continue;
+            try {
+                for (Method method : entry.getKey().getClass().getMethods()) {
+                    if (method.getName().equals("removeOnItemTouchListener") && method.getParameterCount() == 1) {
+                        method.invoke(entry.getKey(), entry.getValue());
+                        break;
+                    }
+                }
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // The list is gone with the catalog.
+            }
+        }
+        hookedLists.clear();
     }
 
     /** The tile spec of a catalog list entry, read from its RecyclerView view holder's bound data, or null. */
@@ -1414,6 +1535,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (!active) return;
         active = false;
         grid.refreshPluginHosts(false, stockEditing);
+        for (RailPanel panel : railPanels) panel.refreshPluginHosts(false, stockEditing);
         swipeBound = false;
         nativeHorizontalSwipe = false;
         tilePanel.removeView(scroll);

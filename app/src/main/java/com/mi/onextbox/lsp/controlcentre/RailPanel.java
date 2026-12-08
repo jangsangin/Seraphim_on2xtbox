@@ -49,6 +49,8 @@ final class RailPanel extends FrameLayout {
         grid = new TileGrid(context, new GridPreferences(layout), this::remove, springApi, null, null,
                 isLocked, requestUnlock, stockLoader, folderHost);
         pager = new TileGrid.Pager(context);
+        // Outside edit mode the stock tiles keep the slide from the pager; this pager takes sideways slides itself.
+        pager.setPagesOverTiles(true);
         pager.addView(grid, new FrameLayout.LayoutParams(-1, -2));
         addView(pager, new LayoutParams(-1, -1));
 
@@ -102,6 +104,8 @@ final class RailPanel extends FrameLayout {
     }
 
     List<String> ids() { return List.copyOf(ids); }
+
+    void refreshPluginHosts(boolean mounted, boolean stockEditing) { grid.refreshPluginHosts(mounted, stockEditing); }
 
     /** Takes the saved tile list over when it differs (another catalog pass may have saved it). */
     boolean syncIds(List<String> saved) {
