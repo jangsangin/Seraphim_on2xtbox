@@ -385,6 +385,8 @@ final class StockExpandedPlayer extends FrameLayout {
      */
     private void stockOutputClick(Method method, Object[] args) {
         performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+        // A listener found in an earlier stock dialog belongs to a dialog that is gone now.
+        stockListener = null;
         Object listener = stockListener();
         if (listener != null) {
             try {
@@ -398,7 +400,59 @@ final class StockExpandedPlayer extends FrameLayout {
             }
         }
         if (showOutputDetail()) return;
+        if (openStockDialogForOutput(method, args)) return;
         openOutput();
+    }
+
+    /**
+     * The media output page only exists inside the stock full-screen media dialog, whose ViewDialogAdapter is
+     * the media dialog controller itself (createDialogView, getViewTag, onShow...). Show that dialog through the
+     * controller's view-dialog interactor, as the stock media tile does, then press its output button through
+     * the dialog's own listener once it is up: the stock dialog then moves to its output page.
+     */
+    private boolean openStockDialogForOutput(Method method, Object[] args) {
+        Object controller = api.dialogController;
+        if (controller == null) return false;
+        try {
+            Object interactor = ControlCentreModule.field(controller.getClass(), "viewDialogInteractor").get(controller);
+            if (interactor == null) return false;
+            Method show = null;
+            for (Method candidate : interactor.getClass().getMethods()) {
+                if (candidate.getName().equals("showDialog") && candidate.getParameterCount() == 1
+                        && candidate.getParameterTypes()[0].isInstance(controller)) show = candidate;
+            }
+            if (show == null) {
+                moduleLog(Log.INFO, "Rail media: the media dialog controller is not a view dialog here", null);
+                return false;
+            }
+            show.invoke(interactor, controller);
+            moduleLog(Log.INFO, "Rail media: opened the stock media dialog for its output page", null);
+            pressOutputWhenShown(method, args, 0);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            moduleLog(Log.WARN, "Rail media: unable to open the stock media dialog", error);
+            return false;
+        }
+    }
+
+    private void pressOutputWhenShown(Method method, Object[] args, int attempt) {
+        postDelayed(() -> {
+            stockListener = null;
+            Object listener = stockListener();
+            if (listener == null) {
+                if (attempt < 12) pressOutputWhenShown(method, args, attempt + 1);
+                else moduleLog(Log.INFO, "Rail media: the stock dialog never gave an output listener", null);
+                return;
+            }
+            try {
+                Method target = listener.getClass().getMethod(method.getName(), method.getParameterTypes());
+                target.setAccessible(true);
+                target.invoke(listener, args);
+                moduleLog(Log.INFO, "Rail media: pressed output in the stock dialog after " + (attempt + 1) * 150 + " ms", null);
+            } catch (ReflectiveOperationException | RuntimeException error) {
+                moduleLog(Log.WARN, "Rail media: stock dialog output press failed", error);
+            }
+        }, 150);
     }
 
     private boolean outputDetailDescribed;
