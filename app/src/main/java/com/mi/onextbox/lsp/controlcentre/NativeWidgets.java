@@ -748,6 +748,102 @@ final class NativeWidgets {
         }
     }
 
+    /**
+     * The brightness and volume sliders as one 2x2 card, like the stock "밝기 및 볼륨" card: on an extra rail panel
+     * they are added, moved and removed together. The main panel keeps them as two tiles of their own.
+     */
+    static final class SliderCard implements TileSource {
+        private final Slider brightness, volume;
+        private final Context context;
+        private final int gap;
+
+        SliderCard(Api api, Context context, Object model, SliderPair pair) {
+            this.context = context;
+            brightness = new Slider(api, context, model, true, pair).removableCard();
+            volume = new Slider(api, context, model, false, pair).removableCard();
+            gap = Math.round(12 * context.getResources().getDisplayMetrics().density);
+        }
+
+        @Override public String id() { return SystemControls.SLIDER_SPEC; }
+        @Override public TileLayout.Span defaultSize() { return TileLayout.Span.LARGE; }
+        @Override public TileLayout.Span allowedSize(TileLayout.Span proposed) { return TileLayout.Span.LARGE; }
+        @Override public List<TileLayout.Span> resizeSizes() { return List.of(TileLayout.Span.LARGE); }
+        @Override public boolean removable() { return true; }
+        @Override public boolean nativeTouch(TileLayout.Span span) { return true; }
+        @Override public boolean nativeTouchOnKeyguard() { return true; }
+
+        @Override public View createView(TileLayout.Span span) {
+            View bright = brightness.createView(TileLayout.Span.TALL);
+            if (bright == null) return null;
+            View sound = volume.createView(TileLayout.Span.TALL);
+            if (sound == null) {
+                brightness.releaseView(bright);
+                return null;
+            }
+            return new Pair(bright, sound, gap);
+        }
+
+        @Override public void start(Consumer<State> observer) {
+            brightness.start(state -> { });
+            volume.start(state -> { });
+            String language = context.getResources().getConfiguration().getLocales().get(0).getLanguage();
+            String label = language.equals("ko") ? "밝기 및 볼륨"
+                    : NativeTile.localized(context, "Brightness and volume", "Яркость и громкость");
+            observer.accept(new State(label, "", null, "☀︎", 0xff434b55, 1, false, false));
+        }
+
+        @Override public void stop() {
+            brightness.stop();
+            volume.stop();
+        }
+
+        @Override public void releaseView(View view) {
+            if (!(view instanceof Pair pair)) return;
+            pair.removeAllViews();
+            brightness.releaseView(pair.first);
+            volume.releaseView(pair.second);
+        }
+
+        void setRadius(View view, float radius, boolean squircle) {
+            if (!(view instanceof Pair pair)) return;
+            brightness.setRadius(pair.first, radius, squircle);
+            volume.setRadius(pair.second, radius, squircle);
+        }
+
+        /** The two slider frames side by side, with the grid's gap between them. */
+        private static final class Pair extends ViewGroup {
+            final View first, second;
+            private final int gap;
+
+            Pair(View first, View second, int gap) {
+                super(first.getContext());
+                this.first = first;
+                this.second = second;
+                this.gap = gap;
+                setClipChildren(false);
+                setClipToPadding(false);
+                addView(first);
+                addView(second);
+            }
+
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int width = MeasureSpec.getSize(widthSpec), height = MeasureSpec.getSize(heightSpec);
+                int half = Math.max(0, (width - gap) / 2);
+                int exact = MeasureSpec.EXACTLY;
+                first.measure(MeasureSpec.makeMeasureSpec(half, exact), MeasureSpec.makeMeasureSpec(height, exact));
+                second.measure(MeasureSpec.makeMeasureSpec(half, exact), MeasureSpec.makeMeasureSpec(height, exact));
+                setMeasuredDimension(width, height);
+            }
+
+            @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                int width = right - left, height = bottom - top;
+                int half = Math.max(0, (width - gap) / 2);
+                first.layout(0, 0, half, height);
+                second.layout(width - half, 0, width, height);
+            }
+        }
+    }
+
     private record HorizontalSliderMaterial(Object manager, Method background, Method fill, Method stroke) {
         static HorizontalSliderMaterial resolve(ClassLoader loader) {
             try {
