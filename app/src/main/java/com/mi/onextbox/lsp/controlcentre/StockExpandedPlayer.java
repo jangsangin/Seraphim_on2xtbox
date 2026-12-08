@@ -82,10 +82,42 @@ final class StockExpandedPlayer extends FrameLayout {
             }));
         }
 
+        private String lastChoice;
+
+        /**
+         * The media to show: the first one that is playing, else the first active one, else the first. The
+         * sorted set can put a paused or resumable player first while another app plays the next song.
+         */
         private Object currentMedia() throws ReflectiveOperationException {
             Iterable<?> entries = (Iterable<?>) sortedMedia.invoke(mediaPlayerData);
-            var iterator = entries.iterator();
-            return iterator.hasNext() ? sortKeyData.invoke(iterator.next()) : null;
+            Object first = null, active = null, playing = null;
+            int count = 0;
+            for (Object entry : entries) {
+                Object data = sortKeyData.invoke(entry);
+                if (data == null) continue;
+                count++;
+                if (first == null) first = data;
+                if (active == null && flag(data, "getActive")) active = data;
+                if (playing == null && flag(data, "isPlaying")) playing = data;
+            }
+            Object chosen = playing != null ? playing : active != null ? active : first;
+            String choice = chosen == null ? "none" : packageName.invoke(chosen) + (chosen == playing ? " (playing)"
+                    : chosen == active ? " (active)" : " (first)") + " of " + count;
+            if (!choice.equals(lastChoice)) {
+                lastChoice = choice;
+                com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
+                        "Rail media: showing " + choice, null);
+            }
+            return chosen;
+        }
+
+        private static boolean flag(Object data, String getter) {
+            try {
+                Object value = data.getClass().getMethod(getter).invoke(data);
+                return Boolean.TRUE.equals(value);
+            } catch (ReflectiveOperationException | RuntimeException missing) {
+                return false;
+            }
         }
     }
 
@@ -170,17 +202,25 @@ final class StockExpandedPlayer extends FrameLayout {
         super.onDetachedFromWindow();
     }
 
+    private int refreshFailures;
+
     private void refreshMedia() {
         removeCallbacks(refresh);
-        if (!attached || !selected || released) return;
+        if (!attached || released) return;
         try {
             bindMedia();
+            if (refreshFailures > 0) {
+                moduleLog(Log.INFO, "Rail media: card refresh works again after " + refreshFailures + " failures", null);
+                refreshFailures = 0;
+            }
         } catch (ReflectiveOperationException | RuntimeException error) {
-            moduleLog(Log.WARN, "Rail media: unable to refresh card", error);
-            return;
+            // A failed bind (for example while the player switches to the next song) used to end the refresh
+            // loop for good: the panel then kept the old song, or none, until it was shown again. Keep trying.
+            if (refreshFailures++ % 20 == 0) moduleLog(Log.WARN, "Rail media: unable to refresh card", error);
         }
-        ensureOutputButton();
-        postDelayed(refresh, 750);
+        if (selected) ensureOutputButton();
+        // On screen it follows the song closely; off screen it still keeps up, so it is right when shown.
+        postDelayed(refresh, selected ? 750 : 2000);
     }
 
     private void bindMedia() throws ReflectiveOperationException {
