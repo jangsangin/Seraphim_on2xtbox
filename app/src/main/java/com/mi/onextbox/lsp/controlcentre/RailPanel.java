@@ -49,6 +49,8 @@ final class RailPanel extends FrameLayout {
         grid = new TileGrid(context, new GridPreferences(layout), this::remove, springApi, null, null,
                 isLocked, requestUnlock, stockLoader, folderHost);
         pager = new TileGrid.Pager(context);
+        // Outside edit mode the stock tiles keep the slide from the pager; this pager takes sideways slides itself.
+        pager.setPagesOverTiles(true);
         pager.addView(grid, new FrameLayout.LayoutParams(-1, -2));
         addView(pager, new LayoutParams(-1, -1));
 

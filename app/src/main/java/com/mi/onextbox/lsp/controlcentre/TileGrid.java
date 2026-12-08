@@ -2714,6 +2714,11 @@ final class TileGrid extends ViewGroup {
         private float downX, downY;
         private long downTime = -1;
         private boolean paging, catalogOpen, shadeSwipe, editorGestureLocked, nativeGesture;
+
+        /** An extra rail panel's own pager: sideways slides page even when they start on a stock tile. */
+        private boolean pagesOverTiles;
+
+        void setPagesOverTiles(boolean pages) { pagesOverTiles = pages; }
         private int viewportHeight;
         private boolean draggableControl, controlGestureLocked;
         // A horizontal slide that starts on the ringer selector belongs to the selector alone: it must
@@ -3231,6 +3236,19 @@ final class TileGrid extends ViewGroup {
                 raw.offsetLocation(event.getRawX() - event.getX(), event.getRawY() - event.getY());
                 velocityTracker.addMovement(raw);
                 raw.recycle();
+            }
+            if (pagesOverTiles && !paging && !editorGestureLocked && !controlGestureLocked && ringerSource == null
+                    && event.getActionMasked() == MotionEvent.ACTION_MOVE && wantsPageSwipe(event)) {
+                // A stock tile under the finger asks its parents not to intercept, so onInterceptTouchEvent never
+                // sees the slide outside edit mode. Take the sideways slide here: the tile gets a cancel, and the
+                // rest of the gesture comes to onTouchEvent.
+                paging = true;
+                MotionEvent cancel = MotionEvent.obtain(event);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+                movePage(event);
+                return true;
             }
             boolean handled = super.dispatchTouchEvent(event);
             if (event.getActionMasked() == MotionEvent.ACTION_UP || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
