@@ -105,7 +105,7 @@ final class RailPanel extends FrameLayout {
      * panel; without it the stock pager could take the slide and the panel would not turn its page.
      */
     boolean wantsPageSwipe(android.view.MotionEvent event) {
-        return touchable && !touchesBlocked && (pager.startsBackSlide(event) || pager.wantsPageSwipe(event));
+        return touchable && !touchesBlocked && (pager.startsPageSlide(event) || pager.wantsPageSwipe(event));
     }
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {

@@ -2720,6 +2720,8 @@ final class TileGrid extends ViewGroup {
         private boolean pagesOverTiles;
         /** This rail panel's slide was kept from the parents (requestDisallowInterceptTouchEvent) in this gesture. */
         private boolean slideClaimed;
+        /** The cancel sent to the tiles when a slide starts: not this pager's own end of the slide. */
+        private boolean cancellingChildren;
 
         void setPagesOverTiles(boolean pages) { pagesOverTiles = pages; }
         private int viewportHeight;
@@ -3263,12 +3265,12 @@ final class TileGrid extends ViewGroup {
                 raw.recycle();
             }
             if (pagesOverTiles && !slideClaimed && !editorGestureLocked && ringerSource == null
-                    && (paging || startsBackSlide(event)) && getParent() != null) {
+                    && (paging || startsPageSlide(event)) && getParent() != null) {
                 // On a tile the stock tile itself keeps the parents off the slide; on an empty spot nothing does,
-                // and the stock shade pager took a slide back (its notifications direction). Keep it off here.
+                // and a parent took the slide. Keep the parents off it here.
                 slideClaimed = true;
                 getParent().requestDisallowInterceptTouchEvent(true);
-                RailPanel.trace("Rail: extra panel claims the slide back from page " + page);
+                RailPanel.trace("Rail: extra panel claims the sideways slide on page " + page);
             }
             if (pagesOverTiles && !paging && !editorGestureLocked && !controlGestureLocked && ringerSource == null
                     && event.getActionMasked() == MotionEvent.ACTION_MOVE && wantsPageSwipe(event)) {
@@ -3282,7 +3284,14 @@ final class TileGrid extends ViewGroup {
                 paging = true;
                 MotionEvent cancel = MotionEvent.obtain(event);
                 cancel.setAction(MotionEvent.ACTION_CANCEL);
-                super.dispatchTouchEvent(cancel);
+                // With no tile under the finger (an empty spot) the cancel comes back to this pager's own
+                // onTouchEvent, which ended the slide at once: every move snapped back to the page it started on.
+                cancellingChildren = true;
+                try {
+                    super.dispatchTouchEvent(cancel);
+                } finally {
+                    cancellingChildren = false;
+                }
                 cancel.recycle();
                 movePage(event);
                 return true;
@@ -3311,16 +3320,17 @@ final class TileGrid extends ViewGroup {
         }
 
         /**
-         * A slide back to the previous page has begun (sideways towards the start, not yet past the slop). The stock
-         * shade pager takes that same direction (back to the notifications) at its own, shorter slop, so a rail
-         * panel claims it before this pager's own slop is reached.
+         * A sideways slide that can turn this panel's page has begun (not yet past the slop). On an empty spot no
+         * stock tile keeps the parents off it, and the stock shade pager takes sideways slides at its own, shorter
+         * slop: a rail panel claims the slide from the start, either way.
          */
-        boolean startsBackSlide(MotionEvent event) {
-            if (catalogOpen || downTime != event.getDownTime() || page <= 0 || nativeGesture) return false;
+        boolean startsPageSlide(MotionEvent event) {
+            if (catalogOpen || downTime != event.getDownTime() || nativeGesture) return false;
             if (paging) return true;
             if (event.getActionMasked() != MotionEvent.ACTION_MOVE || event.getPointerCount() != 1) return false;
             float x = event.getRawX() - downX, y = event.getRawY() - downY;
-            return x > 0 && x >= Math.abs(y);
+            if (Math.abs(x) < slop / 3f || Math.abs(x) < Math.abs(y)) return false;
+            return x < 0 ? page + 1 < grid().pageCount : page > 0;
         }
 
         boolean wantsPageSwipe(MotionEvent event) {
@@ -3378,6 +3388,7 @@ final class TileGrid extends ViewGroup {
         }
 
         @Override public boolean onTouchEvent(MotionEvent event) {
+            if (cancellingChildren) return true;
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_MOVE -> {
                     if (!paging && !editorGestureLocked && !controlGestureLocked && ringerSource == null
