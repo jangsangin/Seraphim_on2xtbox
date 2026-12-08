@@ -31,13 +31,13 @@ final class RailPanel extends FrameLayout {
     private final TextView addTiles, emptyHint;
     private final Consumer<List<String>> save;
     private final Map<String, TileSource> sources = new HashMap<>();
-    private final java.util.function.Supplier<TileSource> mediaFactory;
+    private final java.util.function.Function<String, TileSource> mediaFactory;
     private final List<String> ids;
     private Map<String, NativeTile> available = Map.of();
     private boolean editing;
 
     RailPanel(Context context, SharedPreferences layout, List<String> ids, Consumer<List<String>> save,
-              java.util.function.Supplier<TileSource> mediaFactory,
+              java.util.function.Function<String, TileSource> mediaFactory,
               ResizeSpring.Api springApi, BooleanSupplier isLocked, Runnable requestUnlock,
               ClassLoader stockLoader, FrameLayout folderHost) {
         super(context);
@@ -110,14 +110,20 @@ final class RailPanel extends FrameLayout {
     void refresh(Map<String, NativeTile> stock) {
         available = stock;
         List<TileSource> shown = new ArrayList<>();
+        java.util.Set<String> keep = new java.util.HashSet<>(ids);
         for (String id : ids) {
-            if (SystemControls.MEDIA_SPEC.equals(id)) {
-                TileSource media = sources.get(id);
-                if (media == null && mediaFactory != null) {
-                    media = mediaFactory.get();
-                    if (media != null) sources.put(id, media);
+            List<String> special = specialKeys(id);
+            if (special != null) {
+                // The stock-only cards (media, brightness and volume, My Devices) are views of their own.
+                for (String key : special) {
+                    keep.add(key);
+                    TileSource source = sources.get(key);
+                    if (source == null && mediaFactory != null) {
+                        source = mediaFactory.apply(key);
+                        if (source != null) sources.put(key, source);
+                    }
+                    if (source != null) shown.add(source);
                 }
-                if (media != null) shown.add(media);
                 continue;
             }
             NativeTile main = stock.get(id);
@@ -130,9 +136,18 @@ final class RailPanel extends FrameLayout {
             }
             shown.add(own);
         }
-        sources.keySet().retainAll(ids);
+        sources.keySet().retainAll(keep);
         grid.submit(shown);
         emptyHint.setVisibility(shown.isEmpty() && !editing ? VISIBLE : GONE);
+    }
+
+    /** The source keys of a stock-only card, or null for an ordinary tile. */
+    static List<String> specialKeys(String id) {
+        if (SystemControls.SLIDER_SPEC.equals(id)) {
+            return List.of(SystemControls.SLIDER_SPEC + "/brightness", SystemControls.SLIDER_SPEC + "/volume");
+        }
+        if (SystemControls.MEDIA_SPEC.equals(id) || NativePluginTile.DEVICE_SPEC.equals(id)) return List.of(id);
+        return null;
     }
 
     void sync(PanelSettings.Appearance appearance, boolean wideFolders, boolean tileNames, boolean locked,
@@ -169,6 +184,8 @@ final class RailPanel extends FrameLayout {
     }
 
     private void remove(String id) {
+        // Either slider removes the brightness and volume card it belongs to.
+        if (id.startsWith(SystemControls.SLIDER_SPEC + "/")) id = SystemControls.SLIDER_SPEC;
         if (!ids.remove(id)) return;
         save.accept(ids());
         refresh(available);

@@ -685,7 +685,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         gridPreferences.saveRailPanels(panels);
         if (catalogPanel < railPanels.size()) railPanels.get(catalogPanel).addTile(spec, railTiles());
         catalogLog("Rail catalog: added " + spec + " to extra panel " + catalogPanel
-                + (railTiles().containsKey(spec) ? "" : " (no tile could be made for it)"));
+                + (railTiles().containsKey(spec) || RailPanel.specialKeys(spec) != null ? "" : " (no tile could be made for it)"));
         NativeTile added = railTiles().get(spec);
         if (added != null) for (CharSequence label : added.catalogLabels()) panelLabels.add(label.toString());
         panelSpecs.add(spec);
@@ -1100,7 +1100,17 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     /** Every stock quick tile a rail panel can show, also those the main panel does not have. */
     private Map<String, NativeTile> railTiles() {
         if (railTilePool == null) railTilePool = new RailTilePool(api.tileApi, other.getContext());
-        return railTilePool.tiles(stockTiles());
+        Map<String, NativeTile> main = stockTiles();
+        Map<String, NativeTile> tiles = railTilePool.tiles(main);
+        // A tile a rail panel picked from the catalog may be in no stock list (an app's own tile): make it by spec.
+        for (List<String> ids : gridPreferences.railPanels()) {
+            for (String id : ids) {
+                if (tiles.containsKey(id) || RailPanel.specialKeys(id) != null) continue;
+                NativeTile tile = railTilePool.tile(id, main);
+                if (tile != null) tiles.put(id, tile);
+            }
+        }
+        return tiles;
     }
 
     private final List<View> fadedHeader = new ArrayList<>();
@@ -1199,12 +1209,34 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     private RailPanel createRailPanel(int index, List<String> ids) {
         RailPanel panel = new RailPanel(root.getContext(), railLayout(index), ids, saved -> saveRailPanels(),
-                () -> new NativeWidgets.Media(api.widgets, api.tileApi, stub, other.getContext()),
+                railCards(),
                 api.resize, this::isLockScreenShowing, this::requestUnlock, api.controller.getClassLoader(), root);
         railPanels.add(panel);
         scroll.addPanelView(panel);
         panel.refresh(railTiles());
         return panel;
+    }
+
+    /** Makes a rail panel's stock-only cards: media, the brightness and volume sliders, and My Devices. */
+    private java.util.function.Function<String, TileSource> railCards() {
+        NativeWidgets.SliderPair[] pair = new NativeWidgets.SliderPair[1];
+        return key -> {
+            Context context = other.getContext();
+            if (SystemControls.MEDIA_SPEC.equals(key)) return new NativeWidgets.Media(api.widgets, api.tileApi, stub, context);
+            if (key.startsWith(SystemControls.SLIDER_SPEC + "/")) {
+                if (pair[0] == null) pair[0] = NativeWidgets.SliderPair.create(api.widgets, context, model);
+                return new NativeWidgets.Slider(api.widgets, context, model, key.endsWith("/brightness"), pair[0]);
+            }
+            if (NativePluginTile.DEVICE_SPEC.equals(key) && api.pluginTiles != null) {
+                try {
+                    return NativePluginTile.restoreCatalogDevice(api.pluginTiles, personal, model,
+                            new TileLayout.Span(4, 1));
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                    catalogLog("Rail catalog: My Devices card unavailable: " + unavailable);
+                }
+            }
+            return null;
+        };
     }
 
     private void ensureRailPanels() {
