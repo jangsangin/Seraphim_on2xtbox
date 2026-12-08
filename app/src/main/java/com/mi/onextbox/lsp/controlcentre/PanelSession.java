@@ -480,10 +480,12 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private final java.util.Set<String> mainSpecs = new java.util.HashSet<>();
     private final java.util.Set<String> panelSpecs = new java.util.HashSet<>();
     private long lastMarks;
-    private final Runnable lateMarks = () -> {
-        if (catalogMarker == null || closed) return;
-        lastMarks = android.os.SystemClock.uptimeMillis();
-        markCatalog(this.root.getRootView());
+    private final Runnable lateMarks = new Runnable() {
+        @Override public void run() {
+            if (catalogMarker == null || closed) return;
+            lastMarks = android.os.SystemClock.uptimeMillis();
+            markCatalog(root.getRootView());
+        }
     };
     private boolean loggedSpecMatch;
     private final java.util.Set<String> loggedEntries = new java.util.HashSet<>();
