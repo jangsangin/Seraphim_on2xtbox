@@ -20,6 +20,8 @@ public final class PanelSettings {
     public static final String WIDE_FOLDERS = "systemui_control_centre_grid_wide_folders";
     /** Show the stock tile names under the compact tiles (and under folder members); absent means on. */
     public static final String TILE_NAMES = "systemui_control_centre_grid_tile_names";
+    /** Tiles act on the lock screen (tap, long press, folders) without the unlock screen; absent means off. */
+    public static final String LOCK_SCREEN_ACTIONS = "systemui_control_centre_grid_lock_screen_actions";
     /** Vertical page rail (heart and dots) at the right edge that jumps between grid pages; absent means off. */
     public static final String PAGE_RAIL = "systemui_control_centre_grid_page_rail";
     /**

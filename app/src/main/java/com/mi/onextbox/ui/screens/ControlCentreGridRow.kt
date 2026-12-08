@@ -25,6 +25,7 @@ internal fun ControlCentreGridRow() {
     var enabled by remember { mutableStateOf(ControlCentreGridSettings.enabled(context)) }
     var tileNames by remember { mutableStateOf(ControlCentreGridSettings.tileNames(context)) }
     var wideFolders by remember { mutableStateOf(ControlCentreGridSettings.wideFolders(context)) }
+    var lockScreenActions by remember { mutableStateOf(ControlCentreGridSettings.lockScreenActions(context)) }
     var pageRail by remember { mutableStateOf(ControlCentreGridSettings.pageRail(context)) }
     var railIcons by remember { mutableStateOf(ControlCentreGridSettings.pageRailIcons(context)) }
     SettingsToggleRow(
@@ -57,6 +58,18 @@ internal fun ControlCentreGridRow() {
         onCheckedChange = { on ->
             wideFolders = on
             scope.launch { withContext(Dispatchers.IO) { ControlCentreGridSettings.setWideFolders(context, on) } }
+        },
+        hasDividerAbove = true,
+        hasDividerBelow = true,
+    )
+    SettingsDivider()
+    SettingsToggleRow(
+        title = stringResource(R.string.control_centre_grid_lock_screen_actions_title),
+        summary = stringResource(R.string.control_centre_grid_lock_screen_actions_summary),
+        checked = lockScreenActions,
+        onCheckedChange = { on ->
+            lockScreenActions = on
+            scope.launch { withContext(Dispatchers.IO) { ControlCentreGridSettings.setLockScreenActions(context, on) } }
         },
         hasDividerAbove = true,
         hasDividerBelow = true,

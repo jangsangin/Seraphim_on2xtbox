@@ -11,6 +11,8 @@ internal object ControlCentreGridSettings {
     const val TILE_NAMES_KEY = PanelSettings.TILE_NAMES
     /** Folders open with wide two-column tiles; read live by the grid in SystemUI. */
     const val WIDE_FOLDERS_KEY = PanelSettings.WIDE_FOLDERS
+    /** Tiles act on the lock screen without the unlock screen; read live by the grid in SystemUI. */
+    const val LOCK_SCREEN_ACTIONS_KEY = PanelSettings.LOCK_SCREEN_ACTIONS
     /** Vertical page rail at the right edge of the Control Centre; read live by the grid in SystemUI. */
     const val PAGE_RAIL_KEY = PanelSettings.PAGE_RAIL
     /** Rail mark of each page (heart, music, ...), like favourites; read live by the grid in SystemUI. */
@@ -25,6 +27,10 @@ internal object ControlCentreGridSettings {
 
     fun wideFolders(context: Context) = LspPreferenceStore.prefs(context).getBoolean(WIDE_FOLDERS_KEY, false)
     fun setWideFolders(context: Context, enabled: Boolean) = put(context, WIDE_FOLDERS_KEY, enabled)
+
+    fun lockScreenActions(context: Context) =
+        LspPreferenceStore.prefs(context).getBoolean(LOCK_SCREEN_ACTIONS_KEY, false)
+    fun setLockScreenActions(context: Context, enabled: Boolean) = put(context, LOCK_SCREEN_ACTIONS_KEY, enabled)
 
     fun pageRail(context: Context) = LspPreferenceStore.prefs(context).getBoolean(PAGE_RAIL_KEY, false)
     fun setPageRail(context: Context, enabled: Boolean) = put(context, PAGE_RAIL_KEY, enabled)
