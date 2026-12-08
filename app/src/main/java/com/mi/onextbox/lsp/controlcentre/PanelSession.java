@@ -459,8 +459,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             catalogPanel = -1;
             root.post(() -> {
                 if (closed || panel >= railPanels.size()) return;
-                int index = scroll.panelOfView(railPanels.get(panel));
-                if (index >= 0) scroll.showPanelAfterLayout(index);
+                // By the panel's view, not its index: the index is only known once the edit-mode grid settles.
+                catalogLog("Rail catalog: closed, back to extra panel " + panel);
+                scroll.showViewAfterLayout(railPanels.get(panel));
             });
         }
     }
@@ -537,6 +538,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             return true;
         };
         catalogObserver.addOnPreDrawListener(catalogMarker);
+        catalogSession = this;
     }
 
     private void stopCatalogMarks() {
@@ -554,6 +556,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         for (View part : markedParts.keySet()) part.setOnTouchListener(null);
         markedParts.clear();
         unhookCatalogLists();
+        if (catalogSession == this) catalogSession = null;
+        classDownList = null;
+        classDownChild[0] = null;
     }
 
     private void markCatalog(View view) {
@@ -570,6 +575,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             }
             boolean inPanel = panelSpecs.contains(spec);
             if (inPanel || mainSpecs.contains(spec)) markItem(view, inPanel, inPanel ? null : spec);
+            else unmarkItem(view);
             if (loggedEntries.add(spec)) catalogLog("Rail catalog: entry " + spec + (inPanel ? " in panel"
                     : mainSpecs.contains(spec) ? " main only" : " in neither"));
             return;
@@ -585,6 +591,14 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             return;
         }
         if (view instanceof ViewGroup group) {
+            if (group.getClass().getName().contains("RecyclerView")) {
+                boolean list = isList(group);
+                if (loggedEntries.add("list:" + System.identityHashCode(group))) {
+                    catalogLog("Rail catalog: list " + group.getClass().getName() + " id=" + viewIdName(group)
+                            + " isList=" + list);
+                }
+                hookListClass(group);
+            }
             if (isList(group)) hookCatalogList(group);
             for (int i = 0; i < group.getChildCount(); i++) markCatalog(group.getChildAt(i));
         }
@@ -628,6 +642,78 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             hookedLists.put(list, null);
             catalogLog("Rail catalog: list taps unavailable: " + unavailable);
+        }
+    }
+
+    // ---- Catalog taps, taken by the list class itself ----
+    //
+    // A second way in, for when the item touch listener above never gets added or called: the list's own
+    // onInterceptTouchEvent (androidx RecyclerView), hooked once per class. It sees every touch on the list before
+    // its entries do, and only acts while a catalog opened from an extra panel is on screen.
+
+    private static final java.util.Set<Class<?>> hookedListClasses = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static volatile PanelSession catalogSession;
+    private final float[] classDown = new float[2];
+    private final View[] classDownChild = new View[1];
+    private ViewGroup classDownList;
+
+    private void hookListClass(ViewGroup list) {
+        Class<?> base = null;
+        for (Class<?> type = list.getClass(); type != null && base == null; type = type.getSuperclass()) {
+            if (type.getName().equals("androidx.recyclerview.widget.RecyclerView")) base = type;
+        }
+        if (base == null || !hookedListClasses.add(base)) return;
+        try {
+            Method intercept = base.getDeclaredMethod("onInterceptTouchEvent", android.view.MotionEvent.class);
+            intercept.setAccessible(true);
+            com.mi.onextbox.lsp.compat.ModernHotReloadSession.INSTANCE.install(intercept, chain -> {
+                PanelSession session = catalogSession;
+                if (session != null && chain.getThisObject() instanceof ViewGroup view
+                        && chain.getArg(0) instanceof android.view.MotionEvent event) {
+                    try {
+                        if (session.catalogClassTouch(view, event)) return true;
+                    } catch (RuntimeException failed) {
+                        com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.WARN, ControlCentreModule.TAG,
+                                "Rail catalog: list tap failed", failed);
+                    }
+                }
+                return chain.proceed();
+            });
+            catalogLog("Rail catalog: hooked taps of list class " + base.getName() + " (" + list.getClass().getName() + ")");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            catalogLog("Rail catalog: list class taps unavailable: " + unavailable);
+        }
+    }
+
+    private boolean catalogClassTouch(ViewGroup list, android.view.MotionEvent event) {
+        if (catalogPanel < 0 || closed || !isCatalogList(list)) return false;
+        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) classDownList = list;
+        else if (list != classDownList) return false;
+        boolean taken = catalogListTouch(list, event, classDown, classDownChild);
+        if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP && !taken && classDown[0] >= 0) {
+            catalogLog("Rail catalog: list tap left to the catalog");
+        }
+        return taken;
+    }
+
+    /** The stock catalog's tile list (all_tile_rv), not some other list on screen. */
+    private static boolean isCatalogList(ViewGroup list) {
+        String id = viewIdName(list);
+        if (id != null) return id.equals("all_tile_rv");
+        try {
+            Object adapter = list.getClass().getMethod("getAdapter").invoke(list);
+            return adapter != null && adapter.getClass().getSimpleName().equals("PreviewTileAdapter");
+        } catch (ReflectiveOperationException | RuntimeException unknown) {
+            return false;
+        }
+    }
+
+    private static String viewIdName(View view) {
+        if (view.getId() == View.NO_ID) return null;
+        try {
+            return view.getResources().getResourceEntryName(view.getId());
+        } catch (RuntimeException noName) {
+            return null;
         }
     }
 
@@ -725,6 +811,15 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                     field.setAccessible(true);
                     Object value = field.get(holder);
                     if (value == null || value instanceof View || value instanceof CharSequence) continue;
+                    // The holder's bound data is a GridData around the tile preview (seen in the catalog dump).
+                    if (value.getClass().getSimpleName().equals("GridData")) {
+                        try {
+                            Object inner = value.getClass().getMethod("getData").invoke(value);
+                            if (inner != null) value = inner;
+                        } catch (ReflectiveOperationException | RuntimeException noData) {
+                            // Read the wrapper itself.
+                        }
+                    }
                     String spec = catalogSpec(value);
                     if (spec != null && (mainSpecs.contains(spec) || panelSpecs.contains(spec) || spec.startsWith("custom("))) return spec;
                 } catch (ReflectiveOperationException | RuntimeException unreadable) {
@@ -957,8 +1052,22 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     boolean wantsGridSwipe(MotionEvent event) {
         return active && (railMounted && rail.ownsGesture(event)
-                || grid.hasFolderTouch(event) || scroll.wantsPageSwipe(event));
+                || grid.hasFolderTouch(event) || scroll.wantsPageSwipe(event) || railPanelWantsSwipe(event));
     }
+
+    /** The extra rail panel on screen turns its own pages: the stock shade pager must leave that slide alone. */
+    private boolean railPanelWantsSwipe(MotionEvent event) {
+        if (!railMounted || !scroll.showsPanelView()) return false;
+        View shown = scroll.viewOfPanel(scroll.currentPanel());
+        if (!(shown instanceof RailPanel panel) || !panel.wantsPageSwipe(event)) return false;
+        if (event.getActionMasked() == MotionEvent.ACTION_MOVE && !loggedRailSwipe) {
+            loggedRailSwipe = true;
+            catalogLog("Rail: extra panel keeps its sideways slide from the shade pager");
+        }
+        return true;
+    }
+
+    private boolean loggedRailSwipe;
 
     void setNativeHorizontalSwipe(boolean activeSwipe) {
         nativeHorizontalSwipe = activeSwipe;
