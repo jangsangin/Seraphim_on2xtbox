@@ -75,20 +75,25 @@ final class PageRail extends View {
     }
 
     /** Width of the rail's touch area. */
-    static int widthDp() { return 68; }
+    // Wide enough for the active mark to step well left of the finger while scrubbing (stock reference); the marks
+    // still rest at the same place (16dp from the right edge), and touches left of them pass through to the tiles.
+    static int widthDp() { return 112; }
 
     /** Where the marks rest, from the rail's left edge; the session centres this in the gutter. */
-    static int restMarkDp() { return 52; }
+    static int restMarkDp() { return 96; }
 
     /**
      * While the finger is on the rail the marks step left to {@code SCRUB_MARK_DP}; the marks near the finger
      * bulge further left and grow, like a wave that follows the finger, over a soft glow of the same shape.
      */
-    private static final float SCRUB_MARK_DP = 40, DOT_DP = 60, WAVE_DP = 30, GLOW_DP = 30, GLOW_BULGE_DP = 22;
-    /** While the finger is on the rail, every mark steps this far left; the active one further (WAVE_DP). */
-    private static final float TOUCH_SHIFT_DP = 6;
-    /** How much the active mark grows while scrubbing: large enough to reach over the shrunk panel's edge. */
-    private static final float ACTIVE_GROWTH_DP = 8;
+    private static final float SCRUB_MARK_DP = 40, DOT_DP = 60, WAVE_DP = 35, GLOW_DP = 30, GLOW_BULGE_DP = 22;
+    /**
+     * While the finger is on the rail, every mark steps this far left and grows, out from under the finger (in
+     * the stock reference they sit about 40dp from the screen's edge); the active one goes further (WAVE_DP) and
+     * grows more, reaching over the shrunk panel's edge.
+     */
+    private static final float TOUCH_SHIFT_DP = 24, TOUCH_GROWTH_DP = 5.5f;
+    private static final float ACTIVE_GROWTH_DP = 4.5f;
     private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path glowShape = new Path();
     private float waveY = -1;
@@ -353,7 +358,7 @@ final class PageRail extends View {
             // The marks stay in place; only the active panel's mark moves left and grows while scrolling.
             float active = selected * strength;
             float x = markX - TOUCH_SHIFT_DP * density * strength - WAVE_DP * density * active;
-            float size = (6.5f + 1.5f * selected + ACTIVE_GROWTH_DP * active) * density;
+            float size = (6.5f + 1.5f * selected + TOUCH_GROWTH_DP * strength + ACTIVE_GROWTH_DP * active) * density;
             String icon = iconOf(item);
             boolean armed = item.panel() >= 0 && item.panel() == pendingDelete
                     || item.kind() == Kind.ADD && pendingAdd;
@@ -361,7 +366,7 @@ final class PageRail extends View {
                 // An armed mark (red delete, blue add) has the same size and place whichever it is: that of the
                 // fully active mark.
                 x = markX - (TOUCH_SHIFT_DP + WAVE_DP) * density * strength;
-                size = (6.5f + 1.5f + ACTIVE_GROWTH_DP * strength) * density;
+                size = (6.5f + 1.5f + (TOUCH_GROWTH_DP + ACTIVE_GROWTH_DP) * strength) * density;
             }
             if (item.panel() >= 0 && item.panel() == pendingDelete) {
                 // Marked for removal: a red disc with a cross; lifting the finger here removes the panel.
