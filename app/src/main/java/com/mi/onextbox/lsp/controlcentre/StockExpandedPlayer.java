@@ -192,6 +192,41 @@ final class StockExpandedPlayer extends FrameLayout {
         }
         lastMedia = media;
         bound = true;
+        post(this::logHiddenParts);
+    }
+
+    /**
+     * Writes which parts of the stock card are hidden after a bind (for example the media output button),
+     * with whether media is playing, so a missing button can be traced from the LSPosed log.
+     */
+    private void logHiddenParts() {
+        StringBuilder hidden = new StringBuilder();
+        collectHidden(this, hidden);
+        String app = "none";
+        try {
+            if (lastMedia != null) app = String.valueOf(api.packageName.invoke(lastMedia));
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            app = "?";
+        }
+        moduleLog(Log.INFO, "Rail media: card bound, media app=" + app + ", hidden parts: "
+                + (hidden.length() == 0 ? "none" : hidden), null);
+    }
+
+    private void collectHidden(View view, StringBuilder out) {
+        if (view != this && view.getVisibility() != VISIBLE && view.getId() != View.NO_ID) {
+            String name;
+            try {
+                name = getResources().getResourceEntryName(view.getId());
+            } catch (RuntimeException unnamed) {
+                name = "#" + Integer.toHexString(view.getId());
+            }
+            if (out.length() > 0) out.append(", ");
+            out.append(name).append(view.getVisibility() == GONE ? "(gone)" : "(invisible)");
+            return;
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) collectHidden(group.getChildAt(i), out);
+        }
     }
 
     private void openOutput() {
