@@ -125,7 +125,7 @@ final class StockExpandedPlayer extends FrameLayout {
         holder = api.createHolder.invoke(adapter, this, 0);
         Object listener = Proxy.newProxyInstance(api.clickListener.getClassLoader(), new Class<?>[]{api.clickListener},
                 (proxy, method, args) -> switch (method.getName()) {
-                    case "onMediaOutputClick" -> { openOutput(); yield null; }
+                    case "onMediaOutputClick" -> { stockOutputClick(method, args); yield null; }
                     case "hashCode" -> System.identityHashCode(proxy);
                     case "equals" -> proxy == args[0];
                     case "toString" -> "Rail media output";
@@ -340,6 +340,8 @@ final class StockExpandedPlayer extends FrameLayout {
      * Writes which parts of the stock card are hidden after a bind (for example the media output button),
      * with whether media is playing, so a missing button can be traced from the LSPosed log.
      */
+    private String lastBoundLine;
+
     private void logHiddenParts() {
         StringBuilder hidden = new StringBuilder();
         collectHidden(this, hidden);
@@ -349,8 +351,12 @@ final class StockExpandedPlayer extends FrameLayout {
         } catch (ReflectiveOperationException | RuntimeException ignored) {
             app = "?";
         }
-        moduleLog(Log.INFO, "Rail media: card bound, media app=" + app + ", hidden parts: "
-                + (hidden.length() == 0 ? "none" : hidden), null);
+        String line = "Rail media: card bound, media app=" + app + ", hidden parts: "
+                + (hidden.length() == 0 ? "none" : hidden);
+        // The card is bound again on every progress update: write the line only when it says something new.
+        if (line.equals(lastBoundLine)) return;
+        lastBoundLine = line;
+        moduleLog(Log.INFO, line, null);
     }
 
     private void collectHidden(View view, StringBuilder out) {
@@ -368,6 +374,67 @@ final class StockExpandedPlayer extends FrameLayout {
         if (view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) collectHidden(group.getChildAt(i), out);
         }
+    }
+
+    private Object stockListener;
+    private boolean stockListenerLooked;
+
+    /**
+     * The output pill was tapped. The stock full-screen player hands this to its dialog controller, which
+     * opens ColorOS's own output panel; the plain SystemUI broadcast only closed the shade on ColorOS. So the
+     * stock listener is found and given the same call; the broadcast is only the fallback.
+     */
+    private void stockOutputClick(Method method, Object[] args) {
+        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+        Object listener = stockListener();
+        if (listener != null) {
+            try {
+                Method target = listener.getClass().getMethod(method.getName(), method.getParameterTypes());
+                target.setAccessible(true);
+                target.invoke(listener, args);
+                moduleLog(Log.INFO, "Rail media: output tap handed to the stock " + listener.getClass().getSimpleName(), null);
+                return;
+            } catch (ReflectiveOperationException | RuntimeException error) {
+                moduleLog(Log.WARN, "Rail media: stock output handler failed, using the broadcast", error);
+            }
+        }
+        openOutput();
+    }
+
+    /** The stock IClickListener: the dialog controller itself, or one it holds; null if none is found. */
+    private Object stockListener() {
+        if (stockListenerLooked) return stockListener;
+        stockListenerLooked = true;
+        Object controller = api.dialogController;
+        StringBuilder outputMethods = new StringBuilder();
+        if (controller != null) {
+            if (api.clickListener.isInstance(controller)) stockListener = controller;
+            for (Class<?> type = controller.getClass(); stockListener == null && type != null && type != Object.class;
+                    type = type.getSuperclass()) {
+                for (Field field : type.getDeclaredFields()) {
+                    try {
+                        field.setAccessible(true);
+                        Object value = field.get(controller);
+                        if (api.clickListener.isInstance(value)) {
+                            stockListener = value;
+                            break;
+                        }
+                    } catch (ReflectiveOperationException | RuntimeException skipped) {
+                        // Not readable: not the listener.
+                    }
+                }
+            }
+            for (Method candidate : controller.getClass().getDeclaredMethods()) {
+                if (candidate.getName().toLowerCase(java.util.Locale.ROOT).contains("output")) {
+                    if (outputMethods.length() > 0) outputMethods.append(", ");
+                    outputMethods.append(candidate.getName()).append(java.util.Arrays.toString(candidate.getParameterTypes()));
+                }
+            }
+        }
+        moduleLog(Log.INFO, "Rail media: stock output listener "
+                + (stockListener != null ? stockListener.getClass().getName() : "not found")
+                + "; dialog controller output methods: " + (outputMethods.length() == 0 ? "none" : outputMethods), null);
+        return stockListener;
     }
 
     private void openOutput() {
@@ -401,15 +468,12 @@ final class StockExpandedPlayer extends FrameLayout {
      * and make it open the output dialog.
      */
     private void setUpStockOutput(View output) {
-        output.setOnClickListener(view -> {
-            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
-            openOutput();
-        });
-        output.setClickable(true);
+        // The pill's own stock click goes through the adapter to onMediaOutputClick (stockOutputClick), with
+        // the stock arguments; it is kept as it is.
         output.setEnabled(true);
         output.setAlpha(1f);
         whiten(output);
-        moduleLog(Log.INFO, "Rail media: stock output button set up (white, opens the output dialog)", null);
+        moduleLog(Log.INFO, "Rail media: stock output button set up (white)", null);
     }
 
     private static void whiten(View view) {
