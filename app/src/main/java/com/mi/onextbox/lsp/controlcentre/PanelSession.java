@@ -441,7 +441,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 for (int i = 0; i < railPanels.size(); i++) if (railPanels.get(i) == shown) catalogPanel = i;
             }
             if (catalogPanel >= 0) {
-                Log.i(ControlCentreModule.TAG, "Rail catalog: adding to extra panel " + catalogPanel);
+                catalogLog("Rail catalog: adding to extra panel " + catalogPanel);
                 startCatalogMarks();
                 // Once the catalog has loaded, log its model to find what greys out the main panel's tiles.
                 root.postDelayed(() -> {
@@ -480,6 +480,11 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private final java.util.Set<String> panelSpecs = new java.util.HashSet<>();
     private long lastMarks;
     private boolean loggedSpecMatch;
+    private final java.util.Set<String> loggedEntries = new java.util.HashSet<>();
+
+    private static void catalogLog(String message) {
+        com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG, message, null);
+    }
 
     private void startCatalogMarks() {
         stopCatalogMarks();
@@ -488,8 +493,10 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         mainSpecs.clear();
         panelSpecs.clear();
         loggedSpecMatch = false;
+        loggedEntries.clear();
         mainSpecs.addAll(stockTiles().keySet());
         if (catalogPanel < railPanels.size()) panelSpecs.addAll(railPanels.get(catalogPanel).ids());
+        catalogLog("Rail catalog: panel " + catalogPanel + " has " + panelSpecs + ", main has " + mainSpecs);
         for (var entry : stockTiles().entrySet()) {
             for (CharSequence label : entry.getValue().catalogLabels()) mainByLabel.putIfAbsent(label.toString(), entry.getKey());
         }
@@ -539,6 +546,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             }
             boolean inPanel = panelSpecs.contains(spec);
             if (inPanel || mainSpecs.contains(spec)) markItem(view, inPanel, inPanel ? null : spec);
+            if (loggedEntries.add(spec)) catalogLog("Rail catalog: entry " + spec + (inPanel ? " in panel"
+                    : mainSpecs.contains(spec) ? " main only" : " in neither"));
             return;
         }
         if (view instanceof android.widget.TextView text && text.getText() != null) {
@@ -546,6 +555,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             boolean inPanel = panelLabels.contains(label);
             String mainSpec = mainByLabel.get(label);
             if (inPanel || mainSpec != null) markItem(catalogItem(text), inPanel, inPanel ? null : mainSpec);
+            if (!label.isEmpty() && loggedEntries.size() < 200 && loggedEntries.add("label:" + label)) catalogLog("Rail catalog: label '" + label + "'"
+                    + (inPanel ? " in panel" : mainSpec != null ? " main only (" + mainSpec + ")" : " unmatched"));
             return;
         }
         if (view instanceof ViewGroup group) {
@@ -651,16 +662,19 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         panelSpecs.add(spec);
         lastMarks = 0;
         root.getRootView().invalidate();
-        Log.i(ControlCentreModule.TAG, "Rail catalog: added main-panel tile " + spec + " to extra panel " + catalogPanel);
+        catalogLog("Rail catalog: added main-panel tile " + spec + " to extra panel " + catalogPanel);
     }
 
     /** Adds a tile picked in the stock catalog to the extra panel it was opened from. */
     boolean addCatalogTileToRailPanel(Object owner, Object info) throws ReflectiveOperationException {
-        if (owner != model || catalogPanel < 0) return false;
+        if (catalogPanel < 0) return false;
         Object data = api.data.invoke(info);
         String spec = catalogSpec(data);
+        catalogLog("Rail catalog: stock tap " + spec + " (" + (data == null ? null : data.getClass().getName())
+                + (owner != model ? ", other catalog model" : "") + ")");
+        if (owner != model) return false;
         if (spec == null) {
-            Log.w(ControlCentreModule.TAG, "Rail catalog: no tile spec in " + (data == null ? null : data.getClass()));
+            catalogLog("Rail catalog: no tile spec in " + (data == null ? null : data.getClass()));
             return false;
         }
         List<List<String>> panels = new ArrayList<>(gridPreferences.railPanels());
@@ -670,7 +684,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         panels.set(catalogPanel, ids);
         gridPreferences.saveRailPanels(panels);
         if (catalogPanel < railPanels.size()) railPanels.get(catalogPanel).addTile(spec, railTiles());
-        Log.i(ControlCentreModule.TAG, "Rail catalog: added " + spec + " to extra panel " + catalogPanel);
+        catalogLog("Rail catalog: added " + spec + " to extra panel " + catalogPanel
+                + (railTiles().containsKey(spec) ? "" : " (no tile could be made for it)"));
         NativeTile added = railTiles().get(spec);
         if (added != null) for (CharSequence label : added.catalogLabels()) panelLabels.add(label.toString());
         panelSpecs.add(spec);
