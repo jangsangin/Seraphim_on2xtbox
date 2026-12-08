@@ -471,9 +471,14 @@ final class TileGrid extends ViewGroup {
     }
 
     void refreshPluginHosts(boolean mounted, boolean stockEditing) {
+        refreshPluginHosts(mounted, stockEditing, true);
+    }
+
+    /** {@code onScreen}: this grid's panel is the one shown, so its plug-in cards decide the plug-ins' sizes. */
+    void refreshPluginHosts(boolean mounted, boolean stockEditing, boolean onScreen) {
         for (TileView view : views) {
             if (view.source instanceof NativePluginTile plugin) {
-                plugin.refresh(view.nativeView, mounted, stockEditing);
+                plugin.refresh(view.nativeView, mounted, stockEditing, onScreen);
             }
         }
     }

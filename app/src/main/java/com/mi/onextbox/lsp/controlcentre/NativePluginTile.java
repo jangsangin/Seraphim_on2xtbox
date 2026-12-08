@@ -21,6 +21,12 @@ import java.util.function.Consumer;
 final class NativePluginTile implements TileSource {
     static final String DEVICE_SPEC = "innerFake_device";
     private static final Set<Object> MOUNTED_HOLDERS = Collections.newSetFromMap(new WeakHashMap<>());
+    /**
+     * The size each stock plug-in last got through setNewSize(). One plug-in (My Devices) can have a card on the
+     * main panel and on an extra rail panel: the size is the plug-in's own, so the card set last decides it for
+     * both, and the other card is drawn in the wrong width (a 2x1 card with a 4x1 layout cut off square).
+     */
+    private static final java.util.Map<Object, TileLayout.Span> PLUGIN_SIZES = new WeakHashMap<>();
 
     static boolean isMounted(Object holder) {
         return MOUNTED_HOLDERS.contains(holder);
@@ -295,9 +301,17 @@ final class NativePluginTile implements TileSource {
     }
 
     void refresh(View view, boolean mounted, boolean editing) {
+        refresh(view, mounted, editing, true);
+    }
+
+    /** {@code sizeOwner}: this card is on the panel on screen, so the plug-in takes its size again if needed. */
+    void refresh(View view, boolean mounted, boolean editing, boolean sizeOwner) {
         if (view instanceof Host host) {
             host.editing = editing;
-            if (mounted) host.mount();
+            if (mounted) {
+                host.mount();
+                if (sizeOwner) host.claimSize();
+            }
             else host.restore();
         }
     }
@@ -631,11 +645,24 @@ final class NativePluginTile implements TileSource {
             requestLayout();
         }
 
+        /** Another card of the same plug-in changed its size: give it this card's size back. */
+        void claimSize() {
+            if (tile == null || api.sizing() == null || resizePreview != null) return;
+            TileLayout.Span current = PLUGIN_SIZES.get(plugin);
+            if (current == null || current.equals(requestedSize)) return;
+            RailPanel.trace("My Devices: size " + current.columns() + "x" + current.rows() + " back to "
+                    + requestedSize.columns() + "x" + requestedSize.rows());
+            applySize(requestedSize);
+            actualCardRight = actualCardBottom = 0;
+            requestLayout();
+        }
+
         private void applySize(TileLayout.Span size) {
             try {
                 Sizing sizing = api.sizing();
                 sizing.apply().invoke(plugin, sizing.span().newInstance(size.columns(), size.rows()));
                 appliedSize = size;
+                PLUGIN_SIZES.put(plugin, size);
             } catch (ReflectiveOperationException | RuntimeException unavailable) {
                 Log.w(ControlCentreModule.TAG, "Unable to resize the stock plug-in tile", unavailable);
             }
