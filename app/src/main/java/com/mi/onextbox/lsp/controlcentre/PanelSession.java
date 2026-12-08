@@ -1302,6 +1302,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 return new NativeWidgets.Slider(api.widgets, context, model, key.endsWith("/brightness"), pair[0])
                         .removableCard();
             }
+            if (NativePluginTile.DEVICE_SPEC.equals(key) && api.pluginTiles == null) {
+                catalogLog("Rail catalog: My Devices card: stock plug-in tile support unavailable on this firmware");
+            }
             if (NativePluginTile.DEVICE_SPEC.equals(key) && api.pluginTiles != null) {
                 try {
                     NativePluginTile device = NativePluginTile.restoreCatalogDevice(api.pluginTiles, personal, model,

@@ -132,7 +132,20 @@ final class NativePluginTile implements TileSource {
         Method getFlow = interactor.getClass().getMethod("getDataFlow");
         Object flow = getFlow.invoke(interactor);
         Object value = getFlow.getReturnType().getMethod("getValue").invoke(flow);
-        if (!(value instanceof Iterable<?> plugins)) return null;
+        if (!(value instanceof Iterable<?> plugins)) {
+            RailPanel.trace("My Devices: plug-in list is " + (value == null ? null : value.getClass().getName()));
+            return null;
+        }
+        StringBuilder seen = new StringBuilder();
+        for (Object plugin : plugins) {
+            try {
+                seen.append(api.plugin().isInstance(plugin) ? api.spec().invoke(plugin) : plugin.getClass().getSimpleName())
+                        .append(' ');
+            } catch (ReflectiveOperationException | RuntimeException unreadable) {
+                seen.append("? ");
+            }
+        }
+        RailPanel.trace("My Devices: stock plug-ins [" + seen.toString().trim() + "]");
         for (Object plugin : plugins) {
             if (!api.plugin().isInstance(plugin) || !DEVICE_SPEC.equals(api.spec().invoke(plugin))) continue;
             ClassLoader loader = modelType.getClassLoader();
