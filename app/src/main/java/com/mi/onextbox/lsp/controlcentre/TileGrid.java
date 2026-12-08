@@ -2718,6 +2718,8 @@ final class TileGrid extends ViewGroup {
 
         /** An extra rail panel's own pager: sideways slides page even when they start on a stock tile. */
         private boolean pagesOverTiles;
+        /** This rail panel's slide was kept from the parents (requestDisallowInterceptTouchEvent) in this gesture. */
+        private boolean slideClaimed;
 
         void setPagesOverTiles(boolean pages) { pagesOverTiles = pages; }
         private int viewportHeight;
@@ -3232,6 +3234,7 @@ final class TileGrid extends ViewGroup {
                 downX = event.getRawX();
                 downY = event.getRawY();
                 downTime = event.getDownTime();
+                slideClaimed = false;
                 startScroll = getScrollX();
                 paging = false;
                 nativeGesture = false;
@@ -3259,8 +3262,20 @@ final class TileGrid extends ViewGroup {
                 velocityTracker.addMovement(raw);
                 raw.recycle();
             }
+            if (pagesOverTiles && !slideClaimed && !editorGestureLocked && ringerSource == null
+                    && (paging || startsBackSlide(event)) && getParent() != null) {
+                // On a tile the stock tile itself keeps the parents off the slide; on an empty spot nothing does,
+                // and the stock shade pager took a slide back (its notifications direction). Keep it off here.
+                slideClaimed = true;
+                getParent().requestDisallowInterceptTouchEvent(true);
+                RailPanel.trace("Rail: extra panel claims the slide back from page " + page);
+            }
             if (pagesOverTiles && !paging && !editorGestureLocked && !controlGestureLocked && ringerSource == null
                     && event.getActionMasked() == MotionEvent.ACTION_MOVE && wantsPageSwipe(event)) {
+                if (!slideClaimed && getParent() != null) {
+                    slideClaimed = true;
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                }
                 // A stock tile under the finger asks its parents not to intercept, so onInterceptTouchEvent never
                 // sees the slide outside edit mode. Take the sideways slide here: the tile gets a cancel, and the
                 // rest of the gesture comes to onTouchEvent.
@@ -3293,6 +3308,19 @@ final class TileGrid extends ViewGroup {
         private void setEditorGestureLocked(boolean lock) {
             editorGestureLocked = lock;
             if (!paging && getParent() != null) getParent().requestDisallowInterceptTouchEvent(lock);
+        }
+
+        /**
+         * A slide back to the previous page has begun (sideways towards the start, not yet past the slop). The stock
+         * shade pager takes that same direction (back to the notifications) at its own, shorter slop, so a rail
+         * panel claims it before this pager's own slop is reached.
+         */
+        boolean startsBackSlide(MotionEvent event) {
+            if (catalogOpen || downTime != event.getDownTime() || page <= 0 || nativeGesture) return false;
+            if (paging) return true;
+            if (event.getActionMasked() != MotionEvent.ACTION_MOVE || event.getPointerCount() != 1) return false;
+            float x = event.getRawX() - downX, y = event.getRawY() - downY;
+            return x > 0 && x >= Math.abs(y);
         }
 
         boolean wantsPageSwipe(MotionEvent event) {
