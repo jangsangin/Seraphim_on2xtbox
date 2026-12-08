@@ -2831,7 +2831,8 @@ final class TileGrid extends ViewGroup {
         // neighbours shown). The panel is drawn live from the real views each frame, so media progress keeps
         // moving. When the finger lifts, the chosen panel springs back to full size. Horizontal page swipes
         // are off in this mode: the rail replaces them.
-        private static final float STACK_SCALE = .63f;
+        // About 74% of the screen's width, like the stock reference (was 63%, which 리노 found too small).
+        private static final float STACK_SCALE = .74f;
         private int fromPanel, toPanel, swapDirection = 1;
         private float swap = 1;
         private ValueAnimator swapAnimator;
