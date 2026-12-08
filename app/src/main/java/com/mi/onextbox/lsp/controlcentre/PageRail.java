@@ -84,7 +84,11 @@ final class PageRail extends View {
      * While the finger is on the rail the marks step left to {@code SCRUB_MARK_DP}; the marks near the finger
      * bulge further left and grow, like a wave that follows the finger, over a soft glow of the same shape.
      */
-    private static final float SCRUB_MARK_DP = 40, DOT_DP = 60, WAVE_DP = 15, GLOW_DP = 30, GLOW_BULGE_DP = 22;
+    private static final float SCRUB_MARK_DP = 40, DOT_DP = 60, WAVE_DP = 30, GLOW_DP = 30, GLOW_BULGE_DP = 22;
+    /** While the finger is on the rail, every mark steps this far left; the active one further (WAVE_DP). */
+    private static final float TOUCH_SHIFT_DP = 6;
+    /** How much the active mark grows while scrubbing: large enough to reach over the shrunk panel's edge. */
+    private static final float ACTIVE_GROWTH_DP = 8;
     private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path glowShape = new Path();
     private float waveY = -1;
@@ -348,16 +352,16 @@ final class PageRail extends View {
             strokes.setColor(marks.getColor());
             // The marks stay in place; only the active panel's mark moves left and grows while scrolling.
             float active = selected * strength;
-            float x = markX - WAVE_DP * density * active;
-            float size = (6.5f + 1.5f * selected + 5.5f * active) * density;
+            float x = markX - TOUCH_SHIFT_DP * density * strength - WAVE_DP * density * active;
+            float size = (6.5f + 1.5f * selected + ACTIVE_GROWTH_DP * active) * density;
             String icon = iconOf(item);
             boolean armed = item.panel() >= 0 && item.panel() == pendingDelete
                     || item.kind() == Kind.ADD && pendingAdd;
             if (armed) {
                 // An armed mark (red delete, blue add) has the same size and place whichever it is: that of the
                 // fully active mark.
-                x = markX - WAVE_DP * density * strength;
-                size = (6.5f + 1.5f + 5.5f * strength) * density;
+                x = markX - (TOUCH_SHIFT_DP + WAVE_DP) * density * strength;
+                size = (6.5f + 1.5f + ACTIVE_GROWTH_DP * strength) * density;
             }
             if (item.panel() >= 0 && item.panel() == pendingDelete) {
                 // Marked for removal: a red disc with a cross; lifting the finger here removes the panel.
