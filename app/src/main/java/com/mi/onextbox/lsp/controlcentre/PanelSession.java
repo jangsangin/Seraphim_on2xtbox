@@ -967,6 +967,21 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         List<List<String>> panels = new ArrayList<>(gridPreferences.railPanels());
         if (catalogPanel >= panels.size()) return false;
         List<String> ids = new ArrayList<>(panels.get(catalogPanel));
+        if (NativePluginTile.DEVICE_SPEC.equals(spec)) {
+            // My Devices comes as 2x1 or 4x1: keep the picked width for this panel's card.
+            int width = NativePluginTile.catalogWidth(api.pluginTiles, info);
+            catalogLog("Rail catalog: My Devices picked " + width + "x1");
+            if (width != 0) {
+                new GridPreferences(railLayout(catalogPanel)).setPluginSize(spec,
+                        width == 2 ? TileLayout.Span.WIDE : TileLayout.Span.FULL_WIDE);
+                if (ids.contains(spec) && catalogPanel < railPanels.size()) {
+                    // Picked again in another width: make the card anew in that width.
+                    ids.remove(spec);
+                    railPanels.get(catalogPanel).syncIds(ids);
+                    railPanels.get(catalogPanel).refresh(railTiles());
+                }
+            }
+        }
         if (!ids.contains(spec)) ids.add(spec);
         panels.set(catalogPanel, ids);
         gridPreferences.saveRailPanels(panels);
@@ -1513,7 +1528,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     private RailPanel createRailPanel(int index, List<String> ids) {
         RailPanel panel = new RailPanel(root.getContext(), railLayout(index), ids, saved -> saveRailPanels(),
-                railCards(),
+                railCards(railLayout(index)),
                 api.resize, this::isLockScreenShowing, this::requestUnlock, api.controller.getClassLoader(), root);
         railPanels.add(panel);
         scroll.addPanelView(panel);
@@ -1522,7 +1537,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     /** Makes a rail panel's stock-only cards: media, the brightness and volume sliders, and My Devices. */
-    private java.util.function.Function<String, TileSource> railCards() {
+    private java.util.function.Function<String, TileSource> railCards(SharedPreferences layout) {
         NativeWidgets.SliderPair[] pair = new NativeWidgets.SliderPair[1];
         return key -> {
             Context context = other.getContext();
@@ -1537,8 +1552,12 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             }
             if (NativePluginTile.DEVICE_SPEC.equals(key) && api.pluginTiles != null) {
                 try {
+                    // The width picked in the catalog (2x1 or 4x1), kept with this panel's own layout.
+                    TileLayout.Span size = new GridPreferences(layout).pluginSize(NativePluginTile.DEVICE_SPEC,
+                            TileLayout.Span.FULL_WIDE);
+                    catalogLog("Rail catalog: My Devices card " + size.columns() + "x" + size.rows());
                     NativePluginTile device = NativePluginTile.restoreCatalogDevice(api.pluginTiles, personal, model,
-                            new TileLayout.Span(4, 1));
+                            size);
                     if (device == null) catalogLog("Rail catalog: My Devices card: no stock My Devices plug-in");
                     return device;
                 } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
