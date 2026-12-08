@@ -398,9 +398,18 @@ final class RailExpandedPlayer extends View {
             paint.setShader(null);
             canvas.restoreToCount(layer);
         } else {
-            float inset = artSize * 0.3f;
-            rect.set(art.left + inset, art.top + inset, art.right - inset, art.bottom - inset);
+            // A square in the middle of the picture area, like the stock tile's cover (the area itself is
+            // as wide as the card but shorter, so insetting it evenly gave a tall rectangle).
+            float side = Math.min(art.width(), artSize) * 0.4f;
             android.graphics.drawable.Drawable cover = stockCover();
+            float coverW = side, coverH = side;
+            if (cover != null && cover.getIntrinsicWidth() > 0 && cover.getIntrinsicHeight() > 0) {
+                // Keep the stock drawable's own proportions inside that square.
+                float aspect = (float) cover.getIntrinsicWidth() / cover.getIntrinsicHeight();
+                if (aspect > 1) coverH = side / aspect;
+                else coverW = side * aspect;
+            }
+            rect.set(art.centerX() - coverW / 2, art.centerY() - coverH / 2, art.centerX() + coverW / 2, art.centerY() + coverH / 2);
             if (cover != null) {
                 // The stock media tile's own "nothing playing" cover (its rounded square and double note).
                 cover.setBounds(Math.round(rect.left), Math.round(rect.top), Math.round(rect.right), Math.round(rect.bottom));
