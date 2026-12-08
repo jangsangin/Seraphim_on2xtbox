@@ -350,6 +350,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             activate();
             updateRail(adding, horizontalSwipe, editing, locked);
             grid.refreshPluginHosts(root.isShown() && tilePanel.isShown(), editing);
+            // A rail panel's plug-in cards (My Devices) are mounted the same way, or they stay blank.
+            for (RailPanel panel : railPanels) panel.refreshPluginHosts(root.isShown() && tilePanel.isShown(), editing);
             reportGridStatus(locked ? "active on lock screen" : "active");
             grid.setListening(root.isShown() && tilePanel.isShown());
             if (root.isShown()) mirrorVerticalRows(editing, resting);
@@ -1414,6 +1416,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (!active) return;
         active = false;
         grid.refreshPluginHosts(false, stockEditing);
+        for (RailPanel panel : railPanels) panel.refreshPluginHosts(false, stockEditing);
         swipeBound = false;
         nativeHorizontalSwipe = false;
         tilePanel.removeView(scroll);
