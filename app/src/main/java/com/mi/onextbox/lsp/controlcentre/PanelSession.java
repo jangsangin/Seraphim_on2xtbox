@@ -702,9 +702,11 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     private static void undim(View view, int depth) {
-        if ((view instanceof android.widget.TextView || view instanceof android.widget.ImageView) && view.getAlpha() < 1) {
-            view.setAlpha(1);
-        }
+        // The stock catalog greys a main-panel tile out by disabling its icon and name and fading them to 0.4.
+        // The icon is often a view of its own (not an ImageView), and its colours follow the enabled state.
+        if (depth > 0 && view.getAlpha() < 1) view.setAlpha(1);
+        if (!view.isEnabled()) view.setEnabled(true);
+        if (view instanceof android.widget.ImageView image && image.getImageAlpha() < 255) image.setImageAlpha(255);
         if (depth < 6 && view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) undim(group.getChildAt(i), depth + 1);
         }
