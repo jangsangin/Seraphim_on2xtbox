@@ -59,6 +59,11 @@ final class RailMediaPanel extends FrameLayout {
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
         if (!touchable) return false;
+        if (outputShowing()) {
+            // The output page's list scrolls: keep the page pager and the shade from taking its drags.
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            return super.dispatchTouchEvent(event);
+        }
         if (usesStockCard() && dispatchToSlider(event)) return true;
         return super.dispatchTouchEvent(event);
     }
@@ -67,7 +72,12 @@ final class RailMediaPanel extends FrameLayout {
     private View slider;
     private final int[] panelSpot = new int[2], sliderSpot = new int[2];
 
-    boolean dragsSlider() { return slider != null; }
+    boolean dragsSlider() { return slider != null || outputShowing(); }
+
+    /** The stock output page is open over the card. */
+    private boolean outputShowing() {
+        return player instanceof StockExpandedPlayer stock && stock.outputShowing();
+    }
 
     /**
      * Drags on the stock card's seek and volume bars: a touch on a bar, or within a finger's reach of it as on
