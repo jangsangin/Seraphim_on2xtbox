@@ -179,6 +179,7 @@ final class StockExpandedPlayer extends FrameLayout {
             moduleLog(Log.WARN, "Rail media: unable to refresh card", error);
             return;
         }
+        ensureOutputButton();
         postDelayed(refresh, 750);
     }
 
@@ -192,6 +193,176 @@ final class StockExpandedPlayer extends FrameLayout {
         }
         lastMedia = media;
         bound = true;
+        post(this::logHiddenParts);
+        post(this::ensureOutputButton);
+    }
+
+    private View stockOutput;
+    private OutputPill ownOutput;
+    private boolean outputLogged;
+
+    /**
+     * The stock full-screen player has a "media output" pill under the volume bar, but in the card made from
+     * the pager adapter that pill is not shown. A stock output view that the card hides is shown again;
+     * if the card has none at all, an output pill like the stock one is added at the same place.
+     */
+    private void ensureOutputButton() {
+        if (released) return;
+        if (stockOutput == null && ownOutput == null) stockOutput = findOutput(this);
+        if (stockOutput != null) {
+            if (stockOutput.getVisibility() != VISIBLE) {
+                stockOutput.setVisibility(VISIBLE);
+                if (!outputLogged) moduleLog(Log.INFO, "Rail media: stock output button "
+                        + viewName(stockOutput) + " was hidden in the card, shown again", null);
+            } else if (!outputLogged) {
+                moduleLog(Log.INFO, "Rail media: stock output button " + viewName(stockOutput) + " is visible", null);
+            }
+            outputLogged = true;
+            return;
+        }
+        if (ownOutput == null) {
+            ownOutput = new OutputPill(getContext());
+            ownOutput.setOnClickListener(view -> {
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                openOutput();
+            });
+            addView(ownOutput, new LayoutParams(-2, -2, android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL));
+            placeOwnOutput(getHeight());
+            moduleLog(Log.INFO, "Rail media: the card has no output button, added a stock-style one", null);
+        }
+    }
+
+    @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        placeOwnOutput(height);
+    }
+
+    /** Centres the added pill where the stock player has it: about 7% of the card height above its bottom. */
+    private void placeOwnOutput(int height) {
+        if (ownOutput == null || height == 0) return;
+        LayoutParams params = (LayoutParams) ownOutput.getLayoutParams();
+        int margin = Math.max(0, Math.round(height * .07f - ownOutput.pillHeight() / 2f));
+        if (params.bottomMargin != margin) {
+            params.bottomMargin = margin;
+            ownOutput.setLayoutParams(params);
+        }
+    }
+
+    private View findOutput(View view) {
+        if (view != this && view.getId() != View.NO_ID) {
+            String name = viewName(view).toLowerCase(java.util.Locale.ROOT);
+            if (name.contains("output") || name.contains("media_route") || name.contains("seamless")) return view;
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = findOutput(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private String viewName(View view) {
+        try {
+            return getResources().getResourceEntryName(view.getId());
+        } catch (RuntimeException unnamed) {
+            return "#" + Integer.toHexString(view.getId());
+        }
+    }
+
+    /** A "media output" pill drawn like the stock one: a translucent capsule with the output icon and label. */
+    private static final class OutputPill extends View {
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint text = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF rect = new android.graphics.RectF();
+        private final android.graphics.Path path = new android.graphics.Path();
+        private final float dp;
+        private final String label;
+
+        OutputPill(Context context) {
+            super(context);
+            dp = getResources().getDisplayMetrics().density;
+            boolean korean = "ko".equals(getResources().getConfiguration().getLocales().get(0).getLanguage());
+            label = korean ? "미디어 출력" : "Media output";
+            text.setColor(0xffffffff);
+            text.setTextSize(14 * getResources().getDisplayMetrics().scaledDensity);
+            setClickable(true);
+            setContentDescription(label);
+        }
+
+        float pillHeight() { return 40 * dp; }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            float width = 10 * dp + 24 * dp + 7 * dp + text.measureText(label) + 17 * dp;
+            setMeasuredDimension(Math.round(width), Math.round(pillHeight()));
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            float half = getHeight() / 2f;
+            rect.set(0, 0, getWidth(), getHeight());
+            paint.setStyle(android.graphics.Paint.Style.FILL);
+            paint.setColor(isPressed() ? 0x40ffffff : 0x1fffffff);
+            canvas.drawRoundRect(rect, half, half, paint);
+            float r = 12 * dp, x = 10 * dp + r, y = half;
+            paint.setColor(0xffffffff);
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            paint.setStrokeWidth(r * .12f);
+            canvas.drawCircle(x, y, r * .94f, paint);
+            paint.setStrokeWidth(r * .13f);
+            float cy = y - r * .08f;
+            for (float ring : new float[]{r * .3f, r * .56f}) {
+                rect.set(x - ring, cy - ring, x + ring, cy + ring);
+                canvas.drawArc(rect, 140, 260, false, paint);
+            }
+            paint.setStyle(android.graphics.Paint.Style.FILL);
+            path.rewind();
+            path.moveTo(x, cy + r * .05f);
+            path.lineTo(x + r * .42f, y + r * .7f);
+            path.lineTo(x - r * .42f, y + r * .7f);
+            path.close();
+            canvas.drawPath(path, paint);
+            canvas.drawText(label, 10 * dp + 24 * dp + 7 * dp, half - (text.descent() + text.ascent()) / 2, text);
+        }
+
+        @Override protected void drawableStateChanged() {
+            super.drawableStateChanged();
+            invalidate();
+        }
+    }
+
+    /**
+     * Writes which parts of the stock card are hidden after a bind (for example the media output button),
+     * with whether media is playing, so a missing button can be traced from the LSPosed log.
+     */
+    private void logHiddenParts() {
+        StringBuilder hidden = new StringBuilder();
+        collectHidden(this, hidden);
+        String app = "none";
+        try {
+            if (lastMedia != null) app = String.valueOf(api.packageName.invoke(lastMedia));
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            app = "?";
+        }
+        moduleLog(Log.INFO, "Rail media: card bound, media app=" + app + ", hidden parts: "
+                + (hidden.length() == 0 ? "none" : hidden), null);
+    }
+
+    private void collectHidden(View view, StringBuilder out) {
+        if (view != this && view.getVisibility() != VISIBLE && view.getId() != View.NO_ID) {
+            String name;
+            try {
+                name = getResources().getResourceEntryName(view.getId());
+            } catch (RuntimeException unnamed) {
+                name = "#" + Integer.toHexString(view.getId());
+            }
+            if (out.length() > 0) out.append(", ");
+            out.append(name).append(view.getVisibility() == GONE ? "(gone)" : "(invisible)");
+            return;
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) collectHidden(group.getChildAt(i), out);
+        }
     }
 
     private void openOutput() {
