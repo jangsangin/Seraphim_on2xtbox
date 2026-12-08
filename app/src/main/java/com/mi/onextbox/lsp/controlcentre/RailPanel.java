@@ -115,6 +115,9 @@ final class RailPanel extends FrameLayout {
     List<String> ids() { return List.copyOf(ids); }
 
     void refreshPluginHosts(boolean mounted, boolean stockEditing) { grid.refreshPluginHosts(mounted, stockEditing); }
+    void refreshPluginHosts(boolean mounted, boolean stockEditing, boolean onScreen) {
+        grid.refreshPluginHosts(mounted, stockEditing, onScreen);
+    }
 
     /** Takes the saved tile list over when it differs (another catalog pass may have saved it). */
     boolean syncIds(List<String> saved) {

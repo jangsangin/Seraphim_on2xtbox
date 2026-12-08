@@ -285,6 +285,15 @@ public final class ControlCentreModule {
                         }
                     }
                 }
+                if (add.isInstance(request)) {
+                    // A tile added to the main panel: the stock catalog gives no feedback for it on this build.
+                    for (PanelSession session : sessions.values()) {
+                        if (session.usesUnifiedCatalog(chain.getThisObject())) {
+                            session.mainCatalogAdded();
+                            break;
+                        }
+                    }
+                }
                 if (chain.getArg(1) == api.targetPersonal && add.isInstance(request)) {
                     for (PanelSession session : sessions.values()) {
                         if (!session.usesUnifiedCatalog(chain.getThisObject())) continue;

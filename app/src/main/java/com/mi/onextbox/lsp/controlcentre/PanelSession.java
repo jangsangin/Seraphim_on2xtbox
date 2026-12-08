@@ -212,7 +212,10 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 api.reflow == null ? null : api.reflow.animator(personalController),
                 this::isLockScreenShowing, this::requestUnlock, api.controller.getClassLoader(), root);
         scroll = new TileGrid.Pager(context);
-        scroll.panelChanged = this::updateStockAddButton;
+        scroll.panelChanged = () -> {
+            updateStockAddButton();
+            if (active && !closed) refreshPluginCards(stockEditing);
+        };
         scroll.setStockSettingsButton(findStockView(root, "quicksettings_settings_button"));
         scroll.setId(View.generateViewId());
         scroll.addView(grid, new FrameLayout.LayoutParams(-1, -2));
@@ -349,9 +352,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             grid.setEditing(editing && !adding && !landscape && !locked);
             activate();
             updateRail(adding, horizontalSwipe, editing, locked);
-            grid.refreshPluginHosts(root.isShown() && tilePanel.isShown(), editing);
-            // A rail panel's plug-in cards (My Devices) are mounted the same way, or they stay blank.
-            for (RailPanel panel : railPanels) panel.refreshPluginHosts(root.isShown() && tilePanel.isShown(), editing);
+            refreshPluginCards(editing);
             reportGridStatus(locked ? "active on lock screen" : "active");
             grid.setListening(root.isShown() && tilePanel.isShown());
             if (root.isShown()) mirrorVerticalRows(editing, resting);
@@ -431,6 +432,19 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     /** Extra rail panel (0-based) the stock catalog was opened from, or -1 for the main panel. */
     private int catalogPanel = -1;
     private boolean wasAdding;
+
+    /**
+     * Mounts the stock plug-in cards of the main grid and of every rail panel. One stock plug-in (My Devices) may
+     * have a card on the main panel and on an extra panel, and its size is the plug-in's own: the panel on screen
+     * sizes it, or a 2x1 card shows the 4x1 layout of the other one, cut off square.
+     */
+    private void refreshPluginCards(boolean editing) {
+        boolean mounted = root.isShown() && tilePanel.isShown();
+        View shownPanel = railMounted && scroll.showsPanelView() ? scroll.viewOfPanel(scroll.currentPanel()) : null;
+        grid.refreshPluginHosts(mounted, editing, shownPanel == null);
+        // A rail panel's plug-in cards (My Devices) are mounted the same way, or they stay blank.
+        for (RailPanel panel : railPanels) panel.refreshPluginHosts(mounted, editing, shownPanel == panel);
+    }
 
     /** Remembers which extra panel the stock catalog was opened from, and shows it again afterwards. */
     private void trackCatalogPanel(boolean adding) {
@@ -960,6 +974,12 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (!done) done = root.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY,
                 android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
         catalogLog("Rail catalog: haptic " + (done ? "played" : "refused"));
+    }
+
+    /** A tile was added to the main panel from the stock catalog: the same tap feedback as on an extra panel. */
+    void mainCatalogAdded() {
+        catalogLog("Rail catalog: tile added to the main panel");
+        catalogHaptic(root);
     }
 
     /** Adds a tile to the extra panel the catalog was opened from, by its spec. */
