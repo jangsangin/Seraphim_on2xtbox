@@ -1203,12 +1203,34 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         scroll.setScaleX(personal.getScaleX());
         scroll.setScaleY(personal.getScaleY());
         scroll.setTranslationY(personal.getTranslationY());
-        grid.mirrorVerticalRows(nativeRows, api.closing.getBoolean(controller) ? 1 : openingCascade);
+        float cascade = api.closing.getBoolean(controller) ? 1 : openingCascade;
+        grid.mirrorVerticalRows(nativeRows, cascade);
+        // The extra panels and the media panel moved only as a whole (the pager's pose) and stood still while the
+        // main panel's rows followed the stock pull and rebound: give them the same row motion.
+        for (RailPanel panel : railPanels) panel.mirrorVerticalRows(nativeRows, cascade);
+        if (railMedia != null) mirrorMediaPanel(nativeRows);
         scroll.onVerticalPoseChanged();
         if (!animationBound && !nativeRows.isEmpty()) {
             animationBound = true;
             Log.i(ControlCentreModule.TAG, "Native vertical row poses bound to grid");
         }
+    }
+
+    /** The media panel is one card: it takes the first stock row's motion, about its top. */
+    private void mirrorMediaPanel(List<PanelAnimation.RowPose> rows) {
+        PanelAnimation.RowPose pose = PanelAnimation.RowPose.REST;
+        for (PanelAnimation.RowPose candidate : rows) {
+            if (candidate != null) {
+                pose = candidate;
+                break;
+            }
+        }
+        railMedia.setPivotX(railMedia.getWidth() / 2f);
+        railMedia.setPivotY(0);
+        railMedia.setTranslationY(pose.offset());
+        railMedia.setScaleX(pose.scale());
+        railMedia.setScaleY(pose.scale());
+        railMedia.setAlpha(pose.alpha());
     }
 
     private boolean readNativeRows(Object component, Object animator, boolean checkAtRest)
@@ -1237,6 +1259,13 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         scroll.setScaleY(1);
         scroll.setTranslationY(0);
         grid.settleVerticalRows();
+        for (RailPanel panel : railPanels) panel.settleVerticalRows();
+        if (railMedia != null) {
+            railMedia.setTranslationY(0);
+            railMedia.setScaleX(1);
+            railMedia.setScaleY(1);
+            railMedia.setAlpha(1);
+        }
         scroll.onVerticalPoseChanged();
     }
 
