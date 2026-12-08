@@ -398,11 +398,18 @@ final class RailExpandedPlayer extends View {
             paint.setShader(null);
             canvas.restoreToCount(layer);
         } else {
-            paint.setColor(0x1affffff);
             float inset = artSize * 0.3f;
             rect.set(art.left + inset, art.top + inset, art.right - inset, art.bottom - inset);
-            canvas.drawRoundRect(rect, 24 * dp, 24 * dp, paint);
-            drawNote(canvas, rect.centerX(), rect.centerY(), rect.width() * 0.32f);
+            android.graphics.drawable.Drawable cover = stockCover();
+            if (cover != null) {
+                // The stock media tile's own "nothing playing" cover (its rounded square and double note).
+                cover.setBounds(Math.round(rect.left), Math.round(rect.top), Math.round(rect.right), Math.round(rect.bottom));
+                cover.draw(canvas);
+            } else {
+                paint.setColor(0x1affffff);
+                canvas.drawRoundRect(rect, 24 * dp, 24 * dp, paint);
+                drawNote(canvas, rect.centerX(), rect.centerY(), rect.width() * 0.32f);
+            }
         }
         drawAppBadge(canvas);
         canvas.restore();
@@ -632,6 +639,24 @@ final class RailExpandedPlayer extends View {
         path.lineTo(x - r * .42f, y + r * .7f);
         path.close();
         canvas.drawPath(path, paint);
+    }
+
+    private android.graphics.drawable.Drawable stockCover;
+    private boolean stockCoverLooked;
+
+    /** SystemUI's default media cover (ic_oplus_media_panel_cover_default), as on the stock media tile, or null. */
+    private android.graphics.drawable.Drawable stockCover() {
+        if (stockCoverLooked) return stockCover;
+        stockCoverLooked = true;
+        try {
+            int id = getResources().getIdentifier("ic_oplus_media_panel_cover_default", "drawable", "com.android.systemui");
+            if (id != 0) stockCover = getContext().getDrawable(id);
+        } catch (RuntimeException unavailable) {
+            stockCover = null;
+        }
+        com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(android.util.Log.INFO, ControlCentreModule.TAG,
+                "Rail media: stock default cover " + (stockCover != null ? "found" : "missing, drawing own note"), null);
+        return stockCover;
     }
 
     private void drawNote(Canvas canvas, float x, float y, float s) {
