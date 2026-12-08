@@ -480,6 +480,11 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private final java.util.Set<String> mainSpecs = new java.util.HashSet<>();
     private final java.util.Set<String> panelSpecs = new java.util.HashSet<>();
     private long lastMarks;
+    private final Runnable lateMarks = () -> {
+        if (catalogMarker == null || closed) return;
+        lastMarks = android.os.SystemClock.uptimeMillis();
+        markCatalog(this.root.getRootView());
+    };
     private boolean loggedSpecMatch;
     private final java.util.Set<String> loggedEntries = new java.util.HashSet<>();
 
@@ -514,6 +519,11 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             if (now - lastMarks > 120) {
                 lastMarks = now;
                 markCatalog(root.getRootView());
+            } else {
+                // A skipped frame may be the last one (the list just stopped scrolling or bound new entries):
+                // mark once more after it, or new entries stay unmarked until the next tap redraws them.
+                root.removeCallbacks(lateMarks);
+                root.postDelayed(lateMarks, 130);
             }
             return true;
         };
@@ -526,6 +536,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         }
         catalogObserver = null;
         catalogMarker = null;
+        root.removeCallbacks(lateMarks);
         for (var entry : markedItems.entrySet()) {
             entry.getKey().setAlpha(entry.getValue());
             entry.getKey().setOnTouchListener(null);
@@ -558,6 +569,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             boolean inPanel = panelLabels.contains(label);
             String mainSpec = mainByLabel.get(label);
             if (inPanel || mainSpec != null) markItem(catalogItem(text), inPanel, inPanel ? null : mainSpec);
+            else unmarkItem(catalogItem(text));
             if (!label.isEmpty() && loggedEntries.size() < 200 && loggedEntries.add("label:" + label)) catalogLog("Rail catalog: label '" + label + "'"
                     + (inPanel ? " in panel" : mainSpec != null ? " main only (" + mainSpec + ")" : " unmatched"));
             return;
@@ -622,6 +634,17 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             return true;
         } catch (NoSuchMethodException notAList) {
             return false;
+        }
+    }
+
+    /** A list entry reused for another tile loses the marks and tap handling of the tile it showed before. */
+    private void unmarkItem(View item) {
+        Float alpha = markedItems.remove(item);
+        if (alpha == null) return;
+        item.setAlpha(alpha);
+        item.setOnTouchListener(null);
+        for (View part : clickableParts(item, new ArrayList<>(), 0)) {
+            if (markedParts.remove(part) != null) part.setOnTouchListener(null);
         }
     }
 
