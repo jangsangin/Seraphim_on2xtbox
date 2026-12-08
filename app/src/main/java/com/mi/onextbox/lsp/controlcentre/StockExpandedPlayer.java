@@ -482,14 +482,20 @@ final class StockExpandedPlayer extends FrameLayout {
             host.setBackground(backdrop);
             host.setClipToOutline(true);
             host.setClickable(true);
-            Method create = page.getClass().getMethod("createDetailView", Context.class, ViewGroup.class, boolean.class);
-            create.setAccessible(true);
-            View detail = (View) create.invoke(page, getContext(), host, false);
+            View detail = makeOutputDetail(page, host);
             if (detail == null) {
                 moduleLog(Log.INFO, "Rail media: the stock output page made no view", null);
                 return false;
             }
-            if (detail.getParent() instanceof ViewGroup parent && parent != host) parent.removeView(detail);
+            if (detail.getParent() instanceof ViewGroup parent && parent != host) {
+                // The stock page keeps one container (detailContainer) that the stock dialog shows: borrow it and
+                // give it back where it was when the page closes.
+                borrowedFrom = parent;
+                borrowedIndex = parent.indexOfChild(detail);
+                borrowedParams = detail.getLayoutParams();
+                parent.removeView(detail);
+                moduleLog(Log.INFO, "Rail media: borrowed the output page from " + parent.getClass().getName(), null);
+            }
             if (detail.getParent() == null) host.addView(detail, new LayoutParams(-1, -1));
             host.addView(closeButton(dp), new LayoutParams(Math.round(40 * dp), Math.round(40 * dp),
                     android.view.Gravity.TOP | android.view.Gravity.END));
@@ -518,6 +524,47 @@ final class StockExpandedPlayer extends FrameLayout {
         }
     }
 
+    private ViewGroup borrowedFrom;
+    private int borrowedIndex;
+    private ViewGroup.LayoutParams borrowedParams;
+
+    /**
+     * The stock page view: createDetailView (both forms; on ColorOS 16 the short form gave nothing), and else
+     * the page's own detailContainer, which it fills itself.
+     */
+    private View makeOutputDetail(Object page, ViewGroup host) {
+        Object[][] tries = {
+                {new Class<?>[]{Context.class, View.class, ViewGroup.class, boolean.class}, new Object[]{getContext(), null, host, false}},
+                {new Class<?>[]{Context.class, ViewGroup.class, boolean.class}, new Object[]{getContext(), host, false}},
+        };
+        for (Object[] attempt : tries) {
+            try {
+                Method create = page.getClass().getMethod("createDetailView", (Class<?>[]) attempt[0]);
+                create.setAccessible(true);
+                Object made = create.invoke(page, (Object[]) attempt[1]);
+                moduleLog(Log.INFO, "Rail media: createDetailView/" + ((Class<?>[]) attempt[0]).length + " gave "
+                        + (made == null ? "null" : made.getClass().getName()), null);
+                if (made instanceof View view) return view;
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                moduleLog(Log.WARN, "Rail media: createDetailView/" + ((Class<?>[]) attempt[0]).length + " failed", error);
+            }
+        }
+        try {
+            Object container = ControlCentreModule.field(page.getClass(), "detailContainer").get(page);
+            if (container instanceof View view) {
+                StringBuilder parts = new StringBuilder();
+                listParts(view, parts, 0);
+                moduleLog(Log.INFO, "Rail media: using the page's detailContainer (parent "
+                        + (view.getParent() == null ? "none" : view.getParent().getClass().getName()) + "): " + parts, null);
+                return view;
+            }
+            moduleLog(Log.INFO, "Rail media: the page has no detailContainer", null);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            moduleLog(Log.WARN, "Rail media: unable to read the page's detailContainer", error);
+        }
+        return null;
+    }
+
     private View closeButton(float dp) {
         android.widget.ImageView close = new android.widget.ImageView(getContext());
         close.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
@@ -543,6 +590,17 @@ final class StockExpandedPlayer extends FrameLayout {
         if (page != null) invokeQuietly(page, "onStop");
         // The stock media dialog builds this page again from the same controller: leave it no parent here.
         if (detail != null && detail.getParent() == host) host.removeView(detail);
+        if (detail != null && borrowedFrom != null && detail.getParent() == null) {
+            try {
+                int index = Math.min(borrowedIndex, borrowedFrom.getChildCount());
+                if (borrowedParams != null) borrowedFrom.addView(detail, Math.max(0, index), borrowedParams);
+                else borrowedFrom.addView(detail, Math.max(0, index));
+            } catch (RuntimeException error) {
+                moduleLog(Log.WARN, "Rail media: unable to give the output page back", error);
+            }
+        }
+        borrowedFrom = null;
+        borrowedParams = null;
         if (host.getParent() == this) removeView(host);
         moduleLog(Log.INFO, "Rail media: output page closed (" + why + ")", null);
     }
