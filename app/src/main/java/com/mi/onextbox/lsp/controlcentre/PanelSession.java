@@ -616,12 +616,20 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (hookedLists.containsKey(list)) return;
         try {
             Class<?> listenerType = null;
-            for (Class<?> type = list.getClass(); type != null && listenerType == null; type = type.getSuperclass()) {
-                if (type.getName().equals("androidx.recyclerview.widget.RecyclerView")) {
-                    listenerType = type.getClassLoader().loadClass("androidx.recyclerview.widget.RecyclerView$OnItemTouchListener");
+            Method add = null;
+            // By the method, not by class names: SystemUI may rename the androidx list classes.
+            for (Method method : list.getClass().getMethods()) {
+                if (method.getName().equals("addOnItemTouchListener") && method.getParameterCount() == 1
+                        && method.getParameterTypes()[0].isInterface()) {
+                    add = method;
+                    listenerType = method.getParameterTypes()[0];
                 }
             }
-            if (listenerType == null) return;
+            if (listenerType == null) {
+                hookedLists.put(list, null);
+                catalogLog("Rail catalog: list has no addOnItemTouchListener");
+                return;
+            }
             float[] down = new float[2];
             View[] downChild = new View[1];
             Object listener = java.lang.reflect.Proxy.newProxyInstance(listenerType.getClassLoader(),
@@ -636,7 +644,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                             default -> { return null; }
                         }
                     });
-            list.getClass().getMethod("addOnItemTouchListener", listenerType).invoke(list, listener);
+            add.invoke(list, listener);
             hookedLists.put(list, listener);
             catalogLog("Rail catalog: watching taps on list " + list.getClass().getSimpleName());
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
@@ -659,10 +667,19 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     private void hookListClass(ViewGroup list) {
         Class<?> base = null;
+        StringBuilder classes = new StringBuilder();
         for (Class<?> type = list.getClass(); type != null && base == null; type = type.getSuperclass()) {
-            if (type.getName().equals("androidx.recyclerview.widget.RecyclerView")) base = type;
+            classes.append(type.getName()).append(" < ");
+            // SystemUI may rename androidx RecyclerView: the list class right under ViewGroup is the one.
+            if (type.getName().equals("androidx.recyclerview.widget.RecyclerView")
+                    || type.getSuperclass() == ViewGroup.class) base = type;
         }
-        if (base == null || !hookedListClasses.add(base)) return;
+        if (base == null) {
+            if (hookedListClasses.add(list.getClass())) catalogLog("Rail catalog: no list base class in " + classes);
+            return;
+        }
+        if (!hookedListClasses.add(base)) return;
+        catalogLog("Rail catalog: list classes " + classes);
         try {
             Method intercept = base.getDeclaredMethod("onInterceptTouchEvent", android.view.MotionEvent.class);
             intercept.setAccessible(true);
