@@ -1120,7 +1120,14 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     boolean wantsGridSwipe(MotionEvent event) {
         return active && (railMounted && rail.ownsGesture(event)
-                || grid.hasFolderTouch(event) || scroll.wantsPageSwipe(event) || railPanelWantsSwipe(event));
+                || grid.hasFolderTouch(event) || scroll.wantsPageSwipe(event) || railPanelWantsSwipe(event)
+                || railMediaSlides());
+    }
+
+    /** A drag on the media panel's seek or volume bar: neither the shade nor its pager may take it. */
+    private boolean railMediaSlides() {
+        return railMounted && railMedia != null && railMedia.dragsSlider() && scroll.showsPanelView()
+                && scroll.viewOfPanel(scroll.currentPanel()) == railMedia;
     }
 
     /** The extra rail panel on screen turns its own pages: the stock shade pager must leave that slide alone. */
