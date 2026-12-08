@@ -208,8 +208,13 @@ final class StockExpandedPlayer extends FrameLayout {
      */
     private void ensureOutputButton() {
         if (released) return;
-        if (stockOutput == null && ownOutput == null) stockOutput = findOutput(this);
+        if (stockOutput == null && ownOutput == null) {
+            stockOutput = findOutput(this);
+            if (stockOutput != null) setUpStockOutput(stockOutput);
+        }
         if (stockOutput != null) {
+            // A later bind may tint it dark again.
+            whiten(stockOutput);
             if (stockOutput.getVisibility() != VISIBLE) {
                 stockOutput.setVisibility(VISIBLE);
                 if (!outputLogged) moduleLog(Log.INFO, "Rail media: stock output button "
@@ -366,15 +371,59 @@ final class StockExpandedPlayer extends FrameLayout {
     }
 
     private void openOutput() {
-        if (lastMedia == null) return;
         try {
-            Intent intent = new Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG")
-                    .setPackage("com.android.systemui")
-                    .putExtra("package_name", (String) api.packageName.invoke(lastMedia))
-                    .putExtra("key_media_session_token", (MediaSession.Token) api.sessionToken.invoke(lastMedia));
+            // The card may have been bound before anything played: look up the playing media again.
+            Object media = api.currentMedia();
+            if (media != null) lastMedia = media;
+            Intent intent;
+            String target;
+            if (lastMedia != null) {
+                target = (String) api.packageName.invoke(lastMedia);
+                intent = new Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG")
+                        .putExtra("package_name", target)
+                        .putExtra("key_media_session_token", (MediaSession.Token) api.sessionToken.invoke(lastMedia));
+            } else {
+                // Nothing playing: the system output switcher, as the stock button opens then.
+                target = "system";
+                intent = new Intent("com.android.systemui.action.LAUNCH_SYSTEM_MEDIA_OUTPUT_DIALOG");
+            }
+            intent.setPackage("com.android.systemui");
             getContext().sendBroadcast(intent);
+            moduleLog(Log.INFO, "Rail media: output button tapped, asked SystemUI for the output dialog of " + target, null);
         } catch (ReflectiveOperationException | RuntimeException error) {
             moduleLog(Log.WARN, "Rail media: unable to open media output", error);
+        }
+    }
+
+    /**
+     * The stock output pill in this card is left unset by SystemUI (it is the full-screen dialog that sets it
+     * up), so it showed a dark icon and did nothing. Give it the stock look of the dialog, white icon and text,
+     * and make it open the output dialog.
+     */
+    private void setUpStockOutput(View output) {
+        output.setOnClickListener(view -> {
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            openOutput();
+        });
+        output.setClickable(true);
+        output.setEnabled(true);
+        output.setAlpha(1f);
+        whiten(output);
+        moduleLog(Log.INFO, "Rail media: stock output button set up (white, opens the output dialog)", null);
+    }
+
+    private static void whiten(View view) {
+        if (view instanceof android.widget.ImageView image) {
+            image.setImageTintList(android.content.res.ColorStateList.valueOf(0xffffffff));
+            image.setColorFilter(0xffffffff, android.graphics.PorterDuff.Mode.SRC_IN);
+        } else if (view instanceof android.widget.TextView text) {
+            text.setTextColor(0xffffffff);
+            for (android.graphics.drawable.Drawable icon : text.getCompoundDrawablesRelative()) {
+                if (icon != null) icon.mutate().setTint(0xffffffff);
+            }
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) whiten(group.getChildAt(i));
         }
     }
 
