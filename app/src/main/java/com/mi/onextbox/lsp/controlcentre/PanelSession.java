@@ -438,6 +438,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             }
             if (catalogPanel >= 0) {
                 Log.i(ControlCentreModule.TAG, "Rail catalog: adding to extra panel " + catalogPanel);
+                startCatalogMarks();
                 // Once the catalog has loaded, log its model to find what greys out the main panel's tiles.
                 root.postDelayed(() -> {
                     if (!closed) CatalogDiag.dumpOnce(model);
@@ -447,6 +448,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 }, 1500);
             }
         } else if (catalogPanel >= 0) {
+            stopCatalogMarks();
             int panel = catalogPanel;
             catalogPanel = -1;
             root.post(() -> {
@@ -455,6 +457,146 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 if (index >= 0) scroll.showPanelAfterLayout(index);
             });
         }
+    }
+
+    // ---- Catalog marks per panel ----
+    //
+    // The stock catalog darkens the tiles the main panel has. Opened from an extra panel, that panel's own tiles
+    // must be the dark ones instead. The catalog's entries are matched by their tile name; a tile only the main
+    // panel has is shown bright and, when tapped, added to the extra panel directly (the stock catalog would
+    // refuse it as already added).
+
+    private android.view.ViewTreeObserver.OnPreDrawListener catalogMarker;
+    private android.view.ViewTreeObserver catalogObserver;
+    private final Map<View, Float> markedItems = new java.util.HashMap<>();
+    private final Map<String, String> mainByLabel = new java.util.HashMap<>();
+    private final java.util.Set<String> panelLabels = new java.util.HashSet<>();
+    private long lastMarks;
+
+    private void startCatalogMarks() {
+        stopCatalogMarks();
+        mainByLabel.clear();
+        panelLabels.clear();
+        for (var entry : stockTiles().entrySet()) {
+            for (CharSequence label : entry.getValue().catalogLabels()) mainByLabel.putIfAbsent(label.toString(), entry.getKey());
+        }
+        if (catalogPanel < railPanels.size()) {
+            Map<String, NativeTile> pool = railTiles();
+            for (String id : railPanels.get(catalogPanel).ids()) {
+                NativeTile tile = pool.get(id);
+                if (tile != null) for (CharSequence label : tile.catalogLabels()) panelLabels.add(label.toString());
+            }
+        }
+        catalogObserver = root.getRootView().getViewTreeObserver();
+        catalogMarker = () -> {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - lastMarks > 120) {
+                lastMarks = now;
+                markCatalog(root.getRootView());
+            }
+            return true;
+        };
+        catalogObserver.addOnPreDrawListener(catalogMarker);
+    }
+
+    private void stopCatalogMarks() {
+        if (catalogObserver != null && catalogObserver.isAlive() && catalogMarker != null) {
+            catalogObserver.removeOnPreDrawListener(catalogMarker);
+        }
+        catalogObserver = null;
+        catalogMarker = null;
+        for (var entry : markedItems.entrySet()) {
+            entry.getKey().setAlpha(entry.getValue());
+            entry.getKey().setOnTouchListener(null);
+        }
+        markedItems.clear();
+    }
+
+    private void markCatalog(View view) {
+        if (view == scroll || view == rail || view == personal || view == other || view == landscapeOther
+                || view.getVisibility() != View.VISIBLE) return;
+        if (view instanceof android.widget.TextView text && text.getText() != null) {
+            String label = text.getText().toString();
+            boolean inPanel = panelLabels.contains(label);
+            String mainSpec = mainByLabel.get(label);
+            if (inPanel || mainSpec != null) markItem(catalogItem(text), inPanel, inPanel ? null : mainSpec);
+            return;
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) markCatalog(group.getChildAt(i));
+        }
+    }
+
+    /** The catalog entry around a tile name: its nearest small clickable ancestor, else the name's parent. */
+    private View catalogItem(View label) {
+        View item = label.getParent() instanceof View parent ? parent : label;
+        View walk = label;
+        for (int depth = 0; depth < 4 && walk.getParent() instanceof View parent; depth++) {
+            walk = parent;
+            if (walk.getWidth() > root.getWidth() / 2) break;
+            if (walk.isClickable()) return walk;
+        }
+        return item;
+    }
+
+    private void markItem(View item, boolean dark, String addSpec) {
+        markedItems.putIfAbsent(item, item.getAlpha());
+        // The stock darkening sits on the name and icon: undo it there, and darken the entry as a whole.
+        undim(item, 0);
+        item.setAlpha(dark ? .38f : 1f);
+        if (dark) {
+            // Already in this panel: a tap does nothing, like a stock darkened entry.
+            item.setOnTouchListener((v, event) -> true);
+        } else if (addSpec != null) {
+            float[] down = new float[2];
+            item.setOnTouchListener((v, event) -> {
+                switch (event.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN -> {
+                        down[0] = event.getRawX();
+                        down[1] = event.getRawY();
+                        v.setPressed(true);
+                    }
+                    case android.view.MotionEvent.ACTION_UP -> {
+                        v.setPressed(false);
+                        if (Math.hypot(event.getRawX() - down[0], event.getRawY() - down[1]) < dp(12)) {
+                            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+                            addSpecToRailPanel(addSpec);
+                        }
+                    }
+                    case android.view.MotionEvent.ACTION_CANCEL -> v.setPressed(false);
+                    default -> { }
+                }
+                // Scrolling the catalog still works: its list takes the gesture over (a cancel) once it moves.
+                return true;
+            });
+        }
+    }
+
+    private static void undim(View view, int depth) {
+        if ((view instanceof android.widget.TextView || view instanceof android.widget.ImageView) && view.getAlpha() < 1) {
+            view.setAlpha(1);
+        }
+        if (depth < 6 && view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) undim(group.getChildAt(i), depth + 1);
+        }
+    }
+
+    /** Adds a tile to the extra panel the catalog was opened from, by its spec. */
+    private void addSpecToRailPanel(String spec) {
+        if (catalogPanel < 0) return;
+        List<List<String>> panels = new ArrayList<>(gridPreferences.railPanels());
+        if (catalogPanel >= panels.size()) return;
+        List<String> ids = new ArrayList<>(panels.get(catalogPanel));
+        if (ids.contains(spec)) return;
+        ids.add(spec);
+        panels.set(catalogPanel, ids);
+        gridPreferences.saveRailPanels(panels);
+        if (catalogPanel < railPanels.size()) railPanels.get(catalogPanel).addTile(spec, railTiles());
+        NativeTile tile = railTiles().get(spec);
+        if (tile != null) for (CharSequence label : tile.catalogLabels()) panelLabels.add(label.toString());
+        lastMarks = 0;
+        root.getRootView().invalidate();
+        Log.i(ControlCentreModule.TAG, "Rail catalog: added main-panel tile " + spec + " to extra panel " + catalogPanel);
     }
 
     /** Adds a tile picked in the stock catalog to the extra panel it was opened from. */
@@ -474,6 +616,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         gridPreferences.saveRailPanels(panels);
         if (catalogPanel < railPanels.size()) railPanels.get(catalogPanel).addTile(spec, railTiles());
         Log.i(ControlCentreModule.TAG, "Rail catalog: added " + spec + " to extra panel " + catalogPanel);
+        NativeTile added = railTiles().get(spec);
+        if (added != null) for (CharSequence label : added.catalogLabels()) panelLabels.add(label.toString());
+        lastMarks = 0;
         return true;
     }
 
@@ -1098,6 +1243,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     void close() {
         if (closed) return;
         closed = true;
+        stopCatalogMarks();
         if (observer.isAlive()) observer.removeOnPreDrawListener(this);
         settings.unregisterOnSharedPreferenceChangeListener(settingsListener);
         root.removeCallbacks(applySettings);
