@@ -635,9 +635,17 @@ final class NativeWidgets {
         @Override public List<TileLayout.Span> resizeSizes() {
             return List.of(TileLayout.Span.TALL, TileLayout.Span.LARGE, TileLayout.Span.WIDE);
         }
-        @Override public boolean removable() { return false; }
+        @Override public boolean removable() { return removable; }
         @Override public boolean nativeTouch(TileLayout.Span span) { return true; }
         @Override public boolean nativeTouchOnKeyguard() { return brightness; }
+
+        private boolean removable;
+
+        /** On an extra rail panel the card is the panel's own: it can be removed there. */
+        Slider removableCard() {
+            removable = true;
+            return this;
+        }
         @Override public boolean reuseViewOnResize() { return true; }
 
         @Override public View resizeContent(View view) {

@@ -490,8 +490,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private boolean loggedSpecMatch;
     private final java.util.Set<String> loggedEntries = new java.util.HashSet<>();
 
-    private static void catalogLog(String message) {
-        com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG, message, null);
+    private void catalogLog(String message) {
+        com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
+                message + " [session " + Integer.toHexString(System.identityHashCode(this)) + "]", null);
     }
 
     private void startCatalogMarks() {
@@ -503,6 +504,10 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         loggedSpecMatch = false;
         loggedEntries.clear();
         mainSpecs.addAll(stockTiles().keySet());
+        if (syncRailPanels()) {
+            Map<String, NativeTile> stock = railTiles();
+            for (RailPanel panel : railPanels) panel.refresh(stock);
+        }
         if (catalogPanel < railPanels.size()) panelSpecs.addAll(railPanels.get(catalogPanel).ids());
         catalogLog("Rail catalog: panel " + catalogPanel + " has " + panelSpecs + ", main has " + mainSpecs);
         for (var entry : stockTiles().entrySet()) {
@@ -1291,12 +1296,15 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             if (SystemControls.MEDIA_SPEC.equals(key)) return new NativeWidgets.Media(api.widgets, api.tileApi, stub, context);
             if (key.startsWith(SystemControls.SLIDER_SPEC + "/")) {
                 if (pair[0] == null) pair[0] = NativeWidgets.SliderPair.create(api.widgets, context, model);
-                return new NativeWidgets.Slider(api.widgets, context, model, key.endsWith("/brightness"), pair[0]);
+                return new NativeWidgets.Slider(api.widgets, context, model, key.endsWith("/brightness"), pair[0])
+                        .removableCard();
             }
             if (NativePluginTile.DEVICE_SPEC.equals(key) && api.pluginTiles != null) {
                 try {
-                    return NativePluginTile.restoreCatalogDevice(api.pluginTiles, personal, model,
+                    NativePluginTile device = NativePluginTile.restoreCatalogDevice(api.pluginTiles, personal, model,
                             new TileLayout.Span(4, 1));
+                    if (device == null) catalogLog("Rail catalog: My Devices card: no stock My Devices plug-in");
+                    return device;
                 } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
                     catalogLog("Rail catalog: My Devices card unavailable: " + unavailable);
                 }
@@ -1310,6 +1318,19 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         railPanelsLoaded = true;
         List<List<String>> saved = gridPreferences.railPanels();
         for (int i = 0; i < saved.size(); i++) createRailPanel(i, saved.get(i));
+    }
+
+    /** The saved tile lists are the truth: a panel whose list differs takes the saved one over. */
+    private boolean syncRailPanels() {
+        List<List<String>> saved = gridPreferences.railPanels();
+        boolean changed = false;
+        for (int i = 0; i < railPanels.size() && i < saved.size(); i++) {
+            if (railPanels.get(i).syncIds(saved.get(i))) {
+                changed = true;
+                catalogLog("Rail catalog: panel " + i + " took the saved list over");
+            }
+        }
+        return changed;
     }
 
     private void saveRailPanels() {
@@ -1443,6 +1464,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         entries = next;
         if (!railPanels.isEmpty()) {
             Map<String, NativeTile> stock = railTiles();
+            syncRailPanels();
             for (RailPanel panel : railPanels) panel.refresh(stock);
         }
     }

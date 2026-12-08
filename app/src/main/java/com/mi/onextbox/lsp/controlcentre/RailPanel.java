@@ -103,6 +103,14 @@ final class RailPanel extends FrameLayout {
 
     List<String> ids() { return List.copyOf(ids); }
 
+    /** Takes the saved tile list over when it differs (another catalog pass may have saved it). */
+    boolean syncIds(List<String> saved) {
+        if (saved.equals(ids)) return false;
+        ids.clear();
+        ids.addAll(saved);
+        return true;
+    }
+
     /**
      * New stock tile list: {@code stock} maps each tile id on the control centre to its stock tile source.
      * Tiles of this panel that the control centre no longer has are kept in the list but not shown.
