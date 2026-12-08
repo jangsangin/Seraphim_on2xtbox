@@ -58,7 +58,83 @@ final class RailMediaPanel extends FrameLayout {
     }
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
-        return touchable && super.dispatchTouchEvent(event);
+        if (!touchable) return false;
+        if (usesStockCard() && dispatchToSlider(event)) return true;
+        return super.dispatchTouchEvent(event);
+    }
+
+    /** The stock card's slider being dragged (seek or volume), or null. */
+    private View slider;
+    private final int[] panelSpot = new int[2], sliderSpot = new int[2];
+
+    boolean dragsSlider() { return slider != null; }
+
+    /**
+     * Drags on the stock card's seek and volume bars: a touch on a bar, or within a finger's reach of it as on
+     * the stock player, goes straight to that bar for the whole drag, and nothing above (the page pager, the
+     * shade pager, the shade's pull) may take it over.
+     */
+    private boolean dispatchToSlider(android.view.MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == android.view.MotionEvent.ACTION_DOWN) {
+            slider = sliderNear(event.getX(), event.getY());
+            if (slider == null) return false;
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(android.util.Log.INFO, ControlCentreModule.TAG,
+                    "Rail media: slider drag on " + sliderName(slider), null);
+        }
+        if (slider == null) return false;
+        getLocationInWindow(panelSpot);
+        slider.getLocationInWindow(sliderSpot);
+        android.view.MotionEvent local = android.view.MotionEvent.obtain(event);
+        float y = Math.max(0, Math.min(slider.getHeight() - 1, event.getY() + panelSpot[1] - sliderSpot[1]));
+        local.setLocation(event.getX() + panelSpot[0] - sliderSpot[0], y);
+        slider.dispatchTouchEvent(local);
+        local.recycle();
+        if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) slider = null;
+        else if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+        return true;
+    }
+
+    /** The visible bar under (x, y), or within 18dp above or below it. */
+    private View sliderNear(float x, float y) {
+        java.util.List<View> bars = new java.util.ArrayList<>();
+        collectSliders(player, bars);
+        float reach = 18 * getResources().getDisplayMetrics().density;
+        getLocationInWindow(panelSpot);
+        View best = null;
+        float bestGap = Float.MAX_VALUE;
+        for (View bar : bars) {
+            bar.getLocationInWindow(sliderSpot);
+            float left = sliderSpot[0] - panelSpot[0], top = sliderSpot[1] - panelSpot[1];
+            if (x < left || x > left + bar.getWidth()) continue;
+            float gap = y < top ? top - y : y > top + bar.getHeight() ? y - top - bar.getHeight() : 0;
+            if (gap <= reach && gap < bestGap) {
+                best = bar;
+                bestGap = gap;
+            }
+        }
+        return best;
+    }
+
+    private static void collectSliders(View view, java.util.List<View> out) {
+        if (view.getVisibility() != VISIBLE || !view.isEnabled()) return;
+        String type = view.getClass().getName();
+        if (view instanceof android.widget.AbsSeekBar || type.contains("SeekBar") || type.contains("Slider")) {
+            if (view.getWidth() > 0) out.add(view);
+            return;
+        }
+        if (view instanceof android.view.ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) collectSliders(group.getChildAt(i), out);
+        }
+    }
+
+    private String sliderName(View view) {
+        try {
+            return getResources().getResourceEntryName(view.getId()) + " (" + view.getClass().getSimpleName() + ")";
+        } catch (RuntimeException unnamed) {
+            return view.getClass().getSimpleName();
+        }
     }
 
     View player() { return player; }
