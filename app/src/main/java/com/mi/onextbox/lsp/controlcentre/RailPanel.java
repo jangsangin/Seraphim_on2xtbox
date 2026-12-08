@@ -165,10 +165,8 @@ final class RailPanel extends FrameLayout {
 
     /** The source keys of a stock-only card, or null for an ordinary tile. */
     static List<String> specialKeys(String id) {
-        if (SystemControls.SLIDER_SPEC.equals(id)) {
-            return List.of(SystemControls.SLIDER_SPEC + "/brightness", SystemControls.SLIDER_SPEC + "/volume");
-        }
-        if (SystemControls.MEDIA_SPEC.equals(id) || NativePluginTile.DEVICE_SPEC.equals(id)) return List.of(id);
+        // Brightness and volume are one card on an extra panel (NativeWidgets.SliderCard), as in the stock catalog.
+        if (SystemControls.MEDIA_SPEC.equals(id) || SystemControls.SLIDER_SPEC.equals(id) || NativePluginTile.DEVICE_SPEC.equals(id)) return List.of(id);
         return null;
     }
 

@@ -1542,6 +1542,12 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         return key -> {
             Context context = other.getContext();
             if (SystemControls.MEDIA_SPEC.equals(key)) return new NativeWidgets.Media(api.widgets, api.tileApi, stub, context);
+            if (SystemControls.SLIDER_SPEC.equals(key)) {
+                // One brightness and volume card, added, moved and removed as a whole.
+                if (pair[0] == null) pair[0] = NativeWidgets.SliderPair.create(api.widgets, context, model);
+                catalogLog("Rail catalog: brightness and volume as one card");
+                return new NativeWidgets.SliderCard(api.widgets, context, model, pair[0]);
+            }
             if (key.startsWith(SystemControls.SLIDER_SPEC + "/")) {
                 if (pair[0] == null) pair[0] = NativeWidgets.SliderPair.create(api.widgets, context, model);
                 return new NativeWidgets.Slider(api.widgets, context, model, key.endsWith("/brightness"), pair[0])

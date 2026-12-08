@@ -316,7 +316,8 @@ final class TileGrid extends ViewGroup {
             TileView view = views.get(i);
             sizes.add(savedSize(view.source));
             positions.add(preferences.position(view.source.id()));
-            if (view.source instanceof NativeWidgets.Media || view.source instanceof NativeWidgets.Slider) {
+            if (view.source instanceof NativeWidgets.Media || view.source instanceof NativeWidgets.Slider
+                    || view.source instanceof NativeWidgets.SliderCard) {
                 controls.add(i);
             }
         }
@@ -3239,7 +3240,7 @@ final class TileGrid extends ViewGroup {
                 TileView tile = grid().at(event.getX() + getScrollX(), event.getY());
                 draggableControl = !grid.editing && tile != null
                         && !grid.keyguardBlocks(tile.source)
-                        && (tile.source instanceof NativeWidgets.Slider
+                        && (tile.source instanceof NativeWidgets.Slider || tile.source instanceof NativeWidgets.SliderCard
                         || tile.source instanceof NativeWidgets.Media && tile.cell.span().rows() > 1);
                 endRingerSlide();
                 if (!grid.editing && tile != null && tile.nativeView != null
@@ -4057,6 +4058,8 @@ final class TileGrid extends ViewGroup {
                 applyCompactIconScale(rendererContent[0], renderers[0]);
             } else if (source instanceof NativeWidgets.Media media && nativeView != null) {
                 corner = media.cornerRadius(nativeView, requested, corner);
+            } else if (source instanceof NativeWidgets.SliderCard card && nativeView != null) {
+                card.setRadius(nativeView, requested, false);
             } else if (source instanceof NativeWidgets.Slider slider && nativeView != null) {
                 float fraction = appearance.radiusFraction(current);
                 slider.setRadius(nativeView, requested, current.equals(TileLayout.Span.TALL)
