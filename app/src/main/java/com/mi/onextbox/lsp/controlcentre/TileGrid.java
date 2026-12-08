@@ -2997,6 +2997,17 @@ final class TileGrid extends ViewGroup {
         }
 
         private int panelAfterLayout = -1;
+        private View panelViewAfterLayout;
+
+        /**
+         * Shows the panel of {@code view} once the next layout is done. Its index is looked up only then: the
+         * main grid's page count (which comes before the extra panels) can change meanwhile, as when the stock
+         * catalog closes in edit mode, and an index taken earlier would show the panel next to it.
+         */
+        void showViewAfterLayout(View view) {
+            panelViewAfterLayout = view;
+            requestLayout();
+        }
 
         /** Shows {@code panel} once the next layout has made it (a panel that was just added). */
         void showPanelAfterLayout(int panel) {
@@ -3171,6 +3182,16 @@ final class TileGrid extends ViewGroup {
                 int panel = panelAfterLayout;
                 panelAfterLayout = -1;
                 post(() -> showPanel(panel));
+            }
+            if (panelViewAfterLayout != null) {
+                View view = panelViewAfterLayout;
+                panelViewAfterLayout = null;
+                post(() -> {
+                    int panel = panelOfView(view);
+                    RailPanel.trace("Rail: show panel view again at " + panel + " (pages " + pageCount()
+                            + ", showing " + currentPanel() + ")");
+                    if (panel >= 0) showPanel(panel);
+                });
             }
             if (laidOutPageStep != grid.pageStep || page >= grid.pageCount) {
                 laidOutPageStep = grid.pageStep;

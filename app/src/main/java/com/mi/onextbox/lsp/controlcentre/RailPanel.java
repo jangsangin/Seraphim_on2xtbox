@@ -99,6 +99,15 @@ final class RailPanel extends FrameLayout {
      */
     void setTouchable(boolean touchable) { this.touchable = touchable; }
 
+    /**
+     * True when a sideways slide on this panel turns its pages. The stock shade pager above (notifications and
+     * control centre side by side) asks this before taking a sideways slide for itself, as it does for the main
+     * panel; without it the stock pager could take the slide and the panel would not turn its page.
+     */
+    boolean wantsPageSwipe(android.view.MotionEvent event) {
+        return touchable && !touchesBlocked && pager.wantsPageSwipe(event);
+    }
+
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
         return touchable && !touchesBlocked && super.dispatchTouchEvent(event);
     }
