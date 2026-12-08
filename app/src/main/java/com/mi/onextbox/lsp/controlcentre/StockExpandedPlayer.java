@@ -417,11 +417,81 @@ final class StockExpandedPlayer extends FrameLayout {
                 }
             }
         }
+        if (stockListener == null && controller != null && !controllerDescribed) {
+            controllerDescribed = true;
+            describeController(controller);
+        }
         moduleLog(Log.INFO, "Rail media: stock output listener "
                 + (stockListener != null ? stockListener.getClass().getName() : "not found")
                 + "; dialog controller output methods: " + (outputMethods.length() == 0 ? "none" : outputMethods), null);
         return stockListener;
     }
+
+    /** Pagers and lists (ViewPager2, RecyclerView) in a view tree: their adapters may hold the stock listener. */
+    private Object listenerInViews(View view, java.util.Set<Object> seen, int level) {
+        if (view == null || level > 12 || !seen.add(view)) return null;
+        try {
+            Method getAdapter = view.getClass().getMethod("getAdapter");
+            Object adapter = getAdapter.invoke(view);
+            if (adapter != null && !(adapter instanceof View) && adapter != this.adapter) {
+                Object found = listenerIn(adapter, 1, seen);
+                if (found != null) {
+                    moduleLog(Log.INFO, "Rail media: stock output listener found in the adapter of "
+                            + view.getClass().getSimpleName() + " " + viewName(view), null);
+                    return found;
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException noAdapter) {
+            // Not a pager or list.
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                Object found = listenerInViews(group.getChildAt(i), seen, level + 1);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /** When the listener is not found: the controller's fields and its output detail adapter, for the next try. */
+    private void describeController(Object controller) {
+        StringBuilder fields = new StringBuilder();
+        for (Field field : controller.getClass().getDeclaredFields()) {
+            if (field.getType().isPrimitive() || java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+            try {
+                field.setAccessible(true);
+                Object value = field.get(controller);
+                if (fields.length() > 0) fields.append(", ");
+                fields.append(field.getName()).append('=').append(value == null ? "null" : value.getClass().getName());
+            } catch (ReflectiveOperationException | RuntimeException skipped) {
+                // Not readable.
+            }
+        }
+        moduleLog(Log.INFO, "Rail media: dialog controller fields: " + fields, null);
+        StringBuilder methods = new StringBuilder();
+        for (Method method : controller.getClass().getDeclaredMethods()) {
+            if (methods.length() > 0) methods.append(", ");
+            methods.append(method.getName()).append('/').append(method.getParameterCount());
+        }
+        moduleLog(Log.INFO, "Rail media: dialog controller methods: " + methods, null);
+        try {
+            Field detail = ControlCentreModule.field(controller.getClass(), "mediaOutputDetailAdapter");
+            Object value = detail.get(controller);
+            if (value != null) {
+                StringBuilder detailMethods = new StringBuilder();
+                for (Method method : value.getClass().getDeclaredMethods()) {
+                    if (detailMethods.length() > 0) detailMethods.append(", ");
+                    detailMethods.append(method.getName()).append(java.util.Arrays.toString(method.getParameterTypes()));
+                }
+                moduleLog(Log.INFO, "Rail media: output detail adapter " + value.getClass().getName()
+                        + " methods: " + detailMethods, null);
+            }
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            moduleLog(Log.INFO, "Rail media: no output detail adapter field", unavailable);
+        }
+    }
+
+    private boolean controllerDescribed;
 
     private Object listenerIn(Object owner, int depth, java.util.Set<Object> seen) {
         if (owner == null || !seen.add(owner)) return null;
@@ -434,8 +504,10 @@ final class StockExpandedPlayer extends FrameLayout {
                 try {
                     field.setAccessible(true);
                     Object value = field.get(owner);
-                    if (value == null || value instanceof View || value instanceof CharSequence) continue;
-                    Object found = listenerIn(value, depth - 1, seen);
+                    if (value == null || value instanceof CharSequence) continue;
+                    // The stock full-screen player keeps its own pager adapter inside its dialog view.
+                    Object found = value instanceof View view ? listenerInViews(view, seen, 0)
+                            : listenerIn(value, depth - 1, seen);
                     if (found != null) {
                         moduleLog(Log.INFO, "Rail media: stock output listener found at " + type.getSimpleName()
                                 + "." + field.getName(), null);
