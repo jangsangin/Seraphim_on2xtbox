@@ -114,6 +114,14 @@ public final class ControlCentreModule {
             stage = "registering animation hooks";
             api.animation.install(this, this::swipeSession, hooks);
             api.widgets.install(this, hooks);
+            try {
+                api.expandedMedia = new StockExpandedPlayer.Api(loader);
+                api.expandedMedia.install(this, hooks);
+                log(Log.INFO, TAG, "Rail media: expanded card API ready");
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                api.expandedMedia = null;
+                log(Log.INFO, TAG, "Rail media: expanded card API unavailable", unavailable);
+            }
             installTileDialogAnchors(loader, hooks);
             stage = "registering page gesture hooks";
             installGridPaging(loader, hooks);

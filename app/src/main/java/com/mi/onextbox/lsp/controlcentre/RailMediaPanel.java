@@ -45,7 +45,17 @@ final class RailMediaPanel extends FrameLayout {
      * Only the panel on screen takes touches. Rail panels sit above the main grid in the pager, so a hidden
      * one must not swallow touches meant for the main grid's tiles.
      */
-    void setTouchable(boolean touchable) { this.touchable = touchable; }
+    void setTouchable(boolean touchable) {
+        this.touchable = touchable;
+        if (player instanceof StockExpandedPlayer stock) stock.setSelectedPanel(touchable);
+    }
+
+    boolean usesStockCard() { return player instanceof StockExpandedPlayer; }
+
+    @Override public boolean hasOverlappingRendering() {
+        // Keep the native card on the window canvas so its backdrop has the correct source.
+        return !usesStockCard();
+    }
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
         return touchable && super.dispatchTouchEvent(event);
