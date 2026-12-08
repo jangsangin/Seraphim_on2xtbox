@@ -759,7 +759,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 }
                 if (mainSpec == null) return false;
                 catalogLog("Rail catalog: tap '" + label + "' adds main-panel tile " + mainSpec);
-                child.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+                catalogHaptic(child);
                 addSpecToRailPanel(mainSpec);
                 return true;
             }
@@ -918,7 +918,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                     case android.view.MotionEvent.ACTION_UP -> {
                         v.setPressed(false);
                         if (Math.hypot(event.getRawX() - down[0], event.getRawY() - down[1]) < dp(12)) {
-                            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+                            catalogHaptic(v);
                             addSpecToRailPanel(addSpec);
                         }
                     }
@@ -948,6 +948,18 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (depth < 6 && view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) undim(group.getChildAt(i), depth + 1);
         }
+    }
+
+    /**
+     * The tap feedback when a tile is added to an extra panel: a key click, whatever the view's own haptic setting
+     * (catalog entries may have it off). CONFIRM, used before, gave no vibration on 리노's ColorOS build.
+     */
+    private void catalogHaptic(View view) {
+        boolean done = view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY,
+                android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+        if (!done) done = root.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY,
+                android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+        catalogLog("Rail catalog: haptic " + (done ? "played" : "refused"));
     }
 
     /** Adds a tile to the extra panel the catalog was opened from, by its spec. */
@@ -1005,6 +1017,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (catalogPanel < railPanels.size()) railPanels.get(catalogPanel).addTile(spec, railTiles());
         catalogLog("Rail catalog: added " + spec + " to extra panel " + catalogPanel
                 + (railTiles().containsKey(spec) || RailPanel.specialKeys(spec) != null ? "" : " (no tile could be made for it)"));
+        // The stock catalog's own add is taken over here, and with it the stock feedback: give it back.
+        catalogHaptic(root);
         NativeTile added = railTiles().get(spec);
         if (added != null) for (CharSequence label : added.catalogLabels()) panelLabels.add(label.toString());
         panelSpecs.add(spec);
