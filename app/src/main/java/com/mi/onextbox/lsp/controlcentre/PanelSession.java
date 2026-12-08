@@ -462,7 +462,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     // ---- Catalog marks per panel ----
     //
     // The stock catalog darkens the tiles the main panel has. Opened from an extra panel, that panel's own tiles
-    // must be the dark ones instead. The catalog's entries are matched by their tile name; a tile only the main
+    // must be the dark ones instead. The catalog's entries are matched by their tile spec (the list item's bound
+    // data), else by their tile name; a tile only the main
     // panel has is shown bright and, when tapped, added to the extra panel directly (the stock catalog would
     // refuse it as already added).
 
@@ -471,12 +472,20 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private final Map<View, Float> markedItems = new java.util.HashMap<>();
     private final Map<String, String> mainByLabel = new java.util.HashMap<>();
     private final java.util.Set<String> panelLabels = new java.util.HashSet<>();
+    private final java.util.Set<String> mainSpecs = new java.util.HashSet<>();
+    private final java.util.Set<String> panelSpecs = new java.util.HashSet<>();
     private long lastMarks;
+    private boolean loggedSpecMatch;
 
     private void startCatalogMarks() {
         stopCatalogMarks();
         mainByLabel.clear();
         panelLabels.clear();
+        mainSpecs.clear();
+        panelSpecs.clear();
+        loggedSpecMatch = false;
+        mainSpecs.addAll(stockTiles().keySet());
+        if (catalogPanel < railPanels.size()) panelSpecs.addAll(railPanels.get(catalogPanel).ids());
         for (var entry : stockTiles().entrySet()) {
             for (CharSequence label : entry.getValue().catalogLabels()) mainByLabel.putIfAbsent(label.toString(), entry.getKey());
         }
@@ -515,6 +524,19 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private void markCatalog(View view) {
         if (view == scroll || view == rail || view == personal || view == other || view == landscapeOther
                 || view.getVisibility() != View.VISIBLE) return;
+        // First by the entry's own tile spec (the list item's bound data), so names that differ or repeat,
+        // or hidden names, don't matter. The tile name is the fallback when no spec can be read.
+        String spec = listItemSpec(view);
+        if (spec != null) {
+            if (!loggedSpecMatch) {
+                loggedSpecMatch = true;
+                com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
+                        "Rail catalog: entries matched by spec (" + spec + ")", null);
+            }
+            boolean inPanel = panelSpecs.contains(spec);
+            if (inPanel || mainSpecs.contains(spec)) markItem(view, inPanel, inPanel ? null : spec);
+            return;
+        }
         if (view instanceof android.widget.TextView text && text.getText() != null) {
             String label = text.getText().toString();
             boolean inPanel = panelLabels.contains(label);
@@ -525,6 +547,34 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) markCatalog(group.getChildAt(i));
         }
+    }
+
+    /** The tile spec of a catalog list entry, read from its RecyclerView view holder's bound data, or null. */
+    private String listItemSpec(View view) {
+        if (!(view.getParent() instanceof ViewGroup list)) return null;
+        Object holder;
+        try {
+            holder = list.getClass().getMethod("getChildViewHolder", View.class).invoke(list, view);
+        } catch (ReflectiveOperationException | RuntimeException notAList) {
+            return null;
+        }
+        if (holder == null) return null;
+        for (Class<?> type = holder.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            if (type.getName().endsWith("RecyclerView$ViewHolder")) break;
+            for (java.lang.reflect.Field field : type.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) continue;
+                try {
+                    field.setAccessible(true);
+                    Object value = field.get(holder);
+                    if (value == null || value instanceof View || value instanceof CharSequence) continue;
+                    String spec = catalogSpec(value);
+                    if (spec != null && (mainSpecs.contains(spec) || panelSpecs.contains(spec) || spec.startsWith("custom("))) return spec;
+                } catch (ReflectiveOperationException | RuntimeException unreadable) {
+                    // Next field.
+                }
+            }
+        }
+        return null;
     }
 
     /** The catalog entry around a tile name: its nearest small clickable ancestor, else the name's parent. */
@@ -594,6 +644,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (catalogPanel < railPanels.size()) railPanels.get(catalogPanel).addTile(spec, railTiles());
         NativeTile tile = railTiles().get(spec);
         if (tile != null) for (CharSequence label : tile.catalogLabels()) panelLabels.add(label.toString());
+        panelSpecs.add(spec);
         lastMarks = 0;
         root.getRootView().invalidate();
         Log.i(ControlCentreModule.TAG, "Rail catalog: added main-panel tile " + spec + " to extra panel " + catalogPanel);
@@ -618,6 +669,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         Log.i(ControlCentreModule.TAG, "Rail catalog: added " + spec + " to extra panel " + catalogPanel);
         NativeTile added = railTiles().get(spec);
         if (added != null) for (CharSequence label : added.catalogLabels()) panelLabels.add(label.toString());
+        panelSpecs.add(spec);
         lastMarks = 0;
         return true;
     }
