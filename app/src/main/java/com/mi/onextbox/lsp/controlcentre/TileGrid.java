@@ -3038,6 +3038,7 @@ final class TileGrid extends ViewGroup {
         }
 
         private void commitPanel(int panel) {
+            if (mediaPage instanceof RailMediaPanel media && media.usesStockCard()) media.setTransitionAlpha(1f);
             View view = viewOfPanel(panel);
             showingView = view;
             updatePanelTouch();
@@ -3079,6 +3080,7 @@ final class TileGrid extends ViewGroup {
             swap = 1;
             stackScale = 1;
             pendingPanel = -1;
+            if (mediaPage instanceof RailMediaPanel media && media.usesStockCard()) media.setTransitionAlpha(1f);
         }
 
         @Override protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
@@ -3158,7 +3160,11 @@ final class TileGrid extends ViewGroup {
             canvas.translate(dx, dy);
             canvas.scale(stackScale, stackScale, centerX, centerY);
             canvas.clipRect(getScrollX() - margin, -margin, getScrollX() + width + margin, viewport + margin);
-            if (alpha < 1) {
+            if (view instanceof RailMediaPanel media && media.usesStockCard()) {
+                // The stock card's glass samples what is behind it: an offscreen layer would hide that, so it
+                // fades by its own alpha instead.
+                media.setTransitionAlpha(alpha);
+            } else if (alpha < 1) {
                 canvas.saveLayerAlpha(getScrollX() - margin, -margin, getScrollX() + width + margin,
                         viewport + margin, Math.round(255 * alpha));
             }

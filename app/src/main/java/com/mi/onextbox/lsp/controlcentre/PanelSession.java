@@ -42,6 +42,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         final NativeTile.Api tileApi;
         final NativePluginTile.Api pluginTiles;
         final NativeWidgets.Api widgets;
+        /** SystemUI's expanded media card (as on immo 1.0.149), or null when this firmware lacks it. */
+        StockExpandedPlayer.Api expandedMedia;
         final ResizeSpring.Api resize;
         final PanelAnimation animation;
         final NativeReflow reflow;
@@ -1693,13 +1695,16 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     private void ensureRailMedia() {
         if (railMedia != null || railMediaFailed) return;
-        // The expanded player like the stock full-screen one; the stock large player if media sessions fail.
+        // SystemUI's own expanded media card first (the same card the stock full-screen player shows, as in
+        // immo 1.0.149); the drawn copy if that card is unavailable, the stock large player if both fail.
         try {
-            // The stock expanded page inflated on its own has none of the stock dialog's set-up (glass,
-            // button sizes, session binding), so it looked opaque and empty; the drawn copy matches the stock
-            // expanded player more closely.
-            RailExpandedPlayer expanded = new RailExpandedPlayer(other.getContext());
-            railMedia = new RailMediaPanel(root.getContext(), expanded, () -> scroll.viewportHeight());
+            StockExpandedPlayer stock = StockExpandedPlayer.create(api.expandedMedia, other.getContext());
+            if (stock != null) {
+                railMedia = new RailMediaPanel(root.getContext(), stock, () -> scroll.viewportHeight());
+            } else {
+                RailExpandedPlayer expanded = new RailExpandedPlayer(other.getContext());
+                railMedia = new RailMediaPanel(root.getContext(), expanded, () -> scroll.viewportHeight());
+            }
         } catch (RuntimeException | LinkageError error) {
             Log.w(ControlCentreModule.TAG, "Rail media: expanded player unavailable", error);
             NativeWidgets.StandalonePlayer player = NativeWidgets.StandalonePlayer.create(
