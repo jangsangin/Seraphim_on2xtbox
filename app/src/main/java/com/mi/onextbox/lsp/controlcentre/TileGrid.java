@@ -66,6 +66,8 @@ final class TileGrid extends ViewGroup {
     private final BooleanSupplier isDeviceLocked;
     private final Runnable requestUnlock;
     private boolean locked;
+    /** ONextBox option: tiles act on the lock screen without asking to unlock first. */
+    private boolean lockScreenActions;
     private final ResizeSpring.Api springApi;
     private final NativeReflow reflow;
     private final Object itemAnimator;
@@ -376,11 +378,24 @@ final class TileGrid extends ViewGroup {
         if (this.locked == locked) return;
         this.locked = locked;
         cancelPendingInputEvents();
-        if (locked) {
+        if (locked && !lockScreenActions) {
             closeFolder();
             cancelGesture();
         }
         for (TileView view : views) view.updateAccessibility();
+    }
+
+    void setLockScreenActions(boolean enabled) {
+        if (lockScreenActions == enabled) return;
+        lockScreenActions = enabled;
+        cancelPendingInputEvents();
+        if (!enabled && locked) closeFolder();
+        for (TileView view : views) view.updateAccessibility();
+    }
+
+    /** True when the lock screen keeps {@code source} from acting (the stock unlock screen is asked for instead). */
+    boolean keyguardBlocks(TileSource source) {
+        return isDeviceLocked.getAsBoolean() && !lockScreenActions && !source.nativeTouchOnKeyguard();
     }
 
     boolean hasTiles() {
@@ -1265,7 +1280,7 @@ final class TileGrid extends ViewGroup {
     }
 
     private void showFolder(TileView folder) {
-        if (locked || isDeviceLocked.getAsBoolean()) return;
+        if ((locked || isDeviceLocked.getAsBoolean()) && !lockScreenActions) return;
         closeFolder();
         List<TileView> members = folderMembers(folder.source.id());
         if (members.size() < 2) return;
@@ -3197,12 +3212,12 @@ final class TileGrid extends ViewGroup {
                 controlGestureLocked = false;
                 TileView tile = grid().at(event.getX() + getScrollX(), event.getY());
                 draggableControl = !grid.editing && tile != null
-                        && (!grid.isDeviceLocked.getAsBoolean() || tile.source.nativeTouchOnKeyguard())
+                        && !grid.keyguardBlocks(tile.source)
                         && (tile.source instanceof NativeWidgets.Slider
                         || tile.source instanceof NativeWidgets.Media && tile.cell.span().rows() > 1);
                 endRingerSlide();
                 if (!grid.editing && tile != null && tile.nativeView != null
-                        && (!grid.isDeviceLocked.getAsBoolean() || tile.source.nativeTouchOnKeyguard())
+                        && !grid.keyguardBlocks(tile.source)
                         && tile.source instanceof NativeTile ringer && ringer.isThreeStageView(tile.nativeView)) {
                     ringerSource = ringer;
                     ringerAnchor = tile.nativeView;
@@ -3633,17 +3648,20 @@ final class TileGrid extends ViewGroup {
             verticalContent.addView(removeHandle, new FrameLayout.LayoutParams(-1, -1));
             setFocusable(true);
             setOnClickListener(v -> {
-                if (isDeviceLocked.getAsBoolean()) {
-                    if (!source.nativeTouchOnKeyguard()) requestUnlock.run();
+                if (keyguardBlocks(source)) {
+                    requestUnlock.run();
+                } else if (isDeviceLocked.getAsBoolean() && source.nativeTouchOnKeyguard()) {
+                    // Native-touch widgets (brightness) handle the lock screen themselves.
                 } else if (!editing && state != null && state.state() != 0) {
                     source.click(nativeView != null && source instanceof NativeTile ? nativeView : v);
                 }
             });
             setOnLongClickListener(v -> {
-                if (isDeviceLocked.getAsBoolean()) {
-                    if (!source.nativeTouchOnKeyguard()) requestUnlock.run();
+                if (keyguardBlocks(source)) {
+                    requestUnlock.run();
                     return true;
                 }
+                if (isDeviceLocked.getAsBoolean() && source.nativeTouchOnKeyguard()) return true;
                 if (editing || state == null || !state.longClick()) return false;
                 source.longClick(nativeView != null && source instanceof NativeTile ? nativeView : v);
                 return true;
@@ -3881,7 +3899,7 @@ final class TileGrid extends ViewGroup {
         }
 
         void updateAccessibility() {
-            boolean restricted = locked && !source.nativeTouchOnKeyguard();
+            boolean restricted = locked && !lockScreenActions && !source.nativeTouchOnKeyguard();
             boolean wrapped = !editing && !restricted && usesNativeTouch();
             setImportantForAccessibility(wrapped ? IMPORTANT_FOR_ACCESSIBILITY_NO : IMPORTANT_FOR_ACCESSIBILITY_YES);
             pageContent.setImportantForAccessibility(restricted ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -3891,7 +3909,7 @@ final class TileGrid extends ViewGroup {
         }
 
         @Override public boolean onInterceptTouchEvent(MotionEvent event) {
-            return isDeviceLocked.getAsBoolean() && !source.nativeTouchOnKeyguard()
+            return keyguardBlocks(source)
                     || !usesNativeTouch() || super.onInterceptTouchEvent(event);
         }
 
@@ -4010,7 +4028,7 @@ final class TileGrid extends ViewGroup {
         }
 
         @Override public boolean onTouchEvent(MotionEvent event) {
-            if (!isDeviceLocked.getAsBoolean() && !editing && state != null && state.secondary()
+            if (!keyguardBlocks(source) && !editing && state != null && state.secondary()
                     && cell.span().equals(TileLayout.Span.WIDE)
                     && event.getActionMasked() == MotionEvent.ACTION_UP
                     && event.getX() >= getWidth() * .52f && isPressed()) {

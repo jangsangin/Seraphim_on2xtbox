@@ -2565,6 +2565,8 @@
     <string name="control_centre_grid_tile_names_summary">喺精簡磁貼下面顯示名稱，展開資料夾入面嘅磁貼都一樣。即時生效</string>
     <string name="control_centre_grid_wide_folders_title">闊資料夾</string>
     <string name="control_centre_grid_wide_folders_summary">展開資料夾時用兩欄闊磁貼代替精簡磁貼。下次展開資料夾時生效</string>
+    <string name="control_centre_grid_lock_screen_actions_title">鎖屏時磁貼可用</string>
+    <string name="control_centre_grid_lock_screen_actions_summary">喺鎖屏度唔使解鎖都可以撳、長撳磁貼同展開資料夾。系統本身保護嘅部分磁貼仍然可能要求解鎖。即時生效</string>
     <string name="control_centre_grid_page_rail_title">頁面導覽列</string>
     <string name="control_centre_grid_page_rail_summary">喺控制中心右邊顯示直向導覽列：主面板、媒體播放器，同埋用「+」加嘅面板（最多 4 個，長按空嘅最後一個面板可以刪除）。沿住導覽列掃就可以切換面板。即時生效</string>
     <string name="control_centre_grid_page_rail_icon_main">主面板標記</string>
