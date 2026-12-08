@@ -474,6 +474,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private android.view.ViewTreeObserver.OnPreDrawListener catalogMarker;
     private android.view.ViewTreeObserver catalogObserver;
     private final Map<View, Float> markedItems = new java.util.HashMap<>();
+    private final Map<View, Boolean> markedParts = new java.util.HashMap<>();
     private final Map<String, String> mainByLabel = new java.util.HashMap<>();
     private final java.util.Set<String> panelLabels = new java.util.HashSet<>();
     private final java.util.Set<String> mainSpecs = new java.util.HashSet<>();
@@ -530,6 +531,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             entry.getKey().setOnTouchListener(null);
         }
         markedItems.clear();
+        for (View part : markedParts.keySet()) part.setOnTouchListener(null);
+        markedParts.clear();
     }
 
     private void markCatalog(View view) {
@@ -594,8 +597,17 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     /** The catalog entry around a tile name: its nearest small clickable ancestor, else the name's parent. */
     private View catalogItem(View label) {
-        View item = label.getParent() instanceof View parent ? parent : label;
+        // The whole list entry (icon and name), when it is a list's own child and no wider than half the screen.
         View walk = label;
+        for (int depth = 0; depth < 8 && walk.getParent() instanceof ViewGroup parent; depth++) {
+            if (isList(parent)) {
+                if (walk.getWidth() <= root.getWidth() / 2) return walk;
+                break;
+            }
+            walk = parent;
+        }
+        View item = label.getParent() instanceof View parent ? parent : label;
+        walk = label;
         for (int depth = 0; depth < 4 && walk.getParent() instanceof View parent; depth++) {
             walk = parent;
             if (walk.getWidth() > root.getWidth() / 2) break;
@@ -604,11 +616,30 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         return item;
     }
 
+    private static boolean isList(ViewGroup view) {
+        try {
+            view.getClass().getMethod("getChildViewHolder", View.class);
+            return true;
+        } catch (NoSuchMethodException notAList) {
+            return false;
+        }
+    }
+
     private void markItem(View item, boolean dark, String addSpec) {
         markedItems.putIfAbsent(item, item.getAlpha());
+        // A clickable part inside the entry (its icon) would take the touch first and reach the stock catalog,
+        // which refuses a main-panel tile: give every such part the same handling.
+        for (View part : clickableParts(item, new ArrayList<>(), 0)) {
+            markedParts.putIfAbsent(part, Boolean.TRUE);
+            markTouch(part, dark, addSpec);
+        }
+        markTouch(item, dark, addSpec);
         // The stock darkening sits on the name and icon: undo it there, and darken the entry as a whole.
         undim(item, 0);
         item.setAlpha(dark ? .38f : 1f);
+    }
+
+    private void markTouch(View item, boolean dark, String addSpec) {
         if (dark) {
             // Already in this panel: a tap does nothing, like a stock darkened entry.
             item.setOnTouchListener((v, event) -> true);
@@ -635,6 +666,14 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 return true;
             });
         }
+    }
+
+    private static List<View> clickableParts(View view, List<View> out, int depth) {
+        if (depth > 0 && view.isClickable()) out.add(view);
+        if (depth < 6 && view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) clickableParts(group.getChildAt(i), out, depth + 1);
+        }
+        return out;
     }
 
     private static void undim(View view, int depth) {
@@ -685,7 +724,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         gridPreferences.saveRailPanels(panels);
         if (catalogPanel < railPanels.size()) railPanels.get(catalogPanel).addTile(spec, railTiles());
         catalogLog("Rail catalog: added " + spec + " to extra panel " + catalogPanel
-                + (railTiles().containsKey(spec) ? "" : " (no tile could be made for it)"));
+                + (railTiles().containsKey(spec) || RailPanel.specialKeys(spec) != null ? "" : " (no tile could be made for it)"));
         NativeTile added = railTiles().get(spec);
         if (added != null) for (CharSequence label : added.catalogLabels()) panelLabels.add(label.toString());
         panelSpecs.add(spec);
@@ -1100,7 +1139,17 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     /** Every stock quick tile a rail panel can show, also those the main panel does not have. */
     private Map<String, NativeTile> railTiles() {
         if (railTilePool == null) railTilePool = new RailTilePool(api.tileApi, other.getContext());
-        return railTilePool.tiles(stockTiles());
+        Map<String, NativeTile> main = stockTiles();
+        Map<String, NativeTile> tiles = railTilePool.tiles(main);
+        // A tile a rail panel picked from the catalog may be in no stock list (an app's own tile): make it by spec.
+        for (List<String> ids : gridPreferences.railPanels()) {
+            for (String id : ids) {
+                if (tiles.containsKey(id) || RailPanel.specialKeys(id) != null) continue;
+                NativeTile tile = railTilePool.tile(id, main);
+                if (tile != null) tiles.put(id, tile);
+            }
+        }
+        return tiles;
     }
 
     private final List<View> fadedHeader = new ArrayList<>();
@@ -1199,12 +1248,34 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     private RailPanel createRailPanel(int index, List<String> ids) {
         RailPanel panel = new RailPanel(root.getContext(), railLayout(index), ids, saved -> saveRailPanels(),
-                () -> new NativeWidgets.Media(api.widgets, api.tileApi, stub, other.getContext()),
+                railCards(),
                 api.resize, this::isLockScreenShowing, this::requestUnlock, api.controller.getClassLoader(), root);
         railPanels.add(panel);
         scroll.addPanelView(panel);
         panel.refresh(railTiles());
         return panel;
+    }
+
+    /** Makes a rail panel's stock-only cards: media, the brightness and volume sliders, and My Devices. */
+    private java.util.function.Function<String, TileSource> railCards() {
+        NativeWidgets.SliderPair[] pair = new NativeWidgets.SliderPair[1];
+        return key -> {
+            Context context = other.getContext();
+            if (SystemControls.MEDIA_SPEC.equals(key)) return new NativeWidgets.Media(api.widgets, api.tileApi, stub, context);
+            if (key.startsWith(SystemControls.SLIDER_SPEC + "/")) {
+                if (pair[0] == null) pair[0] = NativeWidgets.SliderPair.create(api.widgets, context, model);
+                return new NativeWidgets.Slider(api.widgets, context, model, key.endsWith("/brightness"), pair[0]);
+            }
+            if (NativePluginTile.DEVICE_SPEC.equals(key) && api.pluginTiles != null) {
+                try {
+                    return NativePluginTile.restoreCatalogDevice(api.pluginTiles, personal, model,
+                            new TileLayout.Span(4, 1));
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                    catalogLog("Rail catalog: My Devices card unavailable: " + unavailable);
+                }
+            }
+            return null;
+        };
     }
 
     private void ensureRailPanels() {
