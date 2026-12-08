@@ -474,6 +474,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private android.view.ViewTreeObserver.OnPreDrawListener catalogMarker;
     private android.view.ViewTreeObserver catalogObserver;
     private final Map<View, Float> markedItems = new java.util.HashMap<>();
+    private final Map<View, Boolean> markedParts = new java.util.HashMap<>();
     private final Map<String, String> mainByLabel = new java.util.HashMap<>();
     private final java.util.Set<String> panelLabels = new java.util.HashSet<>();
     private final java.util.Set<String> mainSpecs = new java.util.HashSet<>();
@@ -530,6 +531,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             entry.getKey().setOnTouchListener(null);
         }
         markedItems.clear();
+        for (View part : markedParts.keySet()) part.setOnTouchListener(null);
+        markedParts.clear();
     }
 
     private void markCatalog(View view) {
@@ -594,8 +597,17 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     /** The catalog entry around a tile name: its nearest small clickable ancestor, else the name's parent. */
     private View catalogItem(View label) {
-        View item = label.getParent() instanceof View parent ? parent : label;
+        // The whole list entry (icon and name), when it is a list's own child and no wider than half the screen.
         View walk = label;
+        for (int depth = 0; depth < 8 && walk.getParent() instanceof ViewGroup parent; depth++) {
+            if (isList(parent)) {
+                if (walk.getWidth() <= root.getWidth() / 2) return walk;
+                break;
+            }
+            walk = parent;
+        }
+        View item = label.getParent() instanceof View parent ? parent : label;
+        walk = label;
         for (int depth = 0; depth < 4 && walk.getParent() instanceof View parent; depth++) {
             walk = parent;
             if (walk.getWidth() > root.getWidth() / 2) break;
@@ -604,11 +616,30 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         return item;
     }
 
+    private static boolean isList(ViewGroup view) {
+        try {
+            view.getClass().getMethod("getChildViewHolder", View.class);
+            return true;
+        } catch (NoSuchMethodException notAList) {
+            return false;
+        }
+    }
+
     private void markItem(View item, boolean dark, String addSpec) {
         markedItems.putIfAbsent(item, item.getAlpha());
+        // A clickable part inside the entry (its icon) would take the touch first and reach the stock catalog,
+        // which refuses a main-panel tile: give every such part the same handling.
+        for (View part : clickableParts(item, new ArrayList<>(), 0)) {
+            markedParts.putIfAbsent(part, Boolean.TRUE);
+            markTouch(part, dark, addSpec);
+        }
+        markTouch(item, dark, addSpec);
         // The stock darkening sits on the name and icon: undo it there, and darken the entry as a whole.
         undim(item, 0);
         item.setAlpha(dark ? .38f : 1f);
+    }
+
+    private void markTouch(View item, boolean dark, String addSpec) {
         if (dark) {
             // Already in this panel: a tap does nothing, like a stock darkened entry.
             item.setOnTouchListener((v, event) -> true);
@@ -635,6 +666,14 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 return true;
             });
         }
+    }
+
+    private static List<View> clickableParts(View view, List<View> out, int depth) {
+        if (depth > 0 && view.isClickable()) out.add(view);
+        if (depth < 6 && view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) clickableParts(group.getChildAt(i), out, depth + 1);
+        }
+        return out;
     }
 
     private static void undim(View view, int depth) {
