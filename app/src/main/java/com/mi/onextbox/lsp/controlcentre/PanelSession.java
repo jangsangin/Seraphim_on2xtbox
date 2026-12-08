@@ -976,6 +976,12 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         catalogLog("Rail catalog: haptic " + (done ? "played" : "refused"));
     }
 
+    /** A tile was added to the main panel from the stock catalog: the same tap feedback as on an extra panel. */
+    void mainCatalogAdded() {
+        catalogLog("Rail catalog: tile added to the main panel");
+        catalogHaptic(root);
+    }
+
     /** Adds a tile to the extra panel the catalog was opened from, by its spec. */
     private void addSpecToRailPanel(String spec) {
         if (catalogPanel < 0) return;
