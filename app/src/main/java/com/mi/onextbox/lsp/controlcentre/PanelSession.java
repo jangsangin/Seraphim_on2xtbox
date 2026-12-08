@@ -987,6 +987,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private void updateRail(boolean adding, boolean horizontalSwipe, boolean editing, boolean locked) {
         // The stock catalog opened from an extra panel keeps that panel behind it (the rail itself hides).
         boolean catalogOverPanel = adding && catalogPanel >= 0;
+        // The panel shown behind the catalog takes no touches: a tap on the catalog would otherwise reach the
+        // panel's tiles first (removing one with its "−", or swallowing the tap meant for the catalog).
+        for (RailPanel panel : railPanels) panel.setTouchesBlocked(catalogOverPanel);
         boolean show = railEnabled && !landscape && (!adding || catalogOverPanel)
                 && scroll.isLaidOut() && scroll.getWidth() > 0;
         if (!show) {
@@ -1336,6 +1339,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private void saveRailPanels() {
         List<List<String>> panels = new ArrayList<>();
         for (RailPanel panel : railPanels) panels.add(panel.ids());
+        RailPanel.trace("Rail panels: save " + panels + " over " + gridPreferences.railPanels());
         gridPreferences.saveRailPanels(panels);
     }
 
