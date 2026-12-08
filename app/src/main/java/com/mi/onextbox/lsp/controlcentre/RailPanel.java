@@ -98,7 +98,7 @@ final class RailPanel extends FrameLayout {
     void setTouchable(boolean touchable) { this.touchable = touchable; }
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
-        return touchable && super.dispatchTouchEvent(event);
+        return touchable && !touchesBlocked && super.dispatchTouchEvent(event);
     }
 
     List<String> ids() { return List.copyOf(ids); }
@@ -106,6 +106,7 @@ final class RailPanel extends FrameLayout {
     /** Takes the saved tile list over when it differs (another catalog pass may have saved it). */
     boolean syncIds(List<String> saved) {
         if (saved.equals(ids)) return false;
+        trace("Rail panel: list " + ids + " replaced by saved " + saved);
         ids.clear();
         ids.addAll(saved);
         return true;
@@ -186,6 +187,34 @@ final class RailPanel extends FrameLayout {
     }
 
     /** Adds a tile picked in the stock catalog. */
+    private boolean touchesBlocked;
+
+    /** While the stock catalog is open over this panel, touches go past it to the catalog. */
+    void setTouchesBlocked(boolean blocked) {
+        if (touchesBlocked == blocked) return;
+        touchesBlocked = blocked;
+        if (blocked) {
+            // End any gesture the panel was in the middle of.
+            long now = android.os.SystemClock.uptimeMillis();
+            android.view.MotionEvent cancel = android.view.MotionEvent.obtain(now, now,
+                    android.view.MotionEvent.ACTION_CANCEL, 0, 0, 0);
+            super.dispatchTouchEvent(cancel);
+            cancel.recycle();
+        }
+    }
+
+    /** Logs to the LSPosed module log with where the call came from (kept for diagnosing lost tiles). */
+    static void trace(String message) {
+        StringBuilder where = new StringBuilder();
+        StackTraceElement[] stack = new Throwable().getStackTrace();
+        for (int i = 1; i < Math.min(stack.length, 9); i++) {
+            where.append(" < ").append(stack[i].getClassName().replaceAll(".*\\.", "")).append('.')
+                    .append(stack[i].getMethodName()).append(':').append(stack[i].getLineNumber());
+        }
+        com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(android.util.Log.INFO, ControlCentreModule.TAG,
+                message + where, null);
+    }
+
     void addTile(String id, Map<String, NativeTile> stock) {
         if (!ids.contains(id)) ids.add(id);
         refresh(stock);
@@ -194,6 +223,7 @@ final class RailPanel extends FrameLayout {
     private void remove(String id) {
         // Either slider removes the brightness and volume card it belongs to.
         if (id.startsWith(SystemControls.SLIDER_SPEC + "/")) id = SystemControls.SLIDER_SPEC;
+        trace("Rail panel: remove " + id + " from " + ids);
         if (!ids.remove(id)) return;
         save.accept(ids());
         refresh(available);
