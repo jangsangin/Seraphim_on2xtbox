@@ -1782,6 +1782,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         // Whatever happens next, the stock edit "+" must not stay hidden after the rail goes away.
         updateStockAddButton();
         scroll.setAlpha(1);
+        // The stock sideways slide moves the pager and the rail as swipe targets; leave them at rest (immo).
+        scroll.setTranslationX(0);
+        rail.setTranslationX(0);
         scroll.setRailShown(false);
         scroll.setStackMode(false);
         releaseRailMedia();
