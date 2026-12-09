@@ -482,7 +482,7 @@ final class StockExpandedPlayer extends FrameLayout {
         if (ownOutput == null) {
             ownOutput = new OutputPill(getContext());
             ownOutput.setOnClickListener(view -> {
-                view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                StockHaptics.perform(view, android.view.HapticFeedbackConstants.VIRTUAL_KEY);
                 openOutput();
             });
             addView(ownOutput, new LayoutParams(-2, -2, android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL));
@@ -638,7 +638,7 @@ final class StockExpandedPlayer extends FrameLayout {
      * stock listener is found and given the same call; the broadcast is only the fallback.
      */
     private void stockOutputClick(Method method, Object[] args) {
-        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+        StockHaptics.perform(this, android.view.HapticFeedbackConstants.VIRTUAL_KEY);
         // 리노 wants only the output page, inside the rail's media panel, not the stock full-screen media dialog.
         if (showOutputInPanel()) return;
         // A listener found in an earlier stock dialog belongs to a dialog that is gone now.

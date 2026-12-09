@@ -979,9 +979,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
      * (catalog entries may have it off). CONFIRM, used before, gave no vibration on 리노's ColorOS build.
      */
     private void catalogHaptic(View view) {
-        boolean done = view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY,
+        boolean done = StockHaptics.perform(view, android.view.HapticFeedbackConstants.VIRTUAL_KEY,
                 android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
-        if (!done) done = root.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY,
+        if (!done) done = StockHaptics.perform(root, android.view.HapticFeedbackConstants.VIRTUAL_KEY,
                 android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
         catalogLog("Rail catalog: haptic " + (done ? "played" : "refused"));
     }

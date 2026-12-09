@@ -766,7 +766,7 @@ final class RailExpandedPlayer extends View {
     private void perform(int target, float x) {
         if (target < 0) return;
         if (target == TARGET_OUTPUT) {
-            performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+            StockHaptics.perform(this, HapticFeedbackConstants.CONTEXT_CLICK);
             openOutput();
             return;
         }
@@ -790,7 +790,7 @@ final class RailExpandedPlayer extends View {
                 default -> { }
             }
             if (target != TARGET_PROGRESS && target != TARGET_VOLUME) {
-                performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
+                StockHaptics.perform(this, HapticFeedbackConstants.CONTEXT_CLICK);
             }
         } catch (RuntimeException error) {
             Log.w(ControlCentreModule.TAG, "Rail media: action failed", error);

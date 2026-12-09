@@ -141,6 +141,65 @@ final class TileGrid extends ViewGroup {
         @Override public void onChange(boolean selfChange) { updateFolderStrokeSetting(); }
     };
 
+    /** SystemUI's class loader, for the stock tile press (PressFeedbackHelper). */
+    private final ClassLoader stockClasses;
+    private android.graphics.drawable.Drawable removeIcon;
+    private boolean removeIconTried;
+    private int removeIconSize;
+
+    /** SystemUI's editor remove badge (DeformationFrameLayout's remove_icon_view image), or null. */
+    private android.graphics.drawable.Drawable stockRemoveIcon() {
+        if (removeIconTried) return removeIcon;
+        removeIconTried = true;
+        int id = stockResource("oplus_ic_qs_customizer_remove", "drawable");
+        try {
+            removeIcon = id == 0 ? null : getResources().getDrawable(id, getContext().getTheme());
+        } catch (RuntimeException unavailable) {
+            removeIcon = null;
+        }
+        removeIconSize = stockDimension("qs_edit_tile_add_remove_icon_size", 20);
+        moduleLog(android.util.Log.INFO, removeIcon == null
+                ? "Edit remove badge: stock drawable missing, drawing our own"
+                : "Edit remove badge: stock oplus_ic_qs_customizer_remove, " + removeIconSize + " px");
+        return removeIcon;
+    }
+
+    /** The stock editor's PressAnim values: pressed 920/1000, lifted 1100/1000 (folder members keep 1.08). */
+    private static final float DRAG_PRESS_SCALE = .92f, DRAG_LIFT_SCALE = 1.1f;
+    private static final android.view.animation.PathInterpolator PRESS_CURVE =
+            new android.view.animation.PathInterpolator(.4f, 0f, .2f, 1f);
+    private java.lang.reflect.Constructor<?> stockPressType;
+    private boolean stockPressTried;
+
+    private static void moduleLog(int priority, String message) {
+        com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(priority, ControlCentreModule.TAG, message, null);
+    }
+
+    private static void moduleLog(int priority, String message, Throwable error) {
+        com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(priority, ControlCentreModule.TAG, message, error);
+    }
+
+    /** A new stock QsTilePressFeedback (a View.OnTouchListener) scaling {@code target}, or null. */
+    private View.OnTouchListener stockPress(View target) {
+        if (!stockPressTried) {
+            stockPressTried = true;
+            try {
+                stockPressType = stockClasses.loadClass("com.oplus.systemui.qs.base.tile.PressFeedbackHelper$QsTilePressFeedback")
+                        .getConstructor(View.class);
+                moduleLog(android.util.Log.INFO, "Tile press: using SystemUI PressFeedbackHelper.QsTilePressFeedback");
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                moduleLog(android.util.Log.WARN, "Tile press: stock feedback unavailable, using 0.92 scale", unavailable);
+            }
+        }
+        if (stockPressType == null) return null;
+        try {
+            return (View.OnTouchListener) stockPressType.newInstance(target);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failed) {
+            moduleLog(android.util.Log.WARN, "Tile press: unable to make the stock feedback", failed);
+            return null;
+        }
+    }
+
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         getContext().getContentResolver().registerContentObserver(
@@ -183,6 +242,7 @@ final class TileGrid extends ViewGroup {
         this.preferences = preferences;
         this.folderHost = folderHost;
         folderSpring = FolderSpring.Api.resolve(stockLoader);
+        stockClasses = stockLoader;
         folders = preferences.folders();
         this.remove = remove;
         this.isDeviceLocked = isDeviceLocked;
@@ -804,6 +864,9 @@ final class TileGrid extends ViewGroup {
         lockGesture(true);
         if (resizing || removing) {
             view.setTranslationZ(dp(8));
+        } else {
+            // The stock editor's press: the tile under the finger sinks to 0.92 before it is lifted.
+            view.animateDragScale(DRAG_PRESS_SCALE);
         }
         view.invalidate();
         if (resizing) {
@@ -888,10 +951,10 @@ final class TileGrid extends ViewGroup {
                     moving = true;
                     view.updateTileName();
                     view.setTranslationZ(dp(8));
-                    view.animateDragScale(1.08f);
+                    view.animateDragScale(DRAG_LIFT_SCALE);
                     // The stock editor hides the "−" while a tile is carried and shows it again after the drop.
                     view.removeHandle.animate().alpha(0).setDuration(120).start();
-                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    StockHaptics.perform(this, HapticFeedbackConstants.LONG_PRESS);
                 }
                 dragDx = dx;
                 dragDy = dy;
@@ -979,7 +1042,7 @@ final class TileGrid extends ViewGroup {
             resizeTargetLayout = requested.equals(origin) ? null : resizeChoices.get(requested);
             snap = requested;
             if (requested.equals(view.source.allowedSize(requested))) {
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                StockHaptics.perform(this, HapticFeedbackConstants.CLOCK_TICK);
             }
         }
     }
@@ -1180,7 +1243,7 @@ final class TileGrid extends ViewGroup {
         presentedFolderTarget = folderHover;
         presentedFolderDrag = gesture;
         animateFolderHover(1);
-        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        StockHaptics.perform(this, HapticFeedbackConstants.CLOCK_TICK);
     }
 
     private void clearFolderHover() {
@@ -1877,7 +1940,7 @@ final class TileGrid extends ViewGroup {
             member.removeHandle.animate().cancel();
             member.removeHandle.setAlpha(0);
             moveMember(x, y);
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            StockHaptics.perform(this, HapticFeedbackConstants.LONG_PRESS);
         }
 
         private void moveMember(float x, float y) {
@@ -1968,7 +2031,7 @@ final class TileGrid extends ViewGroup {
             int next = pager.currentPage() + edgeDirection;
             if (next >= 0 && next < pageCount && !pager.isSettlingPage()) {
                 pager.showPage(next, true);
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                StockHaptics.perform(this, HapticFeedbackConstants.CLOCK_TICK);
                 // The folded folder stays on its own page: it must not ride along over the next one.
                 card.setVisibility(INVISIBLE);
                 backdrop.setVisibility(INVISIBLE);
@@ -2574,8 +2637,9 @@ final class TileGrid extends ViewGroup {
         }
         view.grip.setDragging(false);
         if (resizing) view.finishResizeVisual();
+        // Back to full size after the stock press (0.92) or the lift (1.1).
+        if (!resizing) view.animateDragScale(1f);
         if (moving) {
-            view.animateDragScale(1f);
             view.removeHandle.animate().alpha(1).setDuration(160).start();
         }
         view.setTranslationZ(0);
@@ -4150,6 +4214,68 @@ final class TileGrid extends ViewGroup {
             grip.followCorner(Math.max(dp(2), corner));
         }
 
+        /** SystemUI's own tile press (PressFeedbackHelper.QsTilePressFeedback) on this tile's surface. */
+        private View.OnTouchListener press;
+        private int pressWidth, pressHeight;
+        private boolean pressDown;
+
+        @Override public boolean dispatchTouchEvent(MotionEvent event) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                // Folder members keep no press scale (immo PR 19: it fought the lift when a member was taken out).
+                // No press scale on stock plug-in cards (My Devices): the stock press is a view animation kept after
+                // it ends (fillAfter), and with it the card was clipped to its cell and its right side went square.
+                pressDown = !editing && !inFolderPanel && openFolder == null && !keyguardBlocks(source)
+                        && !(source instanceof NativePluginTile);
+                if (pressDown) pressFeedback(true);
+            } else if (pressDown && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
+                pressDown = false;
+                pressFeedback(false);
+            }
+            return super.dispatchTouchEvent(event);
+        }
+
+        void cancelPress() {
+            if (!pressDown) return;
+            pressDown = false;
+            pressFeedback(false);
+        }
+
+        private void pressFeedback(boolean down) {
+            View target = material;
+            if (press == null || pressWidth != target.getWidth() || pressHeight != target.getHeight()) {
+                if (!down) {
+                    target.animate().scaleX(1).scaleY(1).setDuration(340).setInterpolator(PRESS_CURVE).start();
+                    return;
+                }
+                press = stockPress(target);
+                pressWidth = target.getWidth();
+                pressHeight = target.getHeight();
+            }
+            if (press != null) {
+                MotionEvent event = MotionEvent.obtain(0, 0, down ? MotionEvent.ACTION_DOWN : MotionEvent.ACTION_UP, 0, 0, 0);
+                try {
+                    press.onTouch(target, event);
+                    if (!down) {
+                        // The stock press leaves its finished animation on the view (fillAfter); take it off once
+                        // the tile is back at full size so nothing keeps drawing through it.
+                        target.postDelayed(() -> { if (!pressDown) target.clearAnimation(); }, 450);
+                    }
+                    return;
+                } catch (RuntimeException failed) {
+                    press = null;
+                    moduleLog(android.util.Log.WARN, "Tile press: stock feedback failed, using the fallback", failed);
+                } finally {
+                    event.recycle();
+                }
+            }
+            // The stock values when the stock helper is missing: 0.92 in 200 ms, back in 340 ms.
+            target.setPivotX(target.getWidth() / 2f);
+            target.setPivotY(target.getHeight() / 2f);
+            float scale = down ? .92f : 1f;
+            target.animate().scaleX(scale).scaleY(scale).setDuration(down ? 200 : 340).setInterpolator(PRESS_CURVE).start();
+        }
+
         @Override public boolean onTouchEvent(MotionEvent event) {
             if (!keyguardBlocks(source) && !editing && state != null && state.secondary()
                     && cell.span().equals(TileLayout.Span.WIDE)
@@ -4372,6 +4498,15 @@ final class TileGrid extends ViewGroup {
 
         private void drawRemoveHandle(Canvas canvas) {
             if (!source.removable()) return;
+            android.graphics.drawable.Drawable stock = stockRemoveIcon();
+            if (stock != null) {
+                // SystemUI's own editor "−" (oplus_ic_qs_customizer_remove at qs_edit_tile_add_remove_icon_size),
+                // centred where the touch target is.
+                int half = removeIconSize / 2;
+                stock.setBounds(dp(10) - half, dp(10) - half, dp(10) - half + removeIconSize, dp(10) - half + removeIconSize);
+                stock.draw(canvas);
+                return;
+            }
             paint.setColor(0xffe6edf9);
             canvas.drawCircle(dp(10), dp(10), dp(9), paint);
             paint.setColor(0xff304258);
