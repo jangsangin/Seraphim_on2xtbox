@@ -4,5 +4,8 @@
          from the hidden-API list. Ignored here so its files can be updated verbatim from upstream. -->
     <issue id="SoonBlockedPrivateApi">
         <ignore path="src/main/java/com/mi/onextbox/lsp/controlcentre/**" />
+        <!-- Upstream's OxygenOS 15 notice hook reads NotificationManager.mContext inside the SystemUI hook host.
+             Ignored here (not in the file) so the upstream file stays verbatim for future merges. -->
+        <ignore path="src/main/java/com/mi/onextbox/lsp/NotificationRemovalHooker.kt" />
     </issue>
 </lint>
