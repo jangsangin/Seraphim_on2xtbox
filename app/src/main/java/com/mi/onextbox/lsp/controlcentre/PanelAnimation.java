@@ -110,7 +110,14 @@ final class PanelAnimation {
                         + ")");
                 return result;
             }
-            SwipeTargets tiles = session.horizontalTargets();
+            SwipeTargets tiles;
+            try {
+                tiles = session.horizontalTargets();
+            } catch (RuntimeException error) {
+                // Keep the stock list rather than failing the stock slide; say why in the LSPosed log.
+                swipeDiagnostic("Swipe targets: stock list kept (grid targets failed: " + error + ")");
+                return result;
+            }
             if (tiles.all().isEmpty()) {
                 swipeDiagnostic("Swipe targets: stock list kept (grid gave no visible tiles)");
                 return result;
