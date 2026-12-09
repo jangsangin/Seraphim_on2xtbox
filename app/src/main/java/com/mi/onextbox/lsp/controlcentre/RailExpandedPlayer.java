@@ -774,10 +774,7 @@ final class RailExpandedPlayer extends View {
         MediaController.TransportControls transport = controller.getTransportControls();
         try {
             switch (target) {
-                case TARGET_ART -> {
-                    PendingIntent open = controller.getSessionActivity();
-                    if (open != null) open.send();
-                }
+                case TARGET_ART -> openApp();
                 case TARGET_PROGRESS -> {
                     long duration = duration();
                     if (duration > 0 && scrubFraction >= 0) transport.seekTo((long) (scrubFraction * duration));
@@ -795,8 +792,48 @@ final class RailExpandedPlayer extends View {
             if (target != TARGET_PROGRESS && target != TARGET_VOLUME) {
                 performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
             }
-        } catch (PendingIntent.CanceledException | RuntimeException error) {
+        } catch (RuntimeException error) {
             Log.w(ControlCentreModule.TAG, "Rail media: action failed", error);
+        }
+    }
+
+    /**
+     * The album art opens the playing app: its session activity (allowed to start from the background, which
+     * the plain send() was not), else its launcher activity, then the panels close so the app shows.
+     */
+    private void openApp() {
+        String app = controller.getPackageName();
+        boolean opened = false;
+        PendingIntent open = controller.getSessionActivity();
+        if (open != null) {
+            try {
+                android.app.ActivityOptions options = android.app.ActivityOptions.makeBasic();
+                if (android.os.Build.VERSION.SDK_INT >= 34) {
+                    options.setPendingIntentBackgroundActivityStartMode(
+                            android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+                }
+                open.send(getContext(), 0, null, null, null, null, options.toBundle());
+                opened = true;
+            } catch (PendingIntent.CanceledException | RuntimeException failed) {
+                com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.WARN, ControlCentreModule.TAG, "Rail media (drawn): session activity of " + app + " failed", failed);
+            }
+        }
+        if (!opened) {
+            Intent launch = app == null ? null : getContext().getPackageManager().getLaunchIntentForPackage(app);
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                getContext().startActivity(launch);
+                opened = true;
+            }
+        }
+        com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG, "Rail media (drawn): album art "
+                + (opened ? "opened " + app : "found nothing to open for " + app), null);
+        if (!opened) return;
+        try {
+            Object bar = getContext().getSystemService("statusbar");
+            bar.getClass().getMethod("collapsePanels").invoke(bar);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.WARN, ControlCentreModule.TAG, "Rail media (drawn): unable to close the panels", error);
         }
     }
 
