@@ -1195,7 +1195,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         }
         all.add(rail);
         boolean panelShown = scroll.showsPanelView();
-        if (swipeLoggedPanel != panelShown) {
+        // Boolean.equals: comparing the Boolean field with != unboxed it while still null and threw in the stock
+        // swipe hook, so the tiles never followed the slide.
+        if (!Boolean.valueOf(panelShown).equals(swipeLoggedPanel)) {
             swipeLoggedPanel = panelShown;
             com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
                     "Rail swipe: native horizontal swipe moves " + (panelShown ? "the shown rail panel" : "the main grid tiles")
