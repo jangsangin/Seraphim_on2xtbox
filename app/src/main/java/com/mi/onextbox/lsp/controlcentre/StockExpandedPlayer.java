@@ -31,13 +31,19 @@ final class StockExpandedPlayer extends FrameLayout {
         private final Method blurOverlay, blurProgress;
         private final Object mediaPlayerData;
         private final Class<?> clickListener;
+        private final Class<?> dialogType, compactType;
         private Object dialogController;
+
+        /** SystemUI's media dialog controller has been seen, so the stock card can be made. */
+        boolean ready() { return dialogController != null; }
 
         Api(ClassLoader loader) throws ReflectiveOperationException {
             Class<?> adapter = loader.loadClass(MEDIA + "OplusMediaViewPagerAdapter");
             Class<?> holder = loader.loadClass(adapter.getName() + "$OplusMediaViewHolder");
             Class<?> dialog = loader.loadClass(MEDIA + "OplusQsMediaDialogController");
             Class<?> compact = loader.loadClass(MEDIA + "OplusQsMediaPanelViewController");
+            dialogType = dialog;
+            compactType = compact;
             factory = ControlCentreModule.field(dialog, "seekBarViewModelFactory");
             scope = ControlCentreModule.field(dialog, "scope");
             dialogControllerConstructor = dialog.getConstructors()[0];
@@ -81,6 +87,37 @@ final class StockExpandedPlayer extends FrameLayout {
                 dialogController = compactDialogController.get(chain.getThisObject());
                 return chain.proceed();
             }));
+            // Both are made once, early, and the compact panel may be attached before these hooks exist (a
+            // SystemUI started with the module already in place, or a hot reload): then neither hook above
+            // fires and the rail fell back to the drawn player for good (12-09 logs). Any later call on either
+            // controller hands the dialog controller over too.
+            int watched = 0;
+            for (Class<?> type : new Class<?>[]{dialogType, compactType}) {
+                for (Method method : type.getDeclaredMethods()) {
+                    if (java.lang.reflect.Modifier.isStatic(method.getModifiers())
+                            || java.lang.reflect.Modifier.isAbstract(method.getModifiers())
+                            || method.isSynthetic() || method.isBridge() || method.equals(compactAttached)) continue;
+                    boolean isDialog = type == dialogType;
+                    try {
+                        hooks.add(module.hook(method).intercept(chain -> {
+                            if (dialogController == null) {
+                                Object self = chain.getThisObject();
+                                Object found = isDialog ? self : compactDialogController.get(self);
+                                if (found != null) {
+                                    dialogController = found;
+                                    moduleLog(Log.INFO, "Rail media: SystemUI media dialog controller found through "
+                                                    + type.getSimpleName() + "." + method.getName(), null);
+                                }
+                            }
+                            return chain.proceed();
+                        }));
+                        watched++;
+                    } catch (RuntimeException | LinkageError unhookable) {
+                        // Some methods cannot be hooked; the others are enough.
+                    }
+                }
+            }
+            moduleLog(Log.INFO, "Rail media: watching " + watched + " media controller methods for the stock card", null);
         }
 
         private String lastChoice;
@@ -106,8 +143,7 @@ final class StockExpandedPlayer extends FrameLayout {
                     : chosen == active ? " (active)" : " (first)") + " of " + count;
             if (!choice.equals(lastChoice)) {
                 lastChoice = choice;
-                com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
-                        "Rail media: showing " + choice, null);
+                moduleLog(Log.INFO, "Rail media: showing " + choice, null);
             }
             return chosen;
         }
@@ -130,8 +166,8 @@ final class StockExpandedPlayer extends FrameLayout {
 
     static StockExpandedPlayer create(Api api, Context context) {
         if (api == null || api.dialogController == null) {
-            moduleLog(Log.INFO, "Rail media: stock expanded card not ready ("
-                    + (api == null ? "API unavailable" : "media dialog controller not created yet") + "), drawing own player", null);
+            moduleLog(Log.INFO, "Rail media: stock card not made ("
+                    + (api == null ? "no expanded card API" : "SystemUI media dialog controller not seen yet") + ")", null);
             return null;
         }
         StockExpandedPlayer player = null;
@@ -301,17 +337,88 @@ final class StockExpandedPlayer extends FrameLayout {
         GuardedClick(View.OnClickListener stock) { this.stock = stock; }
 
         @Override public void onClick(View view) {
+            boolean output = viewName(view).toLowerCase(java.util.Locale.ROOT).contains("output");
+            android.app.KeyguardManager keyguard = getContext().getSystemService(android.app.KeyguardManager.class);
+            boolean locked = keyguard != null && keyguard.isKeyguardLocked();
+            if (!output && !locked) {
+                // Album art and the card itself open the media app. The stock handler starts it through
+                // ActivityStarter and then closes the stock media window, which is not there: before the crash
+                // guard SystemUI crashed there, and with it the app did not show either (리노's video, 12-09).
+                // Open the app here and close the panels, without the stock handler.
+                if (launchMediaApp(viewName(view))) return;
+            }
             try {
                 stock.onClick(view);
             } catch (ClassCastException noStockWindow) {
-                // The stock handler's own work (starting the app) is done; only closing the stock media window
-                // failed, and there is none. The output pill's low-blur path fails before opening anything:
-                // open the output page here instead.
-                boolean output = viewName(view).toLowerCase(java.util.Locale.ROOT).contains("output");
+                // Only closing the stock media window failed, and there is none. The output pill's low-blur path
+                // fails before opening anything: open the output page here instead.
                 moduleLog(Log.INFO, "Rail media: stock " + viewName(view) + " click wanted the stock media window"
-                        + (output ? ", opening the output page here" : ", app launch kept"), null);
-                if (output && !showOutputInPanel()) openOutput();
+                        + (output ? ", opening the output page here" : ", closing the panels"), null);
+                if (output) {
+                    if (!showOutputInPanel()) openOutput();
+                } else {
+                    collapsePanels("album art / app launch");
+                }
             }
+        }
+    }
+
+    /**
+     * Opens the playing media app as the stock card does: its session activity, else its launcher activity,
+     * then closes the panels. False if neither could be started (the stock handler runs then).
+     */
+    private boolean launchMediaApp(String from) {
+        String app = null;
+        try {
+            Object media = api.currentMedia();
+            if (media != null) lastMedia = media;
+            if (lastMedia == null) {
+                moduleLog(Log.INFO, "Rail media: " + from + " tapped, no media to open", null);
+                return false;
+            }
+            app = (String) api.packageName.invoke(lastMedia);
+            MediaSession.Token token = (MediaSession.Token) api.sessionToken.invoke(lastMedia);
+            android.app.PendingIntent session = token == null ? null
+                    : new android.media.session.MediaController(getContext(), token).getSessionActivity();
+            if (session != null) {
+                android.app.ActivityOptions options = android.app.ActivityOptions.makeBasic();
+                if (android.os.Build.VERSION.SDK_INT >= 34) {
+                    options.setPendingIntentBackgroundActivityStartMode(
+                            android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+                }
+                try {
+                    session.send(getContext(), 0, null, null, null, null, options.toBundle());
+                    moduleLog(Log.INFO, "Rail media: " + from + " opened " + app + " (session activity)", null);
+                    collapsePanels("opening " + app);
+                    return true;
+                } catch (android.app.PendingIntent.CanceledException | RuntimeException failed) {
+                    moduleLog(Log.WARN, "Rail media: session activity of " + app + " failed, trying its launcher", failed);
+                }
+            }
+            Intent launch = app == null ? null : getContext().getPackageManager().getLaunchIntentForPackage(app);
+            if (launch == null) {
+                moduleLog(Log.INFO, "Rail media: " + from + " tapped, " + app + " has nothing to open", null);
+                return false;
+            }
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            getContext().startActivity(launch);
+            moduleLog(Log.INFO, "Rail media: " + from + " opened " + app + " (launcher activity)", null);
+            collapsePanels("opening " + app);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            moduleLog(Log.WARN, "Rail media: unable to open " + (app == null ? "the media app" : app) + " from " + from, error);
+            return false;
+        }
+    }
+
+    /** Closes the shade and control centre (StatusBarManager.collapsePanels, SystemUI holds the permission). */
+    private void collapsePanels(String why) {
+        try {
+            Object bar = getContext().getSystemService("statusbar");
+            bar.getClass().getMethod("collapsePanels").invoke(bar);
+            moduleLog(Log.INFO, "Rail media: panels collapsed for " + why, null);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            moduleLog(Log.WARN, "Rail media: unable to collapse the panels for " + why, error);
         }
     }
 
@@ -550,7 +657,7 @@ final class StockExpandedPlayer extends FrameLayout {
             }
             describeOutputPage(page);
             Object switching = prepareSwitchingController(page);
-            host = new FrameLayout(getContext());
+            host = new PageHost(getContext(), stockPageWidth());
             // Like the stock output page: no dimming or frame of our own; the stock page brings its glass panel.
             // A tap beside the page closes it, as a tap outside the stock one does.
             host.setOnClickListener(view -> closeOutputPageAnimated("tap outside"));
@@ -568,8 +675,12 @@ final class StockExpandedPlayer extends FrameLayout {
                 parent.removeView(detail);
                 moduleLog(Log.INFO, "Rail media: borrowed the output page from " + parent.getClass().getName(), null);
             }
-            // The stock page's own size: it fills the card's area up to the caps of its container, centred.
-            if (detail.getParent() == null) host.addView(detail, new LayoutParams(stockPageWidth(), -1, android.view.Gravity.CENTER));
+            // The stock page's own size: as tall as its rows (up to the card), centred, so the frame gets shorter
+            // from the card to the page as the stock one does (리노, 12-09).
+            // As wide as the stock window's output page (리노's screenshots, 12-09): 1104 px, centred on the rail
+            // media panel. The width is the host's to give (PageHost): the stock page kept resetting its own
+            // layout width, so it opened 880 px wide and widened later.
+            if (detail.getParent() == null) host.addView(detail, new LayoutParams(-1, -2, android.view.Gravity.CENTER));
             // The stock page is a little wider than the card next to the rail (the rail hides while it shows).
             host.setClipChildren(false);
             setClipChildren(false);
@@ -585,7 +696,11 @@ final class StockExpandedPlayer extends FrameLayout {
             // The stock media window moves to its output page with SystemUI's DetailAnimationManager (the card's
             // bounds grow into the page's, the card fading by the panel alpha it reports); use the same, and
             // the own motion only if it is missing.
-            if (!stockShowOutput(detail)) animateOutput(true, null);
+            // The stock page fills its device list a moment after it is made, and its glass panel changed size
+            // then: an empty box showed first and then jumped to the full page (리노's video). Keep the page
+            // hidden until its list has settled, then grow it out of the card in one motion.
+            host.setVisibility(INVISIBLE);
+            startOutputWhenReady(host, detail, android.os.SystemClock.uptimeMillis(), -1, 0);
             if (outputShownListener != null) outputShownListener.accept(true);
             outputController = page;
             invokeQuietly(page, "onStart");
@@ -609,6 +724,51 @@ final class StockExpandedPlayer extends FrameLayout {
             outputController = null;
             return false;
         }
+    }
+
+    /** Longest wait for the stock list before the page opens anyway. */
+    private static final long OUTPUT_READY_LIMIT_MS = 450;
+
+    /**
+     * Starts the opening motion once the stock page has its rows and its height held still for two frames, or
+     * after {@link #OUTPUT_READY_LIMIT_MS}.
+     */
+    private void startOutputWhenReady(FrameLayout host, View detail, long since, int lastHeight, int steady) {
+        if (outputPage != host || outputDetail != detail || outputClosing) return;
+        int height = detail.getHeight();
+        int rows = listRows(detail, 0);
+        // The stock page sets its width back (to the card's) after it is shown and is given the stock width again
+        // (stockPageWidth): start only once that has happened, or it opened narrow and then widened (리노, 12-09).
+        boolean settled = detail.isLaidOut() && rows > 0 && height > 0 && height == lastHeight
+                && detail.getWidth() == stockPageWidth();
+        int nextSteady = settled ? steady + 1 : 0;
+        long waited = android.os.SystemClock.uptimeMillis() - since;
+        if (nextSteady < 2 && waited < OUTPUT_READY_LIMIT_MS) {
+            host.postOnAnimation(() -> startOutputWhenReady(host, detail, since, height, nextSteady));
+            return;
+        }
+        host.setVisibility(VISIBLE);
+        moduleLog(Log.INFO, "Rail media: output page opens after " + waited + " ms (" + rows + " rows, "
+                + detail.getWidth() + "x" + height + (nextSteady >= 2 ? ", settled" : ", not settled") + ")", null);
+        // DetailAnimationManager's ghost transition showed the page as an empty glass box while it grew and
+        // filled it only at the end (리노's videos, twice). The page now grows out of the card with its rows
+        // visible all the way, on DetailAnimationManager's own curve and timing (DetailMotion).
+        animateOutput(true, null);
+    }
+
+    /** Rows in the first list inside the stock page (its device list), or 0 while it is still empty. */
+    private static int listRows(View view, int depth) {
+        if (view.getVisibility() != VISIBLE) return 0;
+        if (view instanceof android.widget.AdapterView<?> || view.getClass().getName().contains("RecyclerView")) {
+            return ((ViewGroup) view).getChildCount();
+        }
+        if (depth < 12 && view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                int rows = listRows(group.getChildAt(i), depth + 1);
+                if (rows > 0) return rows;
+            }
+        }
+        return 0;
     }
 
     private ViewGroup borrowedFrom;
@@ -708,48 +868,124 @@ final class StockExpandedPlayer extends FrameLayout {
     }
 
     /**
-     * As in the stock media window: the expanded card fades out while the output page grows from the card's
-     * size to its own and fades in; closing plays it backwards.
+     * As in the stock media window (DetailAnimationManager): the frame's top, bottom, left and right move from
+     * the card's bounds to the page's on the stock position curve, with the corners following, while the card
+     * fades out and the page's rows fade in at their own size. Nothing is scaled, so the panel only gets
+     * shorter (or taller) the way the stock one does. Closing plays it backwards.
      */
     private void animateOutput(boolean opening, Runnable end) {
         View page = outputDetail;
-        if (page == null) {
+        FrameLayout host = outputPage;
+        if (page == null || host == null) {
             if (end != null) end.run();
             return;
         }
-        android.view.animation.Interpolator ease = new android.view.animation.PathInterpolator(0.3f, 0f, 0.1f, 1f);
-        long duration = 350;
+        DetailMotion detail = DetailMotion.of(api.clickListener.getClassLoader());
+        android.animation.TimeInterpolator ease = opening ? detail.enter() : detail.exit();
+        long duration = opening ? detail.enterMs() : detail.exitMs();
         for (int i = 0; i < getChildCount(); i++) {
             View child = getChildAt(i);
-            if (child == outputPage) continue;
+            if (child == host) continue;
             child.animate().cancel();
-            child.animate().alpha(opening ? 0f : 1f).setDuration(opening ? 200 : duration).setInterpolator(ease).start();
+            // Closing, the card comes back in the step below, once the frame is nearly its size.
+            if (opening) child.animate().alpha(0f).setDuration(200).setInterpolator(ease).start();
         }
-        Runnable grow = () -> {
-            float fromX = getWidth() > 0 && page.getWidth() > 0 ? (float) getWidth() / page.getWidth() : 1f;
-            float fromY = getHeight() > 0 && page.getHeight() > 0 ? (float) getHeight() / page.getHeight() : 1f;
+        Runnable morph = () -> {
+            if (outputAnimator != null) outputAnimator.cancel();
             page.animate().cancel();
-            if (opening) {
-                page.setAlpha(0f);
-                page.setScaleX(fromX);
-                page.setScaleY(fromY);
-            }
-            page.animate().alpha(opening ? 1f : 0f).scaleX(opening ? 1f : fromX).scaleY(opening ? 1f : fromY)
-                    .setDuration(duration).setInterpolator(ease)
-                    .withEndAction(() -> {
-                        page.setScaleX(1f);
-                        page.setScaleY(1f);
-                        page.setAlpha(1f);
-                        if (end != null) end.run();
-                    }).start();
+            page.setScaleX(1f);
+            page.setScaleY(1f);
+            // As the stock media window: the panel keeps its width and only its top and bottom move, from the
+            // card's to the page's own, on the stock position curve. The page's own glass panel is the frame:
+            // its bounds move, so its background follows (리노, 12-09: "좌우는 고정, 상하만 줄어드는").
+            // The page sits centred on the screen (translationY): the card's edges in the page's own terms.
+            int shift = Math.round(page.getTranslationY());
+            int cardTop = -shift, cardBottom = host.getHeight() - shift;
+            int pageTop = page.getTop(), pageBottom = page.getBottom();
+            java.util.List<View> cards = new java.util.ArrayList<>();
+            for (int i = 0; i < getChildCount(); i++) if (getChildAt(i) != host) cards.add(getChildAt(i));
+            // The frame never goes away: the page's glass is there from the first frame at the card's bounds and
+            // only its edges move. What fades is what is inside it: the card's controls out, the page's rows in.
+            View[] rows = page instanceof ViewGroup group ? new View[group.getChildCount()] : new View[0];
+            for (int i = 0; i < rows.length; i++) rows[i] = ((ViewGroup) page).getChildAt(i);
+            android.animation.ValueAnimator animator = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            outputAnimator = animator;
+            animator.setDuration(duration);
+            animator.setInterpolator(null);
+            android.animation.ValueAnimator.AnimatorUpdateListener step = update -> {
+                float t = (float) update.getAnimatedValue();
+                float shown = opening ? ease.getInterpolation(t) : 1f - ease.getInterpolation(t);
+                // Width stays as it is all the way (리노: only the top and bottom move).
+                int top = Math.round(cardTop + (pageTop - cardTop) * shown);
+                int bottom = Math.round(cardBottom + (pageBottom - cardBottom) * shown);
+                page.setTop(top);
+                page.setBottom(bottom);
+                // The card under the page shows only inside the moving frame: closing, its top and bottom come
+                // back with the frame's edges instead of the whole card appearing over it at once.
+                for (View card : cards) {
+                    // Closing: the card shows only near the end, when the frame is almost the card's size. Earlier,
+                    // the card's own rounded top corners showed in the square clip outside the page's rounded
+                    // corners, as two marks at the top left and right (리노, 12-09).
+                    if (!opening) card.setAlpha(Math.max(0f, Math.min(1f, (t - .7f) / .3f)));
+                    if (card.getWidth() > 0) card.setClipBounds(new android.graphics.Rect(0, top + shift - card.getTop(), card.getWidth(), bottom + shift - card.getTop()));
+                }
+                // The glass comes in quickly over the card (whose controls fade out under it) and leaves at the end
+                // of closing, when it is back at the card's size.
+                page.setAlpha(opening ? Math.min(1f, t / .2f) : Math.min(1f, (1f - t) / .2f));
+                float inside = Math.max(0f, Math.min(1f, opening ? (t - .15f) / .45f : 1f - t / .45f));
+                for (View row : rows) row.setAlpha(inside);
+            };
+            animator.addUpdateListener(step);
+            animator.addListener(new android.animation.AnimatorListenerAdapter() {
+                private boolean cancelled;
+
+                @Override public void onAnimationCancel(android.animation.Animator animation) { cancelled = true; }
+
+                @Override public void onAnimationEnd(android.animation.Animator animation) {
+                    if (outputAnimator == animator) outputAnimator = null;
+                    page.setAlpha(1f);
+                    for (View row : rows) row.setAlpha(1f);
+                    for (View card : cards) {
+                        card.setClipBounds(null);
+                        if (!opening) card.setAlpha(1f);
+                    }
+                    page.requestLayout();
+                    if (!cancelled && end != null) end.run();
+                }
+            });
+            moduleLog(Log.INFO, "Rail media: output panel " + (opening ? "opens" : "closes") + ", height "
+                    + (cardBottom - cardTop) + (opening ? " -> " : " <- ") + (pageBottom - pageTop) + " px, width "
+                    + page.getWidth() + " of card " + host.getWidth() + ", " + duration + " ms (stock detail curve)", null);
+            step.onAnimationUpdate(animator);
+            animator.start();
         };
         if (opening && !page.isLaidOut()) {
             page.setAlpha(0f);
-            page.post(grow);
+            page.post(morph);
         } else {
-            grow.run();
+            morph.run();
         }
     }
+
+    /** Holds the output page and measures it at the stock page width, whatever layout width the page asks for. */
+    private static final class PageHost extends FrameLayout {
+        private final int pageWidth;
+
+        PageHost(Context context, int pageWidth) {
+            super(context);
+            this.pageWidth = pageWidth;
+        }
+
+        @Override protected void measureChildWithMargins(View child, int widthSpec, int widthUsed, int heightSpec, int heightUsed) {
+            ViewGroup.LayoutParams params = child.getLayoutParams();
+            int height = params != null && params.height >= 0
+                    ? MeasureSpec.makeMeasureSpec(params.height, MeasureSpec.EXACTLY)
+                    : MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(heightSpec), MeasureSpec.AT_MOST);
+            child.measure(MeasureSpec.makeMeasureSpec(pageWidth, MeasureSpec.EXACTLY), height);
+        }
+    }
+
+    private android.animation.ValueAnimator outputAnimator;
 
     private View cardItem;
     private Object stockAnimator;
@@ -834,6 +1070,8 @@ final class StockExpandedPlayer extends FrameLayout {
 
     void closeOutputPage(String why) {
         if (outputPage == null) return;
+        // A motion still running gives the page its glass back before the page goes.
+        if (outputAnimator != null) outputAnimator.cancel();
         FrameLayout host = outputPage;
         View detail = outputDetail;
         Object page = outputController;
@@ -1272,6 +1510,45 @@ final class StockExpandedPlayer extends FrameLayout {
             api.destroy.invoke(adapter);
         } catch (ReflectiveOperationException | RuntimeException error) {
             moduleLog(Log.WARN, "Rail media: unable to release card", error);
+        }
+    }
+
+    /** DetailAnimationManager's position curves and durations, read from SystemUI (fallback: its stock values). */
+    private record DetailMotion(android.animation.TimeInterpolator enter, long enterMs,
+                                android.animation.TimeInterpolator exit, long exitMs, boolean stock) {
+        private static DetailMotion cached;
+
+        static synchronized DetailMotion of(ClassLoader loader) {
+            if (cached != null) return cached;
+            DetailMotion result = new DetailMotion(new android.view.animation.PathInterpolator(.3f, 0f, .1f, 1f), 650,
+                    new android.view.animation.PathInterpolator(.3f, 0f, .1f, 1f), 400, false);
+            try {
+                Class<?> manager = loader.loadClass("com.oplus.systemui.viewdialog.ui.animation.DetailAnimationManager");
+                Object companion = manager.getField("Companion").get(null);
+                Object enter = companion.getClass().getMethod("getEnterInterpolator").invoke(companion);
+                Object exit = companion.getClass().getMethod("getExitInterpolator").invoke(companion);
+                Method position = enter.getClass().getMethod("getPositionInterpolator");
+                result = new DetailMotion((android.animation.TimeInterpolator) position.invoke(enter),
+                        duration(manager, "enterTimings", 650), (android.animation.TimeInterpolator) position.invoke(exit),
+                        duration(manager, "exitTimings", 400), true);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                moduleLog(Log.WARN, "Rail media: DetailAnimationManager curves unavailable, using the fallback", unavailable);
+            }
+            cached = result;
+            moduleLog(Log.INFO, "Rail media: detail motion open " + result.enterMs() + " ms, close " + result.exitMs()
+                    + " ms (" + (result.stock() ? "DetailAnimationManager" : "fallback") + ")", null);
+            return result;
+        }
+
+        private static long duration(Class<?> manager, String name, long fallback) {
+            try {
+                Field field = manager.getDeclaredField(name);
+                field.setAccessible(true);
+                Object timings = field.get(null);
+                return (long) timings.getClass().getMethod("getTotalDuration").invoke(timings);
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                return fallback;
+            }
         }
     }
 }

@@ -1720,6 +1720,14 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     private void ensureRailMedia() {
+        if (railMedia != null && !railMedia.usesStockCard() && api.expandedMedia != null && api.expandedMedia.ready()
+                && !(scroll.showsPanelView() && scroll.viewOfPanel(scroll.currentPanel()) == railMedia)) {
+            // The drawn player was only a stand-in until SystemUI's media dialog controller showed up: now the
+            // rail can embed the stock card, as it should (immo PR 20).
+            com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
+                    "Rail media: stock card now available, replacing the drawn player", null);
+            releaseRailMedia();
+        }
         if (railMedia != null || railMediaFailed) return;
         // SystemUI's own expanded media card first (the same card the stock full-screen player shows, as in
         // immo 1.0.149); the drawn copy if that card is unavailable, the stock large player if both fail.
@@ -1731,9 +1739,12 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             } else {
                 RailExpandedPlayer expanded = new RailExpandedPlayer(other.getContext());
                 railMedia = new RailMediaPanel(root.getContext(), expanded, () -> scroll.viewportHeight());
+                com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
+                        "Rail media: using the drawn player (RailExpandedPlayer) for now", null);
             }
         } catch (RuntimeException | LinkageError error) {
             Log.w(ControlCentreModule.TAG, "Rail media: expanded player unavailable", error);
+            com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.WARN, ControlCentreModule.TAG, "Rail media: expanded player unavailable", error);
             NativeWidgets.StandalonePlayer player = NativeWidgets.StandalonePlayer.create(
                     api.widgets, stub, other.getContext());
             if (player == null) {
