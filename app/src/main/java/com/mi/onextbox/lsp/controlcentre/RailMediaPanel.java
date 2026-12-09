@@ -52,6 +52,11 @@ final class RailMediaPanel extends FrameLayout {
 
     boolean usesStockCard() { return player instanceof StockExpandedPlayer; }
 
+    /** Told when the stock output page opens over the card (true) or closes (false). */
+    void setOutputShownListener(java.util.function.Consumer<Boolean> listener) {
+        if (player instanceof StockExpandedPlayer stock) stock.setOutputShownListener(listener);
+    }
+
     @Override public boolean hasOverlappingRendering() {
         // Keep the native card on the window canvas so its backdrop has the correct source.
         return !usesStockCard();
