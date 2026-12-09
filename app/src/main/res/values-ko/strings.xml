@@ -383,6 +383,7 @@
     <string name="setting_update_notifications">새 버전 알림</string>
     <string name="setting_update_notifications_summary">주기적으로 백그라운드에서 확인하고 새 버전이 출시되면 알려줍니다</string>
     <string name="setting_software_update">소프트웨어 업데이트</string>
+    <string name="settings_section_general">일반</string>
     <string name="settings_section_display">디스플레이</string>
     <string name="update_build_type_title">빌드 유형</string>
     <string name="update_build_type_release">출시</string>
@@ -419,6 +420,7 @@
     <string name="feature_mobile_network_title">모바일 네트워크</string>
     <string name="feature_group_mobile_network_privacy">개인 정보 보호</string>
     <string name="feature_mobile_network_hide_phone_number_title">한 번의 탭으로 전화번호 숨기기</string>
+    <string name="oxygen15_mobile_number_summary">모바일 네트워크 화면과 SIM 세부정보에서 전화번호를 숨깁니다</string>
     <string name="feature_mobile_network_hide_phone_number_summary">모바일 네트워크의 전화번호, SIM 세부정보 및 빠른 설정을 마스크하여 개인정보를 보호하세요</string>
     <string name="feature_group_mobile_network_carrier">캐리어 네트워크</string>
     <string name="feature_mobile_network_force_carrier_options_title">모든 이동통신사 네트워크 옵션 강제 표시</string>
@@ -659,6 +661,7 @@
     <string name="keyguard_aod_screenshot_title">AOD 스크린샷</string>
     <string name="keyguard_aod_screenshot_summary">상시 표시 화면에서 전원 키와 볼륨 낮추기 키로 촬영, 시스템 재시작 필요</string>
     <string name="keyguard_screen_off_recording_title">잠금 화면 녹화</string>
+    <string name="oxygen15_recording_summary">시스템 녹화 권한에 따라 화면이 꺼져도 진행 중인 녹화를 계속합니다</string>
     <string name="keyguard_screen_off_recording_summary">잠금 화면에서 기본 녹화 사용 허용, 화면이 꺼져도 일시 중지하거나 종료하지 않음, 시스템 재시작 필요</string>
     <string name="config_sync_failed">설정을 완전히 적용하지 못했습니다, Root 권한과 저장 공간을 확인하고 다시 시도하세요</string>
     <string name="config_import_partial_success">설정을 가져왔지만 일부 시스템 설정은 동기화되지 않았습니다</string>
@@ -1392,6 +1395,7 @@
     <string name="feature_settings_disable_adaptive_refresh_rate_summary">화면이 켜져 있을 때 시스템 설정에서 선택한 주사율을 유지합니다. 사용 시 전력 소모가 늘어날 수 있습니다.</string>
     <string name="display_enhancement_group">화질 향상</string>
     <string name="display_enhancement_sr_thermal_title">초고화질 향상 온도 제한 해제</string>
+    <string name="display_enhancement_oos15_summary">온도가 높아도 설정에서 이 옵션을 변경할 수 있습니다. 재생 중 효과는 시스템에서 제어합니다.</string>
     <string name="display_enhancement_sr_thermal_summary">초고화질 향상 기능 자체의 온도 제한을 해제합니다</string>
     <string name="display_enhancement_color_thermal_title">동영상 색상 향상 온도 제한 해제</string>
     <string name="display_enhancement_color_thermal_summary">동영상 색상 향상 기능 자체의 온도 제한을 해제합니다</string>
@@ -1751,7 +1755,7 @@
     <string name="notification_batch_silent">무음 알림</string>
     <string name="notification_batch_live_activity">실시간 활동</string>
     <string name="home_support_notice_title">지원 시스템 변경 안내</string>
-    <string name="home_support_notice_summary">이제부터 ONextBox는 ColorOS 17만 지원합니다. ColorOS 16에 대한 유지보수가 종료되며, 향후 신규 대응 및 호환성 수정은 제공되지 않습니다</string>
+    <string name="home_support_notice_summary">기능 목록은 정보 → 설정에서 선택한 버전에 따라 표시됩니다. OxygenOS 15에는 아직 등록된 기능이 없습니다.</string>
     <string name="home_support_notice_dismiss">닫고 다시 표시하지 않기</string>
     <string name="game_assistant_temperature_title">성능 패널에 온도 표시</string>
     <string name="game_assistant_temperature_summary">성능 패널 상단의 배터리 잔량을 기본 온도 측정값으로 대체합니다</string>
@@ -1822,11 +1826,13 @@
     <string name="multiapp_remove_restrictions">앱 복제 제한 해제</string>
     <string name="multiapp_remove_restrictions_summary">더 많은 앱의 복제를 허용하고 앱 목록 및 전체 개수 제한을 해제합니다</string>
     <string name="custom_folder_layout">펼친 폴더 레이아웃 설정</string>
-    <string name="custom_folder_layout_summary">폴더 미리보기는 유지하고 펼친 폴더의 열과 행 수를 조절합니다. 변경 후 런처를 다시 시작하세요</string>
+    <string name="custom_folder_layout_summary">폴더 미리보기는 유지하고 펼친 폴더의 열과 행 수를 조절합니다</string>
+    <string name="custom_folder_layout_restart_summary">폴더 미리보기는 유지하고 펼친 폴더의 열과 행 수를 조절합니다. 변경 후 런처를 다시 시작하세요</string>
     <string name="custom_folder_columns">열 수</string>
     <string name="custom_folder_rows">행 수</string>
     <string name="custom_desktop_icon_size">홈 화면 아이콘 크기 설정</string>
-    <string name="custom_desktop_icon_size_summary">글자 크기를 유지하면서 홈 화면 앱 아이콘의 크기를 조절합니다. 변경 후 런처를 다시 시작하세요</string>
+    <string name="custom_desktop_icon_size_summary">글자 크기를 유지하면서 홈 화면 앱 아이콘의 크기를 조절합니다</string>
+    <string name="custom_desktop_icon_size_restart_summary">글자 크기를 유지하면서 홈 화면 앱 아이콘의 크기를 조절합니다. 변경 후 런처를 다시 시작하세요</string>
     <string name="custom_icon_size">아이콘 크기</string>
     <string name="custom_volume_steps">볼륨 단계 설정</string>
     <string name="custom_volume_steps_summary">유형별 최대 볼륨 단계를 조절합니다. 변경 후 휴대전화를 다시 시작하세요</string>
@@ -2397,6 +2403,7 @@
 
     <string name="launcher_folder_icon_size">폴더 안의 아이콘 크기</string>
     <string name="launcher_folder_return_home">폴더에서 실행한 앱 종료 시 홈 화면으로 돌아가기</string>
+    <string name="launcher_folder_follow_icon_corners">폴더 모서리를 홈 화면 아이콘에 맞추기</string>
     <string name="launcher_hide_folder_background">폴더 배경 숨기기</string>
     <string name="launcher_hide_folder_indicator">폴더 페이지 표시기 숨기기</string>
     <string name="launcher_block_folder_indicator_touch">표시기 터치 끄기</string>
@@ -2579,4 +2586,7 @@
     <string name="control_centre_grid_page_rail_icon_star">별</string>
     <string name="control_centre_grid_page_rail_icon_home">홈</string>
     <string name="control_centre_grid_page_rail_icon_dot">점</string>
+    <string name="setting_feature_catalog_version">버전 선택</string>
+    <string name="settings_oneplus_direct_account">OnePlus 멤버십으로 연결 방지</string>
+    <string name="settings_oneplus_direct_account_summary">설정 홈의 계정 카드를 누르면 OnePlus 계정 센터가 바로 열립니다.</string>
 </resources>

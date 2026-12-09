@@ -383,6 +383,7 @@
     <string name="setting_update_notifications">新しいバージョンの通知</string>
     <string name="setting_update_notifications_summary">バックグラウンドで定期的にチェックし、新しいバージョンが利用可能になったときに通知します</string>
     <string name="setting_software_update">ソフトウェアアップデート</string>
+    <string name="settings_section_general">一般</string>
     <string name="settings_section_display">ディスプレイ</string>
     <string name="update_build_type_title">ビルドタイプ</string>
     <string name="update_build_type_release">リリース</string>
@@ -419,6 +420,7 @@
     <string name="feature_mobile_network_title">モバイルネットワーク</string>
     <string name="feature_group_mobile_network_privacy">プライバシー保護</string>
     <string name="feature_mobile_network_hide_phone_number_title">ワンタップで電話番号を非表示にします</string>
+    <string name="oxygen15_mobile_number_summary">モバイルネットワーク画面と SIM の詳細で電話番号を隠します</string>
     <string name="feature_mobile_network_hide_phone_number_summary">モバイル ネットワーク、SIM の詳細、クイック設定で電話番号をマスクしてプライバシーを保護します</string>
     <string name="feature_group_mobile_network_carrier">キャリアネットワーク</string>
     <string name="feature_mobile_network_force_carrier_options_title">すべてのキャリア ネットワーク オプションを強制的に表示する</string>
@@ -659,6 +661,7 @@
     <string name="keyguard_aod_screenshot_title">AOD スクリーンショット</string>
     <string name="keyguard_aod_screenshot_summary">常時表示中に電源キーと音量下キーで撮影可能、システムの再起動が必要</string>
     <string name="keyguard_screen_off_recording_title">ロック画面の録画</string>
+    <string name="oxygen15_recording_summary">録画中に画面が消えても録画を続けます。システムの録画権限に従います</string>
     <string name="keyguard_screen_off_recording_summary">ロック中も標準の画面録画を使用でき、消灯しても一時停止や終了しない、システムの再起動が必要</string>
     <string name="config_sync_failed">設定を完全に適用できませんでした、Root 権限と空き容量を確認して再試行してください</string>
     <string name="config_import_partial_success">設定を読み込みましたが一部のシステム設定は同期されていません</string>
@@ -1392,6 +1395,7 @@
     <string name="feature_settings_disable_adaptive_refresh_rate_summary">画面点灯中はシステム設定で選択したリフレッシュレートを維持します。有効にすると消費電力が増える場合があります。</string>
     <string name="display_enhancement_group">画質補正</string>
     <string name="display_enhancement_sr_thermal_title">超解像補正の温度制限を解除</string>
+    <string name="display_enhancement_oos15_summary">高温時も設定画面で変更できます。再生中の効果はシステムが制御します。</string>
     <string name="display_enhancement_sr_thermal_summary">超解像補正自体の温度制限を解除します</string>
     <string name="display_enhancement_color_thermal_title">動画の色彩補正の温度制限を解除</string>
     <string name="display_enhancement_color_thermal_summary">動画の色彩補正自体の温度制限を解除します</string>
@@ -1751,7 +1755,7 @@
     <string name="notification_batch_silent">サイレント通知</string>
     <string name="notification_batch_live_activity">ライブアクティビティ</string>
     <string name="home_support_notice_title">対応システム変更のお知らせ</string>
-    <string name="home_support_notice_summary">本日より、ONextBox のサポート対象を ColorOS 17 のみに変更します。ColorOS 16 の保守は終了し、今後の新規対応および互換性の修正は提供しません</string>
+    <string name="home_support_notice_summary">機能一覧は「このアプリについて → 設定」で選択したバージョンに応じて表示されます。OxygenOS 15 の機能はまだありません。</string>
     <string name="home_support_notice_dismiss">閉じて今後表示しない</string>
     <string name="game_assistant_temperature_title">パフォーマンスパネルに温度を表示</string>
     <string name="game_assistant_temperature_summary">パフォーマンスパネル上部の電池残量を標準の温度測定値に置き換えます</string>
@@ -1822,11 +1826,13 @@
     <string name="multiapp_remove_restrictions">アプリ複製の制限を解除</string>
     <string name="multiapp_remove_restrictions_summary">複製できるアプリを増やし、アプリ一覧と合計数の制限を解除します</string>
     <string name="custom_folder_layout">展開したフォルダーのレイアウト</string>
-    <string name="custom_folder_layout_summary">フォルダーのプレビューを変えず、展開時の列数と行数を調整します。変更後はランチャーを再起動してください</string>
+    <string name="custom_folder_layout_summary">フォルダーのプレビューを変えず、展開時の列数と行数を調整します。</string>
+    <string name="custom_folder_layout_restart_summary">フォルダーのプレビューを変えず、展開時の列数と行数を調整します。変更後はランチャーを再起動してください</string>
     <string name="custom_folder_columns">列数</string>
     <string name="custom_folder_rows">行数</string>
     <string name="custom_desktop_icon_size">ホーム画面のアイコンサイズ</string>
-    <string name="custom_desktop_icon_size_summary">文字サイズを変えず、ホーム画面のアプリアイコンの大きさを調整します。変更後はランチャーを再起動してください</string>
+    <string name="custom_desktop_icon_size_summary">文字サイズを変えず、ホーム画面のアプリアイコンの大きさを調整します。</string>
+    <string name="custom_desktop_icon_size_restart_summary">文字サイズを変えず、ホーム画面のアプリアイコンの大きさを調整します。変更後はランチャーを再起動してください</string>
     <string name="custom_icon_size">アイコンサイズ</string>
     <string name="custom_volume_steps">音量の段階数</string>
     <string name="custom_volume_steps_summary">種類ごとの音量の最大段階数を調整します。変更後は端末を再起動してください</string>
@@ -2397,6 +2403,7 @@
 
     <string name="launcher_folder_icon_size">フォルダ内のアイコンサイズ</string>
     <string name="launcher_folder_return_home">フォルダ内のアプリを閉じたらホームに戻る</string>
+    <string name="launcher_folder_follow_icon_corners">フォルダーの角をホーム画面のアイコンに合わせる</string>
     <string name="launcher_hide_folder_background">フォルダの背景を非表示</string>
     <string name="launcher_hide_folder_indicator">フォルダのページインジケーターを非表示</string>
     <string name="launcher_block_folder_indicator_touch">インジケーターのタッチ操作を無効化</string>
@@ -2579,4 +2586,7 @@
     <string name="control_centre_grid_page_rail_icon_star">スター</string>
     <string name="control_centre_grid_page_rail_icon_home">ホーム</string>
     <string name="control_centre_grid_page_rail_icon_dot">ドット</string>
+    <string name="setting_feature_catalog_version">バージョンを選択</string>
+    <string name="settings_oneplus_direct_account">OnePlus メンバーシップによる転送を防ぐ</string>
+    <string name="settings_oneplus_direct_account_summary">設定のホーム画面にあるアカウントカードから OnePlus アカウントセンターを直接開きます。</string>
 </resources>

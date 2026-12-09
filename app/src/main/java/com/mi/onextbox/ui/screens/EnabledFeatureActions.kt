@@ -1,5 +1,6 @@
 package com.mi.onextbox.ui.screens
 
+import com.mi.onextbox.ui.common.FeatureCatalogPreference
 import android.content.Context
 import com.mi.onextbox.R
 import com.mi.onextbox.lsp.*
@@ -159,6 +160,7 @@ internal class EnabledFeatureActions {
         R.string.settings_account_size_title to { context, enabled -> com.mi.onextbox.lsp.SettingsAppearanceSettings.setEnabled(
             context, com.mi.onextbox.lsp.SettingsAppearanceSettings.ACCOUNT_SIZE, enabled) },
         R.string.settings_home_hide_account_title to { context, enabled -> SettingsHomeCleanupSettings.set(context, SettingsHomeCleanupSettings.ACCOUNT, enabled) },
+        R.string.settings_oneplus_direct_account to { context, enabled -> SettingsHomeCleanupSettings.set(context, SettingsHomeCleanupSettings.DIRECT_ACCOUNT, enabled) },
         R.string.settings_home_hide_guide_title to { context, enabled -> SettingsHomeCleanupSettings.set(context, SettingsHomeCleanupSettings.GUIDE, enabled) },
         R.string.settings_show_process_manager_title to { context, enabled -> com.mi.onextbox.lsp.SettingsProcessManager.set(context, enabled) },
         R.string.settings_realme_app_volume to { context, enabled -> com.mi.onextbox.lsp.SettingsRealmeFeatures.set(context, com.mi.onextbox.lsp.SettingsRealmeFeature.AppVolume, enabled) },
@@ -269,7 +271,7 @@ internal class EnabledFeatureActions {
         R.string.app_errors_enable to { context, enabled -> AppErrorTrackingSettings.setEnabled(context, enabled) },
         R.string.feature_assistant_native_combined_title to { context, enabled ->
             LspConfig.setAssistantNativePowerEnabled(context, enabled)
-            if (SystemAdaptationDetector.current() != SystemAdaptationVersion.ColorOs16) {
+            if (FeatureCatalogPreference.current(context).adaptation == SystemAdaptationVersion.ColorOs17) {
                 LspConfig.setAssistantNativeCircleEnabled(context, enabled)
             }
         },

@@ -1,6 +1,9 @@
 package com.mi.onextbox.ui
 
 import com.mi.onextbox.R
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.setValue
 
 import androidx.activity.BackEventCompat
@@ -851,7 +854,7 @@ private fun RootBottomChrome(visible: Boolean, liquidOnly: Boolean) {
         selectedIndex = ui.selectedIndex,
         hideLabels = ui.bottomBarHideLabels,
         collapseState = ui.bottomBarCollapse,
-        blurBackdrop = ui.blurBackdrop,
+        blurBackdrop = if (ui.currentTab == 1) ui.featureBlurBackdrop else ui.blurBackdrop,
         liquidBackdrop = ui.liquidBackdrop,
         visible = visible,
         liquidOnly = liquidOnly,
@@ -1047,6 +1050,13 @@ fun Root(
         val (backgroundStyle, _) = com.mi.onextbox.ui.screens.rememberFeatureBackgroundSelection()
         val colors = COUITheme.colorScheme
         val blurBackdrop = rememberChromeBlurBackdrop()
+        // The feature wallpaper is a sibling of the pager. Record its draw commands once
+        // so the fallback blur samples the same wallpaper frame as the visible page.
+        val featureWallpaperLayer = if (blurBackdrop != null &&
+            backgroundStyle != com.mi.onextbox.ui.screens.FeatureBackgroundOff &&
+            !com.mi.onextbox.ui.common.ColorOsAppBarBlurView.isSupported()
+        ) rememberGraphicsLayer() else null
+        val featureBlurBackdrop = if (featureWallpaperLayer != null) rememberChromeBlurBackdrop(featureWallpaperLayer) else blurBackdrop
         val liquidBackdrop = if (floatingBottomBarMode == FloatingBottomBarMode.LiquidGlass) {
             rememberLiquidLayerBackdrop()
         } else {
@@ -1261,8 +1271,9 @@ fun Root(
         }
         var nextFeatureQueuePressToken by remember { mutableStateOf(0L) }
         var featureRouteReadySession by remember { mutableStateOf<FeatureLaunchSession?>(null) }
-        val featureLauncherOrigins = remember { mutableStateMapOf<FeaturePageMode, FeatureLaunchOrigin>() }
-        var featureLauncherGridPosition by remember { mutableStateOf<Offset?>(null) }
+        val featureCatalog = com.mi.onextbox.ui.common.LocalFeatureCatalog.current
+        val featureLauncherOrigins = remember(featureCatalog) { mutableStateMapOf<FeaturePageMode, FeatureLaunchOrigin>() }
+        var featureLauncherGridPosition by remember(featureCatalog) { mutableStateOf<Offset?>(null) }
         // Main-page content and title offsets outlive both pager items and detail navigation.
         val homePageScroll = rememberMainPageScrollState()
         val featurePageScroll = rememberMainPageScrollState()
@@ -2140,6 +2151,7 @@ fun Root(
             selectedIndex = selectedIndex,
             bottomNavigationHeight = bottomNavigationHeight,
             blurBackdrop = blurBackdrop,
+            featureBlurBackdrop = featureBlurBackdrop,
             liquidBackdrop = liquidBackdrop,
             softwareUpdateState = softwareUpdateState,
         )
@@ -2241,7 +2253,7 @@ fun Root(
                 movableFeatureEntries.getValue(mode).invoke()
             }
         }
-        val rootEntryProvider = remember(rootBackStack) {
+        val rootEntryProvider = remember(rootBackStack, featureCatalog) {
             entryProvider<NavKey> {
             entry<RootRoute.Main> {
                         val ui = LocalRootUiState.current
@@ -2282,7 +2294,7 @@ fun Root(
                                         1 -> FeatureMainRoute(
                                             modifier = Modifier.fillMaxSize(),
                                             subPageBottomExtension = ui.bottomNavigationHeight,
-                                            blurBackdrop = ui.blurBackdrop,
+                                            blurBackdrop = ui.featureBlurBackdrop,
                                             newStyleEnabled = ui.featurePageNewStyleEnabled,
                                             externalScrollState = featureLauncherScrollState,
                                             externalTopAppBarState = featurePageScroll.appBar,
@@ -2791,7 +2803,10 @@ fun Root(
                                         translationX = pageOffset * pageExtent *
                                             if (pagerLayoutDirection == LayoutDirection.Rtl) -1f else 1f
                                         clip = true
-                                    },
+                                    }.then(if (featureWallpaperLayer == null) Modifier else Modifier.drawWithContent {
+                                        featureWallpaperLayer.record { this@drawWithContent.drawContent() }
+                                        drawLayer(featureWallpaperLayer)
+                                    }),
                                 )
                             }
                         }
