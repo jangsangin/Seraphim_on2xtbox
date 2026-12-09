@@ -3122,7 +3122,7 @@ final class TileGrid extends ViewGroup {
         }
 
         private void commitPanel(int panel) {
-            if (mediaPage instanceof RailMediaPanel media && media.usesStockCard()) { media.setTransitionAlpha(1f); media.setPhotoBlurShown(true); }
+            if (mediaPage instanceof RailMediaPanel media && media.usesStockCard()) { media.setTransitionAlpha(1f); media.setLayered(false); }
             View view = viewOfPanel(panel);
             showingView = view;
             updatePanelTouch();
@@ -3164,7 +3164,7 @@ final class TileGrid extends ViewGroup {
             swap = 1;
             stackScale = 1;
             pendingPanel = -1;
-            if (mediaPage instanceof RailMediaPanel media && media.usesStockCard()) { media.setTransitionAlpha(1f); media.setPhotoBlurShown(true); }
+            if (mediaPage instanceof RailMediaPanel media && media.usesStockCard()) { media.setTransitionAlpha(1f); media.setLayered(false); }
         }
 
         @Override protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
@@ -3248,14 +3248,14 @@ final class TileGrid extends ViewGroup {
             if (stockCard && shrink <= 0 && alpha >= 1) {
                 // At rest the stock card's glass samples what is behind it, as on the stock player.
                 view.setTransitionAlpha(1f);
-                ((RailMediaPanel) view).setPhotoBlurShown(true);
+                ((RailMediaPanel) view).setLayered(false);
             } else if (stockCard) {
                 // While the panels shrink and cross-fade, that glass sampled the window behind the shade and the
                 // home screen showed through the panels. Draw the card into its own layer then, as the drawn
                 // player was, so nothing behind the shade comes through. The artwork's blur band comes out as a
                 // dark strip while the card is moved like this (only with artwork, video 12-09): hidden meanwhile.
                 view.setTransitionAlpha(1f);
-                ((RailMediaPanel) view).setPhotoBlurShown(false);
+                ((RailMediaPanel) view).setLayered(true);
                 canvas.saveLayerAlpha(getScrollX() - margin, -margin, getScrollX() + width + margin,
                         viewport + margin, Math.round(255 * alpha));
             } else if (alpha < 1) {
