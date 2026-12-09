@@ -459,7 +459,7 @@ final class StockExpandedPlayer extends FrameLayout {
      * Shows ColorOS's own media output page (the device list the stock media dialog moves to) inside this card,
      * without the stock full-screen media dialog. The page is the dialog controller's mediaOutputDetailAdapter
      * (OplusMediaOutputPageController, a QS DetailAdapter): its createDetailView builds the stock page, which is
-     * put over the card here, with a close button; it closes again when the panel is left.
+     * put over the card here as it is, with nothing of our own; a tap beside it or leaving the panel closes it.
      */
     private boolean showOutputInPanel() {
         if (outputPage != null) return true;
@@ -475,13 +475,9 @@ final class StockExpandedPlayer extends FrameLayout {
             describeOutputPage(page);
             Object switching = prepareSwitchingController(page);
             host = new FrameLayout(getContext());
-            android.graphics.drawable.GradientDrawable backdrop = new android.graphics.drawable.GradientDrawable();
-            backdrop.setColor(0xF01C1C1E);
-            float dp = getResources().getDisplayMetrics().density;
-            backdrop.setCornerRadius(24 * dp);
-            host.setBackground(backdrop);
-            host.setClipToOutline(true);
-            host.setClickable(true);
+            // Like the stock output page: no dimming or frame of our own; the stock page brings its glass panel.
+            // A tap beside the page closes it, as a tap outside the stock one does.
+            host.setOnClickListener(view -> closeOutputPage("tap outside"));
             View detail = makeOutputDetail(page, host);
             if (detail == null) {
                 moduleLog(Log.INFO, "Rail media: the stock output page made no view", null);
@@ -496,12 +492,14 @@ final class StockExpandedPlayer extends FrameLayout {
                 parent.removeView(detail);
                 moduleLog(Log.INFO, "Rail media: borrowed the output page from " + parent.getClass().getName(), null);
             }
-            if (detail.getParent() == null) host.addView(detail, new LayoutParams(-1, -1));
-            host.addView(closeButton(dp), new LayoutParams(Math.round(40 * dp), Math.round(40 * dp),
-                    android.view.Gravity.TOP | android.view.Gravity.END));
+            // The stock page's own size: it fills the card's area up to the caps of its container, centred.
+            if (detail.getParent() == null) host.addView(detail, new LayoutParams(-1, -1, android.view.Gravity.CENTER));
             addView(host, new LayoutParams(-1, -1));
+            // The page shows over the control centre's own blurred backdrop, as the stock one does over the
+            // screen, so the card under it is hidden rather than dimmed.
             outputPage = host;
             outputDetail = detail;
+            setCardHidden(true);
             outputController = page;
             invokeQuietly(page, "onStart");
             moduleLog(Log.INFO, "Rail media: output page shown in the panel (" + detail.getClass().getName()
@@ -510,8 +508,10 @@ final class StockExpandedPlayer extends FrameLayout {
                 if (outputDetail == null) return;
                 StringBuilder parts = new StringBuilder();
                 listParts(outputDetail, parts, 0);
+                android.graphics.drawable.Drawable background = outputDetail.getBackground();
                 moduleLog(Log.INFO, "Rail media: output page " + outputDetail.getWidth() + "x" + outputDetail.getHeight()
-                        + " parts: " + parts, null);
+                        + " in card " + getWidth() + "x" + getHeight() + ", background "
+                        + (background == null ? "none" : background.getClass().getName()) + ", parts: " + parts, null);
             });
             return true;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
@@ -565,18 +565,12 @@ final class StockExpandedPlayer extends FrameLayout {
         return null;
     }
 
-    private View closeButton(float dp) {
-        android.widget.ImageView close = new android.widget.ImageView(getContext());
-        close.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
-        close.setImageTintList(android.content.res.ColorStateList.valueOf(0xffffffff));
-        int pad = Math.round(8 * dp);
-        close.setPadding(pad, pad, pad, pad);
-        close.setContentDescription("close");
-        close.setOnClickListener(view -> {
-            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
-            closeOutputPage("close button");
-        });
-        return close;
+    /** Hides the stock card under the output page, or shows it again. */
+    private void setCardHidden(boolean hidden) {
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child != outputPage) child.setAlpha(hidden ? 0f : 1f);
+        }
     }
 
     void closeOutputPage(String why) {
@@ -587,6 +581,7 @@ final class StockExpandedPlayer extends FrameLayout {
         outputPage = null;
         outputDetail = null;
         outputController = null;
+        setCardHidden(false);
         if (page != null) invokeQuietly(page, "onStop");
         // The stock media dialog builds this page again from the same controller: leave it no parent here.
         if (detail != null && detail.getParent() == host) host.removeView(detail);
