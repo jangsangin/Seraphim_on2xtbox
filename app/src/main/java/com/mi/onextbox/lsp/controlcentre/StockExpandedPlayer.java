@@ -414,6 +414,7 @@ final class StockExpandedPlayer extends FrameLayout {
     /** Closes the shade and control centre (StatusBarManager.collapsePanels, SystemUI holds the permission). */
     private void collapsePanels(String why) {
         try {
+            @android.annotation.SuppressLint("WrongConstant")
             Object bar = getContext().getSystemService("statusbar");
             bar.getClass().getMethod("collapsePanels").invoke(bar);
             moduleLog(Log.INFO, "Rail media: panels collapsed for " + why, null);

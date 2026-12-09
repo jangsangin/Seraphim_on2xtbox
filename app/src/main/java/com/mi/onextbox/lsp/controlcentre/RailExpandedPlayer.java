@@ -830,6 +830,7 @@ final class RailExpandedPlayer extends View {
                 + (opened ? "opened " + app : "found nothing to open for " + app), null);
         if (!opened) return;
         try {
+            @android.annotation.SuppressLint("WrongConstant")
             Object bar = getContext().getSystemService("statusbar");
             bar.getClass().getMethod("collapsePanels").invoke(bar);
         } catch (ReflectiveOperationException | RuntimeException error) {
