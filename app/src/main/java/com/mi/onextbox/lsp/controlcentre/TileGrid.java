@@ -4218,6 +4218,7 @@ final class TileGrid extends ViewGroup {
         private View.OnTouchListener press;
         private int pressWidth, pressHeight;
         private boolean pressDown;
+        private static boolean spotLightLogged;
 
         @Override public boolean dispatchTouchEvent(MotionEvent event) {
             int action = event.getActionMasked();
@@ -4228,6 +4229,7 @@ final class TileGrid extends ViewGroup {
                 pressDown = !editing && !inFolderPanel && openFolder == null && !keyguardBlocks(source)
                         && !(source instanceof NativePluginTile);
                 if (pressDown) pressFeedback(true);
+                if (!spotLightLogged && !editing && nativeView != null && usesNativeTouch()) logSpotLight(nativeView);
             } else if (pressDown && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
                 pressDown = false;
                 pressFeedback(false);
@@ -4239,6 +4241,29 @@ final class TileGrid extends ViewGroup {
             if (!pressDown) return;
             pressDown = false;
             pressFeedback(false);
+        }
+
+        /**
+         * The stock tile also lights up under the finger (SharedSpotLightEffect, drawn by the stock tile view itself
+         * when it gets the touch). Logs once whether SystemUI has it on and whether this tile view takes part.
+         */
+        private void logSpotLight(View stock) {
+            spotLightLogged = true;
+            String support;
+            try {
+                support = String.valueOf(stockClasses.loadClass("com.oplus.systemui.qs.base.res.BaseQSResPool")
+                        .getMethod("isSupportSpotLight").invoke(null));
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                support = "unknown (" + unavailable.getClass().getSimpleName() + ")";
+            }
+            boolean config;
+            try {
+                config = stockClasses.loadClass("com.android.systemui.plugins.qs.IQSSpotLightConfig").isInstance(stock);
+            } catch (ClassNotFoundException | LinkageError unavailable) {
+                config = false;
+            }
+            moduleLog(android.util.Log.INFO, "Tile spotlight: SystemUI support " + support + ", stock tile view "
+                    + stock.getClass().getSimpleName() + (config ? " lights itself on touch" : " has no spotlight"));
         }
 
         private void pressFeedback(boolean down) {
