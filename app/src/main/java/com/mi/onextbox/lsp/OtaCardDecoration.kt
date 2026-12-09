@@ -76,6 +76,21 @@ internal open class OtaArtworkView(context: Context) : ImageView(context) {
 }
 
 internal object OtaCardDecoration {
+    private const val FADE_IN_MS = 150L
+
+    /** Last decoded OTA artwork, keyed by artwork id (a new image always gets a new id). */
+    @Volatile
+    private var artworkCache: Pair<String, Drawable.ConstantState>? = null
+
+    private fun cachedArtwork(id: String): Drawable? =
+        artworkCache?.takeIf { it.first == id }?.second?.newDrawable()
+
+    private fun rememberArtwork(id: String, image: Drawable) {
+        // Animated images have no shareable state; they keep the async load path.
+        val state = image.constantState ?: return
+        artworkCache = id to state
+    }
+
     private class Layer(context: Context, val artwork: OtaArtwork?) : OtaArtworkView(context) {
         private val hiddenViews = mutableListOf<Triple<View, Float, Int>>()
         private var clipped: ViewGroup? = null
@@ -94,6 +109,8 @@ internal object OtaCardDecoration {
         }
         fun restore() {
             job?.cancel()
+            animate().cancel()
+            alpha = 1f
             setImageDrawable(null)
             clipped?.clipToOutline = false
             clipped = null
@@ -109,13 +126,27 @@ internal object OtaCardDecoration {
             val item = artwork ?: return
             if (drawable != null || job?.isActive == true) return
             crop = item.crop
+            // Settings rebinds the card on every entry and refresh. Reuse the decoded artwork so the
+            // stock card image never shows for a frame while the same picture is decoded again.
+            cachedArtwork(item.id)?.let {
+                alpha = 1f
+                setImageDrawable(it)
+                return
+            }
+            val started = android.os.SystemClock.uptimeMillis()
             job = CoroutineScope(Dispatchers.Main.immediate).launch {
                 try {
                     val image = withContext(Dispatchers.IO) {
                         val source = ImageDecoder.createSource(context.contentResolver, OtaArtwork.uri(item.id))
                         OtaArtwork.decode(source, 1440)
                     }
-                    if (isAttachedToWindow) setImageDrawable(image)
+                    rememberArtwork(item.id, image)
+                    HookLog.i("OtaArtwork", "Artwork decoded in ${android.os.SystemClock.uptimeMillis() - started}ms (cache miss)")
+                    if (isAttachedToWindow) {
+                        alpha = 0f
+                        setImageDrawable(image)
+                        animate().alpha(1f).setDuration(FADE_IN_MS).start()
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
