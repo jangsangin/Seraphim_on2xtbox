@@ -210,6 +210,25 @@ final class StockExpandedPlayer extends FrameLayout {
 
     int preferredHeight(int width) { return Math.round(width * ASPECT); }
 
+    private float photoBlur = 1f;
+
+    /**
+     * The progressive blur under the artwork (behind the title and artist) samples what is drawn behind it. While
+     * the panels shrink and swap the card is drawn into its own layer, where nothing is behind it, and that
+     * band came out as an opaque dark strip. The pager turns the overlay off for that time and back on at rest.
+     */
+    void setPhotoBlur(float progress) {
+        if (photoBlur == progress) return;
+        photoBlur = progress;
+        if (!bound || holder == null || api.blurProgress == null) return;
+        try {
+            Object overlay = api.blurOverlay.invoke(holder);
+            if (overlay != null) api.blurProgress.invoke(overlay, progress);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            moduleLog(Log.WARN, "Rail media: unable to set the photo blur", error);
+        }
+    }
+
     void setSelectedPanel(boolean selected) {
         if (this.selected == selected) return;
         this.selected = selected;
@@ -272,7 +291,7 @@ final class StockExpandedPlayer extends FrameLayout {
         api.bindHolder.invoke(holder, media);
         if (api.blurProgress != null) {
             Object overlay = api.blurOverlay.invoke(holder);
-            if (overlay != null) api.blurProgress.invoke(overlay, 1f);
+            if (overlay != null) api.blurProgress.invoke(overlay, photoBlur);
         }
         lastMedia = media;
         bound = true;

@@ -52,6 +52,11 @@ final class RailMediaPanel extends FrameLayout {
 
     boolean usesStockCard() { return player instanceof StockExpandedPlayer; }
 
+    /** Turns the stock card's artwork blur overlay off while the card is drawn into a layer (panel swap). */
+    void setPhotoBlur(float progress) {
+        if (player instanceof StockExpandedPlayer stock) stock.setPhotoBlur(progress);
+    }
+
     /** Told when the stock output page opens over the card (true) or closes (false). */
     void setOutputShownListener(java.util.function.Consumer<Boolean> listener) {
         if (player instanceof StockExpandedPlayer stock) stock.setOutputShownListener(listener);
