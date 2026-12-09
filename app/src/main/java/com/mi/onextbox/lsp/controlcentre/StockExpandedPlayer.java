@@ -167,6 +167,7 @@ final class StockExpandedPlayer extends FrameLayout {
         api.setClickListener.invoke(adapter, listener);
         bindMedia();
         View item = (View) api.itemView.get(holder);
+        cardItem = item;
         if (item.getParent() != null) throw new IllegalStateException("Media card already has a parent");
         addView(item, new LayoutParams(-1, -1));
     }
@@ -507,7 +508,10 @@ final class StockExpandedPlayer extends FrameLayout {
             // screen, so the card under it is hidden rather than dimmed.
             outputPage = host;
             outputDetail = detail;
-            animateOutput(true, null);
+            // The stock media window moves to its output page with SystemUI's DetailAnimationManager (the card's
+            // bounds grow into the page's, the card fading by the panel alpha it reports); use the same, and
+            // the own motion only if it is missing.
+            if (!stockShowOutput(detail)) animateOutput(true, null);
             if (outputShownListener != null) outputShownListener.accept(true);
             outputController = page;
             invokeQuietly(page, "onStart");
@@ -673,11 +677,84 @@ final class StockExpandedPlayer extends FrameLayout {
         }
     }
 
+    private View cardItem;
+    private Object stockAnimator;
+    private String pendingCloseWhy;
+
+    private Class<?> stockClass(String name) throws ClassNotFoundException {
+        return Class.forName(name, false, api.clickListener.getClassLoader());
+    }
+
+    /** SystemUI's own transition from the expanded card to the output page (DetailAnimationManager). */
+    private boolean stockShowOutput(View page) {
+        if (cardItem == null) return false;
+        try {
+            Class<?> managerType = stockClass("com.oplus.systemui.viewdialog.ui.animation.DetailAnimationManager");
+            Class<?> callbackType = stockClass("com.oplusos.systemui.common.viewdialog.model.ViewDialogAnimationManager$AnimationCallBack");
+            Class<?> function0 = stockClass("kotlin.jvm.functions.Function0");
+            Object manager = managerType.getConstructor(View.class).newInstance(page);
+            Object callback = Proxy.newProxyInstance(callbackType.getClassLoader(), new Class<?>[]{callbackType},
+                    (proxy, method, args) -> switch (method.getName()) {
+                        case "onAnimationUpdate" -> {
+                            // The panel alpha: the card the page grows out of fades with it.
+                            if (outputPage != null && cardItem != null) cardItem.setAlpha((Float) args[0]);
+                            yield null;
+                        }
+                        case "onAnimationEnd" -> {
+                            boolean launching = (Boolean) args[0];
+                            if (!launching && pendingCloseWhy != null) {
+                                String why = pendingCloseWhy;
+                                pendingCloseWhy = null;
+                                post(() -> closeOutputPage(why));
+                            }
+                            yield null;
+                        }
+                        case "hashCode" -> System.identityHashCode(proxy);
+                        case "equals" -> proxy == args[0];
+                        case "toString" -> "Rail media output animation";
+                        default -> null;
+                    });
+            managerType.getMethod("showDetailFromView", View.class, int.class, function0, callbackType)
+                    .invoke(manager, cardItem, 0, null, callback);
+            stockAnimator = manager;
+            moduleLog(Log.INFO, "Rail media: output page opens with the stock DetailAnimationManager", null);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            moduleLog(Log.WARN, "Rail media: stock output animation unavailable, using our own", error);
+            return false;
+        }
+    }
+
+    /** The stock way back: hideDetailToView to the card; the page closes when it ends. */
+    private boolean stockHideOutput(String why) {
+        Object manager = stockAnimator;
+        if (manager == null || cardItem == null) return false;
+        try {
+            pendingCloseWhy = why;
+            manager.getClass().getMethod("hideDetailToView", View.class, String.class, int.class)
+                    .invoke(manager, cardItem, "normal", 0);
+            // Should the end never be reported, close anyway once the stock exit (400 ms) is surely over.
+            postDelayed(() -> {
+                if (pendingCloseWhy != null) {
+                    String late = pendingCloseWhy;
+                    pendingCloseWhy = null;
+                    closeOutputPage(late + ", no end reported");
+                }
+            }, 800);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            pendingCloseWhy = null;
+            moduleLog(Log.WARN, "Rail media: stock output close animation failed", error);
+            return false;
+        }
+    }
+
     /** A tap beside the page: plays the closing motion, then closes. */
     private void closeOutputPageAnimated(String why) {
         if (outputPage == null || outputClosing) return;
         outputClosing = true;
         if (outputShownListener != null) outputShownListener.accept(false);
+        if (stockHideOutput(why)) return;
         animateOutput(false, () -> closeOutputPage(why));
     }
 
@@ -691,7 +768,21 @@ final class StockExpandedPlayer extends FrameLayout {
         outputController = null;
         outputClosing = false;
         if (outputShownListener != null) outputShownListener.accept(false);
+        pendingCloseWhy = null;
+        Object animator = stockAnimator;
+        stockAnimator = null;
+        if (animator != null) {
+            try {
+                animator.getClass().getMethod("cancel").invoke(animator);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Already over.
+            }
+        }
         if (detail != null) {
+            // As the stock window resets it (resetMediaOutputAfterRotation), so it comes back whole there.
+            detail.setVisibility(VISIBLE);
+            detail.setTranslationX(0f);
+            detail.setTranslationY(0f);
             detail.animate().cancel();
             detail.setAlpha(1f);
             detail.setScaleX(1f);
