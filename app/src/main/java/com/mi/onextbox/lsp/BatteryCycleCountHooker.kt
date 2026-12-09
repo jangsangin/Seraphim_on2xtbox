@@ -97,6 +97,9 @@ internal object BatteryCycleCountHooker {
                 }.onFailure { HookLog.w(TAG, "Cycle row refresh failed", it) }
                 result
             })
+            HostPagePreferenceRefresh("battery:cycle-cards", informationFeatures.map { it.key }.toSet()) {
+                roots.keys.toList().filter { it.isAttachedToWindow }.forEach(::update)
+            }.install()
             HookLog.i(TAG, "Battery health cycle row hooks installed")
         }.onFailure {
             ModernHookRegistry.unhookPrefix(prefix)
@@ -198,7 +201,7 @@ internal object BatteryCycleCountHooker {
         val capacity = root.findViewById<TextView>(dataId)
         require(title != null && capacity != null && title.parent === root && capacity.parent === root)
         val inflater = LayoutInflater.from(context)
-        val top = inflater.inflate(layout, null) as ViewGroup
+        val top = inflater.inflate(layout, root, false) as ViewGroup
         val rows = informationFeatures.associateWith { feature ->
             val row = inflater.inflate(layout, null) as ViewGroup
             val rowTitle = requireNotNull(row.findViewById<TextView>(titleId))
@@ -222,12 +225,11 @@ internal object BatteryCycleCountHooker {
             orientation = LinearLayout.VERTICAL
             isFocusable = false
         }
-        val params = ModernReflect.newInstance(title.layoutParams.javaClass,
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) as ViewGroup.LayoutParams
-        // Build all host-specific objects before moving the original capacity views.
-        listOf("startToStart", "endToEnd", "topToTop", "bottomToBottom").forEach {
-            ModernReflect.setObjectField(params, it, 0)
-        }
+        // Inflate against the host so ConstraintLayout resolves its own (possibly obfuscated) fields.
+        val params = top.layoutParams as ViewGroup.MarginLayoutParams
+        params.setMargins(0, 0, 0, 0)
+        params.marginStart = 0
+        params.marginEnd = 0
         val children = (0 until root.childCount).map { root.getChildAt(it).let { child -> child to child.layoutParams } }
         val state = Card(column, rows, children)
         column.tag = state

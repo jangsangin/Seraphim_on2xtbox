@@ -1,5 +1,6 @@
 package com.mi.onextbox.ui.screens
 
+import com.mi.onextbox.ui.common.FeatureCatalogPreference
 import android.content.Context
 import com.mi.onextbox.R
 import com.mi.onextbox.lsp.*
@@ -91,7 +92,7 @@ internal object EnabledFeatureCatalog {
         Entry(R.string.app_errors_enable, FeaturePageMode.AppErrors) { context -> AppErrorTrackingSettings.isEnabled(context) },
         Entry(R.string.feature_assistant_native_combined_title, FeaturePageMode.Assistant) { context ->
             LspConfig.isAssistantNativePowerEnabled(context) &&
-                (SystemAdaptationDetector.current() == SystemAdaptationVersion.ColorOs16 || LspConfig.isAssistantNativeCircleEnabled(context))
+                (FeatureCatalogPreference.current(context).adaptation == SystemAdaptationVersion.ColorOs16 || LspConfig.isAssistantNativeCircleEnabled(context))
         },
         Entry(R.string.feature_assistant_international_power_chord_title, FeaturePageMode.Assistant, parents = setOf(R.string.feature_assistant_native_combined_title)) { context -> LspConfig.isAssistantInternationalPowerChordEnabled(context) },
         Entry(R.string.feature_assistant_ok_google_compatibility_title, FeaturePageMode.Assistant) { context -> LspConfig.isOkGoogleHotwordCompatibilityEnabled(context) },
@@ -174,6 +175,7 @@ internal object EnabledFeatureCatalog {
         Entry(R.string.settings_account_size_title, FeaturePageMode.SettingsAppearance) { context ->
             com.mi.onextbox.lsp.SettingsAppearanceSettings.state(context).accountSize },
         Entry(R.string.settings_home_hide_account_title, FeaturePageMode.SettingsAppearance) { SettingsHomeCleanupSettings.enabled(it, SettingsHomeCleanupSettings.ACCOUNT) },
+        Entry(R.string.settings_oneplus_direct_account, FeaturePageMode.SettingsAppearance) { SettingsHomeCleanupSettings.enabled(it, SettingsHomeCleanupSettings.DIRECT_ACCOUNT) },
         Entry(R.string.settings_home_hide_guide_title, FeaturePageMode.SettingsAppearance) { SettingsHomeCleanupSettings.enabled(it, SettingsHomeCleanupSettings.GUIDE) },
         Entry(R.string.settings_show_process_manager_title, FeaturePageMode.SettingsRealme) { com.mi.onextbox.lsp.SettingsProcessManager.enabled(it) },
         Entry(R.string.settings_realme_app_volume, FeaturePageMode.SettingsRealme) { com.mi.onextbox.lsp.SettingsRealmeFeatures.enabled(it, com.mi.onextbox.lsp.SettingsRealmeFeature.AppVolume) },
@@ -198,7 +200,7 @@ internal object EnabledFeatureCatalog {
         Entry(R.string.feature_settings_disable_adaptive_refresh_rate_title, FeaturePageMode.SettingsAppearance) { context -> LspConfig.isSettingsDisableAdaptiveRefreshRateEnabled(context) },
         Entry(R.string.display_enhancement_sr_thermal_title, FeaturePageMode.SettingsAppearance) { context -> DisplayEnhancementThermalSettings.enabled(context, DisplayEnhancementThermalSettings.SUPER_RESOLUTION) },
         Entry(R.string.display_enhancement_color_thermal_title, FeaturePageMode.SettingsAppearance) { context -> DisplayEnhancementThermalSettings.enabled(context, DisplayEnhancementThermalSettings.VIDEO_COLOR) },
-        Entry(R.string.feature_extreme_refresh_165_title, FeaturePageMode.SettingsAppearance) { context -> LspConfig.isExtremeRefresh165Enabled(context) },
+        Entry(R.string.feature_extreme_refresh_165_title, FeaturePageMode.AndroidSystem) { context -> LspConfig.isExtremeRefresh165Enabled(context) },
         Entry(R.string.feature_settings_force_google_title, FeaturePageMode.SettingsRegion) { context -> LspConfig.isSettingsForceGoogleEntryEnabled(context) },
         Entry(R.string.feature_settings_international_title, FeaturePageMode.SettingsRegion) { context -> LspConfig.isSettingsInternationalEnabled(context) },
         Entry(R.string.feature_settings_force_app_auto_start_title, FeaturePageMode.SettingsRegion, parents = setOf(R.string.feature_settings_international_title)) { context -> LspConfig.isSettingsForceAppAutoStartEnabled(context) },
@@ -299,12 +301,14 @@ internal object EnabledFeatureCatalog {
     }
 
     suspend fun read(context: Context): List<Entry> {
-        val configured = configured(context)
-        return enabledFeatureEntries(SystemAdaptationDetector.current()).filter { isActive(it.title, configured) }
+        val version = FeatureCatalogPreference.current(context).adaptation ?: return emptyList()
+        val available = enabledFeatureEntries(version)
+        val configured = configured(context, available.mapTo(mutableSetOf()) { it.title })
+        return available.filter { isActive(it.title, configured) }
     }
 
     suspend fun configured(context: Context, requestedTitles: Set<Int>? = null): Set<Int> {
-        val all = entries + if (SystemAdaptationDetector.current() == SystemAdaptationVersion.ColorOs16)
+        val all = entries + if (FeatureCatalogPreference.current(context).adaptation == SystemAdaptationVersion.ColorOs16)
             colorOs16AdditionalCatalogEntries else emptyList()
         val selected = if (requestedTitles == null) all else {
             val dependencies = featureInventoryDependencyClosure(requestedTitles, all.associate { it.title to (it.parents + it.excludes) })

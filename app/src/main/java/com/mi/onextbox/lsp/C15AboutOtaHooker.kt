@@ -128,6 +128,13 @@ object C15AboutOtaHooker {
                         HookLog.w("C15AboutOta", "updateFindNewer unavailable; bind state remains active")
                     }
                 }.onFailure { HookLog.w("C15AboutOta", "updateFindNewer hook failed", it) }
+                HostPagePreferenceRefresh("settings:c15-ota",
+                    setOf(LspConfig.KEY_SETTINGS_C15_ABOUT_LAYOUT, OtaArtwork.KEY, OtaArtwork.HIDE)) {
+                    val enabled = LspConfig.isSettingsC15AboutLayoutEnabledXposed()
+                    boundRoots.toMap().forEach { (root, loader) ->
+                        if (root.isAttachedToWindow) bindCard(root, loader, enabled)
+                    }
+                }.install()
                 hookedLoaders.add(loaderKey)
                 HookLog.i("C15AboutOta", "OTA card layout hook installed")
             }.onFailure { HookLog.w("C15AboutOta", "OTA card hook installation failed", it) }
@@ -152,7 +159,10 @@ object C15AboutOtaHooker {
         .firstOrNull { it.javaClass.name.contains("COUICardView") }
 
     private fun clearOverlay(root: ViewGroup) {
-        val card = findCard(root) ?: return
+        val card = findCard(root) ?: run {
+            oxygenCardBackground(root)?.let { OtaCardDecoration.clear(it.parent as ViewGroup) }
+            return
+        }
         OtaCardDecoration.clear(card)
         val overlay = findOverlay(card) ?: return
         OtaCardDecoration.clear(overlay)
@@ -194,10 +204,16 @@ object C15AboutOtaHooker {
         findView(root, "update_text")?.visibility = View.GONE
     }
 
+    private fun oxygenCardBackground(root: ViewGroup): ImageView? =
+        (findView(root, "about_device_top_bg") as? ImageView)?.takeIf { it.parent is android.widget.RelativeLayout }
+
     private fun bindCard(root: ViewGroup, classLoader: ClassLoader, enabled: Boolean) {
         if (HotReloadLifecycle.isRetiring) return
         boundRoots[root] = classLoader
-        val card = findCard(root) ?: return
+        val card = findCard(root) ?: run {
+            oxygenCardBackground(root)?.let(OtaCardDecoration::bindOxygenCard)
+            return
+        }
         clearOverlay(root)
         if (!enabled) {
             OtaCardDecoration.bind(root, card, null)

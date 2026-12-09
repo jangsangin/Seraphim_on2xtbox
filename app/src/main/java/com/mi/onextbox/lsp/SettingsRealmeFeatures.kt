@@ -1,12 +1,10 @@
 package com.mi.onextbox.lsp
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import com.mi.onextbox.lsp.compat.HotReloadLifecycle
 import com.mi.onextbox.lsp.compat.HookConfigSnapshot
-import com.mi.onextbox.lsp.compat.MODERN_PREFERENCES_READY_KEY
 import com.mi.onextbox.lsp.compat.ModernHookRegistry
 import com.mi.onextbox.lsp.compat.ModernHookRuntime
 import com.mi.onextbox.lsp.compat.ModernMethodHook
@@ -26,6 +24,11 @@ internal enum class SettingsRealmeFeature(val key: String) {
     DcDimming("settings_realme_dc_dimming"),
     DualMusic("settings_realme_dual_music"),
 }
+
+internal val oxygen15RealmeFeatures = setOf(
+    SettingsRealmeFeature.ProcessManager, SettingsRealmeFeature.AppVolume, SettingsRealmeFeature.BrightnessRange,
+    SettingsRealmeFeature.Laboratory, SettingsRealmeFeature.DcDimming, SettingsRealmeFeature.DualMusic,
+)
 
 internal object SettingsRealmeFeatures {
     fun enabled(context: Context, feature: SettingsRealmeFeature): Boolean {
@@ -54,16 +57,15 @@ internal object SettingsRealmeFeatures {
     fun availability(primaryUser: Boolean) = if (primaryUser) 0 else 3
     fun brightnessAvailability(enabled: Boolean, nativeAvailability: () -> Boolean) = enabled || nativeAvailability()
 
-    fun hook(loader: ClassLoader) {
-        Session(loader).install()
+    fun hook(loader: ClassLoader, supported: Set<SettingsRealmeFeature> = SettingsRealmeFeature.entries.toSet()) {
+        Session(loader, supported).install()
     }
 
-    private class Session(private val loader: ClassLoader) {
+    private class Session(private val loader: ClassLoader, private val supported: Set<SettingsRealmeFeature>) {
         private val main = Handler(Looper.getMainLooper())
         private val fragments = WeakHashMap<Any, Boolean>()
         private val rawBrightnessCheck = ThreadLocal<Boolean>()
         private val faceMode = SettingsRealmeFaceMode()
-        private var preferences: SharedPreferences? = null
         private var retired = false
         private val prefix = "ONextBox-Realme@${System.identityHashCode(loader)}:"
         private val classes = mapOf(
@@ -87,9 +89,8 @@ internal object SettingsRealmeFeatures {
                 if (!retired) fragments.keys.toList().forEach(::refreshFragment)
             })
         }
-        private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == null || key == MODERN_PREFERENCES_READY_KEY || SettingsRealmeFeature.entries.any { it.key == key }) schedule()
-        }
+        private val preferenceRefresh = HostPagePreferenceRefresh("settings:realme-entries",
+            supported.map { it.key }.toSet(), refresh::run)
         private fun schedule() {
             if (retired) return
             main.removeCallbacks(refresh)
@@ -110,6 +111,7 @@ internal object SettingsRealmeFeatures {
 
         fun install() {
             fun install(feature: SettingsRealmeFeature, name: String, methodName: String, result: () -> Any?) {
+                if (feature !in supported) return
                 runCatching {
                     val method = type(name).getDeclaredMethod(methodName)
                     ModernHookRegistry.installCompat(prefix + "${feature.name}:$name:$methodName", method, object : ModernMethodHook() {
@@ -153,7 +155,7 @@ internal object SettingsRealmeFeatures {
             install(SettingsRealmeFeature.DcDimming, "feature.display.controller.DcDimmingModePreferenceController", "getAvailabilityStatus") { availability(primaryUser()) }
             install(SettingsRealmeFeature.DualMusic, "doubleears.controller.DoubleEarPageJumpController", "getAvailabilityStatus") { availability(primaryUser()) }
             installLaboratory()
-            installMultipleFaces()
+            if (SettingsRealmeFeature.MultipleFaces in supported) installMultipleFaces()
             // isAvailable caches the old support result in a final field; resolve it live instead.
             runCatching {
                 val brightness = type("feature.display.controller.IncreaseBrightnessRangePreferenceController")
@@ -203,8 +205,7 @@ internal object SettingsRealmeFeatures {
                 detach = {
                     retired = true
                     main.removeCallbacksAndMessages(null)
-                    preferences?.unregisterOnSharedPreferenceChangeListener(listener)
-                    preferences = null
+                    preferenceRefresh.detach()
                     fragments.keys.toList().forEach { fragment ->
                         runCatching { SettingsRealmeLabEntries.removeOwnedGroup(Reflect.callMethod(fragment, "getPreferenceScreen")) }
                     }
@@ -213,24 +214,18 @@ internal object SettingsRealmeFeatures {
                 restore = { state ->
                     retired = false
                     (state as? Array<*>)?.filterNotNull()?.forEach { fragments[it] = true }
-                    observe()
+                    preferenceRefresh.attach()
                     schedule()
                 },
-                resumeAfterRejection = { observe(); schedule() },
+                resumeAfterRejection = { preferenceRefresh.attach(); schedule() },
             )
             HotReloadLifecycle.afterCommit {
                 (HotReloadLifecycle.restoredState("settings:realme-entries") as? Array<*>)?.filterNotNull()?.forEach { fragments[it] = true }
-                observe()
+                preferenceRefresh.attach()
                 schedule()
             }
         }
 
-        private fun observe() {
-            if (preferences == null) ModernHookRuntime.remotePreferences("lsp_features")?.let {
-                it.registerOnSharedPreferenceChangeListener(listener)
-                preferences = it
-            }
-        }
         private fun refreshFragment(fragment: Any) {
             runCatching {
                 val targets = classes.entries.firstOrNull { type(it.key).isInstance(fragment) }?.value ?: return
@@ -238,7 +233,7 @@ internal object SettingsRealmeFeatures {
                 if (type("feature.laboratory.LaboratorySettingsFragment").isInstance(fragment)) {
                     // Native onResume hides DC based on the unmodified panel capability.
                     Reflect.callMethod(fragment, "checkRmDC")
-                    SettingsRealmeLabEntries.refresh(loader, fragment) { feature -> primaryUser() && active(feature) }
+                    SettingsRealmeLabEntries.refresh(loader, fragment) { feature -> feature in supported && primaryUser() && active(feature) }
                 }
                 if (targets.any { it.second == "multi_app_volume" }) {
                     val volumeMode = Reflect.callMethod(fragment, "use", type("feature.sound.controller.VolumeModePreferenceController"))
@@ -250,7 +245,8 @@ internal object SettingsRealmeFeatures {
                     )
                 }
                 for ((name, key) in targets) {
-                    val controller = Reflect.callMethod(fragment, "use", type(name)) ?: continue
+                    val controllerType = Reflect.findClassIfExists("com.oplus.settings.$name", loader) ?: continue
+                    val controller = Reflect.callMethod(fragment, "use", controllerType) ?: continue
                     Reflect.callMethod(controller, "displayPreference", screen)
                     if (Reflect.callMethod(controller, "isAvailable") == true) {
                         Reflect.callMethod(screen, "findPreference", key)?.let { Reflect.callMethod(controller, "updateState", it) }

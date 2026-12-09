@@ -205,7 +205,6 @@ class FeatureSearchTest {
                 com.mi.onextbox.R.string.feature_refresh_165_unlock_title,
                 com.mi.onextbox.R.string.feature_settings_force_global_extreme_refresh_rate_title,
                 com.mi.onextbox.R.string.feature_settings_disable_adaptive_refresh_rate_title,
-                com.mi.onextbox.R.string.feature_extreme_refresh_165_title,
             ),
             FeaturePageMode.SettingsApps to listOf(
                 com.mi.onextbox.R.string.feature_group_app_management,
