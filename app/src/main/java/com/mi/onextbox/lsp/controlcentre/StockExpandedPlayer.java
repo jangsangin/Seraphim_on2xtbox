@@ -222,7 +222,10 @@ final class StockExpandedPlayer extends FrameLayout {
             // loop for good: the panel then kept the old song, or none, until it was shown again. Keep trying.
             if (refreshFailures++ % 20 == 0) moduleLog(Log.WARN, "Rail media: unable to refresh card", error);
         }
-        if (selected) ensureOutputButton();
+        if (selected) {
+            ensureOutputButton();
+            guardStockClicks();
+        }
         // On screen it follows the song closely; off screen it still keeps up, so it is right when shown.
         postDelayed(refresh, selected ? 750 : 2000);
     }
@@ -239,6 +242,77 @@ final class StockExpandedPlayer extends FrameLayout {
         bound = true;
         post(this::logHiddenParts);
         post(this::ensureOutputButton);
+        post(this::guardStockClicks);
+    }
+
+    /**
+     * The stock card's own click handlers (album art and app launch, and the output pill in low-blur or power
+     * saving mode) end by casting the adapter's click listener to the stock full-screen media window
+     * (OplusQsMediaDetailPanelDialog.onCancelClick) to close it. Here the listener is ours, so that cast threw
+     * a ClassCastException and SystemUI crashed (after the app had already been started). Wrap those handlers:
+     * the stock action still runs, and the failed close of a window that is not there is caught.
+     */
+    private void guardStockClicks() {
+        if (holder == null) return;
+        try {
+            View item = (View) api.itemView.get(holder);
+            int wrapped = guardClicks(item);
+            if (wrapped > 0) moduleLog(Log.INFO, "Rail media: guarded " + wrapped + " stock card click handler(s)", null);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            moduleLog(Log.WARN, "Rail media: unable to guard the stock card clicks", error);
+        }
+    }
+
+    private int guardClicks(View view) throws ReflectiveOperationException {
+        int wrapped = 0;
+        if (view.hasOnClickListeners()) {
+            View.OnClickListener listener = clickListenerOf(view);
+            if (listener != null && !(listener instanceof GuardedClick)
+                    && listener.getClass().getName().contains("OplusMediaViewHolder$bindDevice$1")) {
+                view.setOnClickListener(new GuardedClick(listener));
+                wrapped++;
+            }
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) wrapped += guardClicks(group.getChildAt(i));
+        }
+        return wrapped;
+    }
+
+    private static Field listenerInfoField, onClickField;
+
+    private static View.OnClickListener clickListenerOf(View view) throws ReflectiveOperationException {
+        if (listenerInfoField == null) {
+            listenerInfoField = View.class.getDeclaredField("mListenerInfo");
+            listenerInfoField.setAccessible(true);
+        }
+        Object info = listenerInfoField.get(view);
+        if (info == null) return null;
+        if (onClickField == null) {
+            onClickField = info.getClass().getDeclaredField("mOnClickListener");
+            onClickField.setAccessible(true);
+        }
+        return (View.OnClickListener) onClickField.get(info);
+    }
+
+    private final class GuardedClick implements View.OnClickListener {
+        private final View.OnClickListener stock;
+
+        GuardedClick(View.OnClickListener stock) { this.stock = stock; }
+
+        @Override public void onClick(View view) {
+            try {
+                stock.onClick(view);
+            } catch (ClassCastException noStockWindow) {
+                // The stock handler's own work (starting the app) is done; only closing the stock media window
+                // failed, and there is none. The output pill's low-blur path fails before opening anything:
+                // open the output page here instead.
+                boolean output = viewName(view).toLowerCase(java.util.Locale.ROOT).contains("output");
+                moduleLog(Log.INFO, "Rail media: stock " + viewName(view) + " click wanted the stock media window"
+                        + (output ? ", opening the output page here" : ", app launch kept"), null);
+                if (output && !showOutputInPanel()) openOutput();
+            }
+        }
     }
 
     private View stockOutput;
