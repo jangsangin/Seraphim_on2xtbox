@@ -4222,6 +4222,7 @@ final class TileGrid extends ViewGroup {
 
         @Override public boolean dispatchTouchEvent(MotionEvent event) {
             int action = event.getActionMasked();
+            spotLight(event);
             if (action == MotionEvent.ACTION_DOWN) {
                 // Folder members keep no press scale (immo PR 19: it fought the lift when a member was taken out).
                 // No press scale on stock plug-in cards (My Devices): the stock press is a view animation kept after
@@ -4241,6 +4242,71 @@ final class TileGrid extends ViewGroup {
             if (!pressDown) return;
             pressDown = false;
             pressFeedback(false);
+        }
+
+        private boolean spotLightOn;
+        private static java.lang.reflect.Method spotLightTouch;
+        private static boolean spotLightTried;
+
+        /**
+         * The stock light under the finger (SharedSpotLightEffect). The stock tile view only draws it: its parent in
+         * the stock grid, DeformationFrameLayout, hands it every touch through SharedSpotLightEffect.onTouchEvent.
+         * Our grid is that parent here, so it does the same with the event in the tile view's own coordinates
+         * (리노 12-09: no light on our tiles; log: support true, OplusQSResizeableTileViewOneXOne).
+         */
+        private void spotLight(MotionEvent event) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                spotLightOn = !editing && nativeView != null && !keyguardBlocks(source)
+                        && !(source instanceof NativePluginTile);
+            }
+            if (!spotLightOn) return;
+            if (!spotLightTried) {
+                spotLightTried = true;
+                try {
+                    spotLightTouch = stockClasses.loadClass("com.oplus.systemui.qs.base.spotlight.SharedSpotLightEffect")
+                            .getMethod("onTouchEvent", View.class, MotionEvent.class);
+                    moduleLog(android.util.Log.INFO, "Tile spotlight: forwarding touches to SharedSpotLightEffect");
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                    moduleLog(android.util.Log.WARN, "Tile spotlight: SharedSpotLightEffect unavailable", unavailable);
+                }
+            }
+            if (spotLightTouch == null) {
+                spotLightOn = false;
+                return;
+            }
+            View target = nativeView;
+            MotionEvent local = MotionEvent.obtain(event);
+            try {
+                if (!toLocal(target, local)) return;
+                spotLightTouch.invoke(null, target, local);
+            } catch (ReflectiveOperationException | RuntimeException failed) {
+                spotLightOn = false;
+                spotLightTouch = null;
+                moduleLog(android.util.Log.WARN, "Tile spotlight: touch forwarding failed, turned off", failed);
+            } finally {
+                local.recycle();
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) spotLightOn = false;
+            }
+        }
+
+        /** Maps {@code event} from this tile's coordinates into {@code target}'s, through every view in between. */
+        private boolean toLocal(View target, MotionEvent event) {
+            java.util.ArrayList<View> chain = new java.util.ArrayList<>();
+            View view = target;
+            while (view != this) {
+                chain.add(0, view);
+                if (!(view.getParent() instanceof View parent)) return false;
+                view = parent;
+            }
+            android.graphics.Matrix inverse = new android.graphics.Matrix();
+            View parent = this;
+            for (View child : chain) {
+                event.offsetLocation(parent.getScrollX() - child.getLeft(), parent.getScrollY() - child.getTop());
+                if (!child.getMatrix().isIdentity() && child.getMatrix().invert(inverse)) event.transform(inverse);
+                parent = child;
+            }
+            return true;
         }
 
         /**
