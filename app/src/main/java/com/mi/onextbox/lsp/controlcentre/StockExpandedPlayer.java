@@ -476,7 +476,8 @@ final class StockExpandedPlayer extends FrameLayout {
             Object switching = prepareSwitchingController(page);
             host = new FrameLayout(getContext());
             android.graphics.drawable.GradientDrawable backdrop = new android.graphics.drawable.GradientDrawable();
-            backdrop.setColor(0xF01C1C1E);
+            // The stock page brings its own glass panel: only dim the card behind it.
+            backdrop.setColor(0xB3000000);
             float dp = getResources().getDisplayMetrics().density;
             backdrop.setCornerRadius(24 * dp);
             host.setBackground(backdrop);
@@ -496,7 +497,9 @@ final class StockExpandedPlayer extends FrameLayout {
                 parent.removeView(detail);
                 moduleLog(Log.INFO, "Rail media: borrowed the output page from " + parent.getClass().getName(), null);
             }
-            if (detail.getParent() == null) host.addView(detail, new LayoutParams(-1, -1));
+            // Centred and only as tall as its list, like the stock output page; the stock container caps its
+            // own width and height.
+            if (detail.getParent() == null) host.addView(detail, new LayoutParams(-1, -2, android.view.Gravity.CENTER));
             host.addView(closeButton(dp), new LayoutParams(Math.round(40 * dp), Math.round(40 * dp),
                     android.view.Gravity.TOP | android.view.Gravity.END));
             addView(host, new LayoutParams(-1, -1));
