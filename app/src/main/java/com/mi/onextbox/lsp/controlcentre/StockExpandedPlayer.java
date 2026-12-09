@@ -7,6 +7,7 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import io.github.libxposed.api.XposedInterface.HookHandle;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -477,7 +478,7 @@ final class StockExpandedPlayer extends FrameLayout {
             host = new FrameLayout(getContext());
             // Like the stock output page: no dimming or frame of our own; the stock page brings its glass panel.
             // A tap beside the page closes it, as a tap outside the stock one does.
-            host.setOnClickListener(view -> closeOutputPage("tap outside"));
+            host.setOnClickListener(view -> closeOutputPageAnimated("tap outside"));
             View detail = makeOutputDetail(page, host);
             if (detail == null) {
                 moduleLog(Log.INFO, "Rail media: the stock output page made no view", null);
@@ -493,13 +494,21 @@ final class StockExpandedPlayer extends FrameLayout {
                 moduleLog(Log.INFO, "Rail media: borrowed the output page from " + parent.getClass().getName(), null);
             }
             // The stock page's own size: it fills the card's area up to the caps of its container, centred.
-            if (detail.getParent() == null) host.addView(detail, new LayoutParams(-1, -1, android.view.Gravity.CENTER));
+            if (detail.getParent() == null) host.addView(detail, new LayoutParams(stockPageWidth(), -1, android.view.Gravity.CENTER));
+            // The stock page is a little wider than the card next to the rail (the rail hides while it shows).
+            host.setClipChildren(false);
+            setClipChildren(false);
+            // The stock container caps its own size (880 px wide here, sized for another place), while in the
+            // stock media window the page is as big as the stock card. Lift the caps so it fills the card, the
+            // stock card's size here; they are put back when the page closes.
+            liftSizeCaps(detail);
             addView(host, new LayoutParams(-1, -1));
             // The page shows over the control centre's own blurred backdrop, as the stock one does over the
             // screen, so the card under it is hidden rather than dimmed.
             outputPage = host;
             outputDetail = detail;
-            setCardHidden(true);
+            animateOutput(true, null);
+            if (outputShownListener != null) outputShownListener.accept(true);
             outputController = page;
             invokeQuietly(page, "onStart");
             moduleLog(Log.INFO, "Rail media: output page shown in the panel (" + detail.getClass().getName()
@@ -565,12 +574,111 @@ final class StockExpandedPlayer extends FrameLayout {
         return null;
     }
 
-    /** Hides the stock card under the output page, or shows it again. */
-    private void setCardHidden(boolean hidden) {
+    private final java.util.List<Runnable> capRestores = new java.util.ArrayList<>();
+
+    /** Sets every max-size int field of the stock container (and its classes) to no limit, keeping the old values. */
+    private void liftSizeCaps(View detail) {
+        StringBuilder caps = new StringBuilder();
+        for (Class<?> type = detail.getClass(); type != null && type != LinearLayout.class && type != View.class;
+             type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (field.getType() != int.class || java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+                String lower = field.getName().toLowerCase(java.util.Locale.ROOT);
+                // Width only: the stock page keeps its own height (1386 px, as in the stock media window).
+                if (!lower.contains("max") || !(lower.contains("width") || lower.endsWith("w"))) continue;
+                try {
+                    field.setAccessible(true);
+                    int old = field.getInt(detail);
+                    if (caps.length() > 0) caps.append(", ");
+                    caps.append(field.getName()).append('=').append(old);
+                    if (old <= 0) continue;
+                    field.setInt(detail, Integer.MAX_VALUE / 4);
+                    capRestores.add(() -> {
+                        try {
+                            field.setInt(detail, old);
+                        } catch (ReflectiveOperationException | RuntimeException ignored) {
+                            // Leave it.
+                        }
+                    });
+                } catch (ReflectiveOperationException | RuntimeException unreadable) {
+                    // Skip it.
+                }
+            }
+        }
+        detail.requestLayout();
+        moduleLog(Log.INFO, "Rail media: output page size caps " + (caps.length() == 0 ? "none found" : caps)
+                + ", width " + stockPageWidth() + " in card " + getWidth() + "x" + getHeight(), null);
+    }
+
+    private void restoreSizeCaps() {
+        for (Runnable restore : capRestores) restore.run();
+        capRestores.clear();
+    }
+
+    private java.util.function.Consumer<Boolean> outputShownListener;
+    private boolean outputClosing;
+
+    /** Told when the output page opens (true) or starts to close (false): the rail hides meanwhile. */
+    void setOutputShownListener(java.util.function.Consumer<Boolean> listener) { outputShownListener = listener; }
+
+    /** The stock output page's width: as wide as the stock media card in the stock media window. */
+    private int stockPageWidth() {
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        int screen = Math.min(metrics.widthPixels, metrics.heightPixels);
+        // 1104 of 1272 px on the stock media window (measured on the device).
+        return Math.round(screen * 1104f / 1272f);
+    }
+
+    /**
+     * As in the stock media window: the expanded card fades out while the output page grows from the card's
+     * size to its own and fades in; closing plays it backwards.
+     */
+    private void animateOutput(boolean opening, Runnable end) {
+        View page = outputDetail;
+        if (page == null) {
+            if (end != null) end.run();
+            return;
+        }
+        android.view.animation.Interpolator ease = new android.view.animation.PathInterpolator(0.3f, 0f, 0.1f, 1f);
+        long duration = 350;
         for (int i = 0; i < getChildCount(); i++) {
             View child = getChildAt(i);
-            if (child != outputPage) child.setAlpha(hidden ? 0f : 1f);
+            if (child == outputPage) continue;
+            child.animate().cancel();
+            child.animate().alpha(opening ? 0f : 1f).setDuration(opening ? 200 : duration).setInterpolator(ease).start();
         }
+        Runnable grow = () -> {
+            float fromX = getWidth() > 0 && page.getWidth() > 0 ? (float) getWidth() / page.getWidth() : 1f;
+            float fromY = getHeight() > 0 && page.getHeight() > 0 ? (float) getHeight() / page.getHeight() : 1f;
+            page.animate().cancel();
+            if (opening) {
+                page.setAlpha(0f);
+                page.setScaleX(fromX);
+                page.setScaleY(fromY);
+            }
+            page.animate().alpha(opening ? 1f : 0f).scaleX(opening ? 1f : fromX).scaleY(opening ? 1f : fromY)
+                    .setDuration(duration).setInterpolator(ease)
+                    .withEndAction(() -> {
+                        page.setScaleX(1f);
+                        page.setScaleY(1f);
+                        page.setAlpha(1f);
+                        if (end != null) end.run();
+                    }).start();
+        };
+        if (opening && !page.isLaidOut()) {
+            page.setAlpha(0f);
+            page.post(grow);
+        } else {
+            grow.run();
+        }
+    }
+
+    /** A tap beside the page: plays the closing motion, then closes. */
+    private void closeOutputPageAnimated(String why) {
+        if (outputPage == null || outputClosing) return;
+        outputClosing = true;
+        if (outputShownListener != null) outputShownListener.accept(false);
+        animateOutput(false, () -> closeOutputPage(why));
     }
 
     void closeOutputPage(String why) {
@@ -581,7 +689,21 @@ final class StockExpandedPlayer extends FrameLayout {
         outputPage = null;
         outputDetail = null;
         outputController = null;
-        setCardHidden(false);
+        outputClosing = false;
+        if (outputShownListener != null) outputShownListener.accept(false);
+        if (detail != null) {
+            detail.animate().cancel();
+            detail.setAlpha(1f);
+            detail.setScaleX(1f);
+            detail.setScaleY(1f);
+        }
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child == host) continue;
+            child.animate().cancel();
+            child.setAlpha(1f);
+        }
+        restoreSizeCaps();
         if (page != null) invokeQuietly(page, "onStop");
         // The stock media dialog builds this page again from the same controller: leave it no parent here.
         if (detail != null && detail.getParent() == host) host.removeView(detail);

@@ -1119,7 +1119,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     boolean wantsGridSwipe(MotionEvent event) {
-        return active && (railMounted && rail.ownsGesture(event)
+        return active && (railMounted && !railOutputHidden && rail.ownsGesture(event)
                 || grid.hasFolderTouch(event) || scroll.wantsPageSwipe(event) || railPanelWantsSwipe(event)
                 || railMediaSlides());
     }
@@ -1369,7 +1369,26 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         updateStockAddButton();
     }
 
-    private boolean railSwipeHidden, wasClosing;
+    private boolean railSwipeHidden, wasClosing, railOutputHidden;
+
+    /**
+     * While the stock media output page shows over the media panel the rail steps aside (리노: it need not
+     * show then), so the page can take the stock size; it comes back when the page closes.
+     */
+    private void hideRailForOutput(boolean hidden) {
+        if (railOutputHidden == hidden) return;
+        railOutputHidden = hidden;
+        rail.animate().cancel();
+        if (hidden) {
+            rail.animate().alpha(0f).setDuration(200)
+                    .withEndAction(() -> { if (railOutputHidden) rail.setVisibility(View.INVISIBLE); }).start();
+        } else {
+            rail.setVisibility(View.VISIBLE);
+            rail.animate().alpha(railSwipeHidden ? 0 : closeFade).setDuration(250).start();
+        }
+        com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
+                "Rail media: rail " + (hidden ? "hidden" : "shown") + " for the output page", null);
+    }
     private float closeFade = 1;
     private android.animation.ValueAnimator closeAnimator;
 
@@ -1396,7 +1415,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     private void applyCloseFade() {
-        rail.setAlpha(railSwipeHidden ? 0 : closeFade);
+        rail.setAlpha(railSwipeHidden || railOutputHidden ? 0 : closeFade);
         scroll.setAlpha(scroll.showsPanelView() ? closeFade : 1);
     }
 
@@ -1708,6 +1727,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             StockExpandedPlayer stock = StockExpandedPlayer.create(api.expandedMedia, other.getContext());
             if (stock != null) {
                 railMedia = new RailMediaPanel(root.getContext(), stock, () -> scroll.viewportHeight());
+                railMedia.setOutputShownListener(this::hideRailForOutput);
             } else {
                 RailExpandedPlayer expanded = new RailExpandedPlayer(other.getContext());
                 railMedia = new RailMediaPanel(root.getContext(), expanded, () -> scroll.viewportHeight());
