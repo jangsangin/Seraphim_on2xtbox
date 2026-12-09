@@ -57,6 +57,36 @@ final class RailMediaPanel extends FrameLayout {
         if (player instanceof StockExpandedPlayer stock) stock.setPhotoBlurShown(shown);
     }
 
+    private boolean layered;
+
+    /**
+     * From immo (confirmed by 리노 on 12-09): the stock card blurs what lies under its title with
+     * ProgressiveBlurOverlay views (a background render effect). Drawn into the pager's own layer while panels move,
+     * that effect sees an empty layer and turns into a black band. Hide every such overlay while the card is in a
+     * layer (not only the artwork's one), show them at rest.
+     */
+    void setLayered(boolean layered) {
+        if (this.layered == layered || !usesStockCard()) return;
+        this.layered = layered;
+        setPhotoBlurShown(!layered);
+        int found = toggleBlurOverlays(player, layered ? 0f : 1f);
+        com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(android.util.Log.INFO, ControlCentreModule.TAG,
+                "Rail media: " + (layered ? "hid " : "restored ") + found
+                        + " stock blur overlay(s) for the panel switch", null);
+    }
+
+    private static int toggleBlurOverlays(View view, float alpha) {
+        int found = 0;
+        if (view.getClass().getName().endsWith("ProgressiveBlurOverlay")) {
+            view.setAlpha(alpha);
+            found++;
+        }
+        if (view instanceof android.view.ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) found += toggleBlurOverlays(group.getChildAt(i), alpha);
+        }
+        return found;
+    }
+
     /** Told when the stock output page opens over the card (true) or closes (false). */
     void setOutputShownListener(java.util.function.Consumer<Boolean> listener) {
         if (player instanceof StockExpandedPlayer stock) stock.setOutputShownListener(listener);
