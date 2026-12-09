@@ -210,22 +210,31 @@ final class StockExpandedPlayer extends FrameLayout {
 
     int preferredHeight(int width) { return Math.round(width * ASPECT); }
 
-    private float photoBlur = 1f;
+    private boolean photoBlurHidden;
+    private int photoBlurVisibility = VISIBLE;
 
     /**
-     * The progressive blur under the artwork (behind the title and artist) samples what is drawn behind it. While
-     * the panels shrink and swap the card is drawn into its own layer, where nothing is behind it, and that
-     * band came out as an opaque dark strip. The pager turns the overlay off for that time and back on at rest.
+     * The stock card's blur band under the artwork (behind the title and artist) exists only for tracks with
+     * artwork, and while the pager shrinks and swaps panels it came out as an opaque dark strip. The pager hides
+     * it for that time and shows it again at rest.
      */
-    void setPhotoBlur(float progress) {
-        if (photoBlur == progress) return;
-        photoBlur = progress;
-        if (!bound || holder == null || api.blurProgress == null) return;
+    void setPhotoBlurShown(boolean shown) {
+        if (shown != photoBlurHidden) return;
+        if (holder == null || api.blurOverlay == null) return;
         try {
             Object overlay = api.blurOverlay.invoke(holder);
-            if (overlay != null) api.blurProgress.invoke(overlay, progress);
+            if (!(overlay instanceof View view)) return;
+            if (!shown) {
+                photoBlurVisibility = view.getVisibility();
+                if (photoBlurVisibility != VISIBLE) return;
+                view.setVisibility(INVISIBLE);
+                photoBlurHidden = true;
+            } else {
+                photoBlurHidden = false;
+                if (view.getVisibility() == INVISIBLE) view.setVisibility(photoBlurVisibility);
+            }
         } catch (ReflectiveOperationException | RuntimeException error) {
-            moduleLog(Log.WARN, "Rail media: unable to set the photo blur", error);
+            moduleLog(Log.WARN, "Rail media: unable to toggle the artwork blur band", error);
         }
     }
 
@@ -291,7 +300,7 @@ final class StockExpandedPlayer extends FrameLayout {
         api.bindHolder.invoke(holder, media);
         if (api.blurProgress != null) {
             Object overlay = api.blurOverlay.invoke(holder);
-            if (overlay != null) api.blurProgress.invoke(overlay, photoBlur);
+            if (overlay != null) api.blurProgress.invoke(overlay, 1f);
         }
         lastMedia = media;
         bound = true;
