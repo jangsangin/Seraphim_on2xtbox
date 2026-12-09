@@ -2839,6 +2839,8 @@ final class TileGrid extends ViewGroup {
         private View mediaPage, showingView;
         /** Told whenever the panel on screen changes. */
         Runnable panelChanged;
+        /** Told as soon as the rail heads for a panel (before it shows), with that panel's view or null for a grid page. */
+        java.util.function.Consumer<View> panelTargeted;
         private final List<View> panelViews = new ArrayList<>();
         private boolean stackMode, stackDrawing;
         private float stackScale = 1, stackPosition;
@@ -2953,6 +2955,21 @@ final class TileGrid extends ViewGroup {
         /** True while a rail panel view (media or extra panel) is on screen instead of the main grid. */
         boolean showsPanelView() { return stackMode && showingView != null; }
 
+        /**
+         * The panel the rail is heading to while a swap runs or a release is pending, else the one on screen. Plug-in
+         * cards are sized for this panel: sized for the panel still on screen, the main card took My Devices back
+         * right after the rail panel had taken it (log 15:20, two moves 15 ms apart), and showed it squared.
+         */
+        int targetPanel() {
+            if (pendingPanel >= 0) return pendingPanel;
+            if (swapAnimator != null && swapAnimator.isRunning()) return toPanel;
+            return currentPanel();
+        }
+
+        boolean switchingPanels() {
+            return stackMode && (pendingPanel >= 0 || swapAnimator != null && swapAnimator.isRunning());
+        }
+
         int currentPanel() { return showingView != null ? panelOfView(showingView) : panelOfPage(page); }
 
         /** Position in panels, for the rail's marks. */
@@ -2986,6 +3003,9 @@ final class TileGrid extends ViewGroup {
             toPanel = panel;
             swapDirection = toPanel >= fromPanel ? 1 : -1;
             stackPosition = panel;
+            // Plug-in cards (My Devices) take their size from the panel on screen: let the coming panel size them
+            // now, or its card showed at the other panel's size and grew once it had arrived (리노, 12-09).
+            if (panelTargeted != null) panelTargeted.accept(viewOfPanel(panel));
             if (swapAnimator != null) swapAnimator.cancel();
             swapAnimator = ValueAnimator.ofFloat(0, 1);
             swapAnimator.setDuration(230);

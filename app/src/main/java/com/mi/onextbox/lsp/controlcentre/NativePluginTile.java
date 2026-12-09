@@ -27,6 +27,14 @@ final class NativePluginTile implements TileSource {
      * both, and the other card is drawn in the wrong width (a 2x1 card with a 4x1 layout cut off square).
      */
     private static final java.util.Map<Object, TileLayout.Span> PLUGIN_SIZES = new WeakHashMap<>();
+    /**
+     * The stock plug-in keeps ONE live panel: every onCreateView() (EditablePluginViewHolder.attachPluginViewIfNeeded)
+     * destroys the panel in the previous container and builds it in the new one, and setNewSize() only rebuilds that
+     * last container (SystemUI.apk: SysUiPluginService.onCreateView / FixedSeparateModelPanel.setNewSize). So the
+     * card on screen must own the live panel, or a resize lands in the other panel's card: the main 2x1 card kept a
+     * stale 4x1 layout cut off square, and the extra panel's card showed small, then grew (리노, 12-09).
+     */
+    private static final java.util.Map<Object, Object> LIVE_HOST = new WeakHashMap<>();
 
     static boolean isMounted(Object holder) {
         return MOUNTED_HOLDERS.contains(holder);
@@ -648,6 +656,16 @@ final class NativePluginTile implements TileSource {
         /** Another card of the same plug-in changed its size: give it this card's size back. */
         void claimSize() {
             if (tile == null || api.sizing() == null || resizePreview != null) return;
+            if (LIVE_HOST.get(plugin) != this && owner != null) {
+                if (takeLivePanel()) {
+                    RailPanel.trace("My Devices: live panel moved to the card on screen"
+                            + ", size " + requestedSize.columns() + "x" + requestedSize.rows());
+                    applySize(requestedSize);
+                    actualCardRight = actualCardBottom = 0;
+                    requestLayout();
+                    return;
+                }
+            }
             TileLayout.Span current = PLUGIN_SIZES.get(plugin);
             if (current == null || current.equals(requestedSize)) return;
             RailPanel.trace("My Devices: size " + current.columns() + "x" + current.rows() + " back to "
@@ -655,6 +673,25 @@ final class NativePluginTile implements TileSource {
             applySize(requestedSize);
             actualCardRight = actualCardBottom = 0;
             requestLayout();
+        }
+
+        /** Rebuilds the plug-in's single live panel inside this card's holder, as the stock holder does on bind. */
+        private boolean takeLivePanel() {
+            try {
+                java.lang.reflect.Field attached = ControlCentreModule.field(api.holder(), "isPluginViewAttached");
+                attached.setBoolean(owner, false);
+                api.holder().getMethod("attachPluginViewIfNeeded").invoke(owner);
+                if (!attached.getBoolean(owner)) {
+                    RailPanel.trace("My Devices: holder not listening, live panel stays where it is");
+                    return false;
+                }
+                LIVE_HOST.put(plugin, this);
+                return true;
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                RailPanel.trace("My Devices: cannot move the live panel (" + unavailable + ")");
+                LIVE_HOST.put(plugin, this);
+                return false;
+            }
         }
 
         private void applySize(TileLayout.Span size) {
@@ -731,6 +768,10 @@ final class NativePluginTile implements TileSource {
             stockTranslationY = nativeView.getTranslationY();
             addView(nativeView, new FrameLayout.LayoutParams(-1, -1));
             local.listen().invoke(owner, true);
+            // setListening(true) built the plug-in's live panel in this card (onCreateView).
+            LIVE_HOST.put(plugin, this);
+            PLUGIN_SIZES.put(plugin, span);
+            appliedSize = span;
             syncSize();
         }
 
@@ -742,10 +783,14 @@ final class NativePluginTile implements TileSource {
             alphaBaseline.clear();
             fadedViews.clear();
             setClipToOutline(false);
+            boolean live = LIVE_HOST.get(plugin) == this;
+            if (live) LIVE_HOST.remove(plugin);
             if (local != null) {
                 try {
                     if (owner != null) local.listen().invoke(owner, false);
-                    local.inject().invoke(plugin, new Object[]{null});
+                    // Only drop the host ability when this card held the live panel; otherwise it belongs to the
+                    // card on screen and clearing it breaks that card.
+                    if (live) local.inject().invoke(plugin, new Object[]{null});
                 } catch (ReflectiveOperationException | RuntimeException unavailable) {
                     Log.d(ControlCentreModule.TAG, "Unable to detach My Devices", unavailable);
                 }
