@@ -274,7 +274,6 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             if (closingNow) {
                 grid.collapseFolderForPanelClose(!api.editing.getBoolean(controller));
             }
-            updateCloseFade(closingNow);
             String blocked = null;
             if (!enabled) blocked = "disabled in remote preferences";
             else if (isLockScreenShowing() && api.unlockFromQuickSettings == null) {
@@ -356,11 +355,12 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             grid.setTileNames(tileNames);
             grid.setEditing(editing && !adding && !landscape && !locked);
             activate();
+            // Rows first (immo order): updateRail applies the fade they set this frame.
+            grid.setListening(root.isShown() && tilePanel.isShown());
+            if (root.isShown()) mirrorVerticalRows(editing, resting);
             updateRail(adding, horizontalSwipe, editing, locked);
             refreshPluginCards(editing);
             reportGridStatus(locked ? "active on lock screen" : "active");
-            grid.setListening(root.isShown() && tilePanel.isShown());
-            if (root.isShown()) mirrorVerticalRows(editing, resting);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             Log.w(ControlCentreModule.TAG, "Switching back to the stock panel", error);
             close();
@@ -1180,8 +1180,31 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             Log.i(ControlCentreModule.TAG, "Native horizontal swipe bound to " + targets.all().size()
                     + " tiles with " + targets.trailing().size() + " lower edge targets");
         }
-        return targets;
+        if (!railMounted) return targets;
+        // As in immo: the rail and a rail panel shown instead of the grid slide with the stock notification and
+        // control centre swipe. Before, only the main grid's tiles (off screen then) were given, so an extra panel
+        // stood apart from the header and the rail was hidden for the slide.
+        List<View> all = new ArrayList<>();
+        List<View> trailing = new ArrayList<>();
+        if (scroll.showsPanelView()) {
+            all.add(scroll);
+            trailing.add(scroll);
+        } else {
+            all.addAll(targets.all());
+            trailing.addAll(targets.trailing());
+        }
+        all.add(rail);
+        boolean panelShown = scroll.showsPanelView();
+        if (swipeLoggedPanel != panelShown) {
+            swipeLoggedPanel = panelShown;
+            com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
+                    "Rail swipe: native horizontal swipe moves " + (panelShown ? "the shown rail panel" : "the main grid tiles")
+                    + " with the rail (" + all.size() + " targets)", null);
+        }
+        return new PanelAnimation.SwipeTargets(all, trailing);
     }
+
+    private Boolean swipeLoggedPanel;
 
     boolean isStockTile(View view) {
         if (view == personal || view == other || view == landscapeOther) return true;
@@ -1220,6 +1243,14 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         scroll.setScaleX(personal.getScaleX());
         scroll.setScaleY(personal.getScaleY());
         scroll.setTranslationY(personal.getTranslationY());
+        // The rail and a rail panel shown instead of the grid fade with the stock rows (immo), not on a timer.
+        railVerticalAlpha = 1f;
+        for (PanelAnimation.RowPose pose : nativeRows) {
+            if (pose != null) {
+                railVerticalAlpha = Math.max(0f, Math.min(1f, pose.alpha()));
+                break;
+            }
+        }
         float cascade = api.closing.getBoolean(controller) ? 1 : openingCascade;
         grid.mirrorVerticalRows(nativeRows, cascade);
         // The extra panels and the media panel moved only as a whole (the pager's pose) and stood still while the
@@ -1247,7 +1278,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         railMedia.setTranslationY(pose.offset());
         railMedia.setScaleX(pose.scale());
         railMedia.setScaleY(pose.scale());
-        railMedia.setAlpha(pose.alpha());
+        // Its fade comes from the pager's railVerticalAlpha, so it is not faded a second time here.
+        railMedia.setAlpha(1);
     }
 
     private boolean readNativeRows(Object component, Object animator, boolean checkAtRest)
@@ -1272,6 +1304,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private void settleVerticalRows() {
         if (!verticalActive) return;
         verticalActive = false;
+        railVerticalAlpha = 1f;
         scroll.setScaleX(1);
         scroll.setScaleY(1);
         scroll.setTranslationY(0);
@@ -1369,15 +1402,16 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         }
         // Follow the grid through the stock opening and closing motion.
         rail.setTranslationY(scroll.getTranslationY());
-        railSwipeHidden = horizontalSwipe || catalogOverPanel;
-        applyCloseFade();
+        rail.setAlpha(catalogOverPanel || railOutputHidden ? 0f : railVerticalAlpha);
+        scroll.setAlpha(scroll.showsPanelView() ? railVerticalAlpha : 1f);
         scroll.setRailShown(true);
         rail.invalidate();
         stockEditingNow = editing;
         updateStockAddButton();
     }
 
-    private boolean railSwipeHidden, wasClosing, railOutputHidden;
+    private float railVerticalAlpha = 1f;
+    private boolean railOutputHidden;
 
     /**
      * While the stock media output page shows over the media panel the rail steps aside (리노: it need not
@@ -1392,41 +1426,11 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                     .withEndAction(() -> { if (railOutputHidden) rail.setVisibility(View.INVISIBLE); }).start();
         } else {
             rail.setVisibility(View.VISIBLE);
-            rail.animate().alpha(railSwipeHidden ? 0 : closeFade).setDuration(250).start();
+            rail.animate().alpha(railVerticalAlpha).setDuration(250).start();
         }
         com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
                 "Rail media: rail " + (hidden ? "hidden" : "shown") + " for the output page", null);
     }
-    private float closeFade = 1;
-    private android.animation.ValueAnimator closeAnimator;
-
-    /**
-     * The stock close (back gesture, swipe up) fades the main grid's rows itself, but not the rail or a rail
-     * panel shown instead of the grid; fade those out with it so they don't linger.
-     */
-    private void updateCloseFade(boolean closingNow) {
-        if (closingNow == wasClosing) return;
-        wasClosing = closingNow;
-        if (closeAnimator != null) closeAnimator.cancel();
-        if (!closingNow) {
-            closeFade = 1;
-            applyCloseFade();
-            return;
-        }
-        closeAnimator = android.animation.ValueAnimator.ofFloat(closeFade, 0);
-        closeAnimator.setDuration(140);
-        closeAnimator.addUpdateListener(animation -> {
-            closeFade = (float) animation.getAnimatedValue();
-            applyCloseFade();
-        });
-        closeAnimator.start();
-    }
-
-    private void applyCloseFade() {
-        rail.setAlpha(railSwipeHidden || railOutputHidden ? 0 : closeFade);
-        scroll.setAlpha(scroll.showsPanelView() ? closeFade : 1);
-    }
-
     private boolean stockEditingNow;
     private boolean repairedStockAdd;
     private final java.util.List<View> hiddenStockAdd = new java.util.ArrayList<>();
