@@ -218,6 +218,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             updateStockAddButton();
             if (active && !closed) refreshPluginCards(stockEditing);
         };
+        scroll.panelTargeted = target -> {
+            if (active && !closed && railMounted) refreshPluginCards(stockEditing, target);
+        };
         scroll.setStockSettingsButton(findStockView(root, "quicksettings_settings_button"));
         scroll.setId(View.generateViewId());
         scroll.addView(grid, new FrameLayout.LayoutParams(-1, -2));
@@ -441,8 +444,13 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
      * sizes it, or a 2x1 card shows the 4x1 layout of the other one, cut off square.
      */
     private void refreshPluginCards(boolean editing) {
+        refreshPluginCards(editing, railMounted && (scroll.showsPanelView() || scroll.switchingPanels())
+                ? scroll.viewOfPanel(scroll.targetPanel()) : null);
+    }
+
+    /** As above, with {@code shownPanel} (null: the main grid) sizing the shared plug-in cards. */
+    private void refreshPluginCards(boolean editing, View shownPanel) {
         boolean mounted = root.isShown() && tilePanel.isShown();
-        View shownPanel = railMounted && scroll.showsPanelView() ? scroll.viewOfPanel(scroll.currentPanel()) : null;
         grid.refreshPluginHosts(mounted, editing, shownPanel == null);
         // A rail panel's plug-in cards (My Devices) are mounted the same way, or they stay blank.
         for (RailPanel panel : railPanels) panel.refreshPluginHosts(mounted, editing, shownPanel == panel);
