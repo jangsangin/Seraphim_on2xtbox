@@ -95,18 +95,43 @@ final class PanelAnimation {
                 return result;
             }));
         }
-        if (swipeTargets == null) return;
+        if (swipeTargets == null) {
+            com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(android.util.Log.INFO, ControlCentreModule.TAG,
+                    "Swipe targets: stock getExtraAnimationViews not found, tiles cannot follow the sideways slide", null);
+            return;
+        }
+        com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(android.util.Log.INFO, ControlCentreModule.TAG,
+                "Swipe targets: hooking " + swipeTargets.getDeclaringClass().getName() + "." + swipeTargets.getName(), null);
         hooks.add(module.hook(swipeTargets).intercept(chain -> {
             Object result = chain.proceed();
             PanelSession session = swipeLookup.apply(chain.getThisObject());
-            if (result == null || session == null) return result;
+            if (result == null || session == null) {
+                swipeDiagnostic("Swipe targets: stock list kept (" + (result == null ? "no stock result" : "no active grid session")
+                        + ")");
+                return result;
+            }
             SwipeTargets tiles = session.horizontalTargets();
-            if (tiles.all().isEmpty()) return result;
+            if (tiles.all().isEmpty()) {
+                swipeDiagnostic("Swipe targets: stock list kept (grid gave no visible tiles)");
+                return result;
+            }
+            List<?> stockAll = (List<?>) swipeAll.invoke(result);
+            swipeDiagnostic("Swipe targets: grid gave " + tiles.all().size() + " views (" + tiles.trailing().size()
+                    + " lower) in place of stock tiles; stock list had " + stockAll.size() + " views");
             return swipeGroups.newInstance(
                     withGridTargets((List<?>) swipeAll.invoke(result), session, tiles.all()),
                     withGridTargets((List<?>) swipeLeading.invoke(result), session, List.of()),
                     withGridTargets((List<?>) swipeTrailing.invoke(result), session, tiles.trailing()));
         }));
+    }
+
+    private String lastSwipeDiagnostic;
+
+    /** LSPosed log line each time the swipe target result changes (the stock asks at every sideways slide). */
+    private void swipeDiagnostic(String message) {
+        if (message.equals(lastSwipeDiagnostic)) return;
+        lastSwipeDiagnostic = message;
+        com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(android.util.Log.INFO, ControlCentreModule.TAG, message, null);
     }
 
     private List<View> withGridTargets(List<?> stock, PanelSession session, List<View> replacement) {
