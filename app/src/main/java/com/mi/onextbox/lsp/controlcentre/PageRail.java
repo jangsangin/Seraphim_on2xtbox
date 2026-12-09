@@ -237,7 +237,7 @@ final class PageRail extends View {
                     pendingDelete = -1;
                     if (event.getActionMasked() == MotionEvent.ACTION_UP) {
                         boolean removed = host.removePanel(panel);
-                        performHapticFeedback(removed ? HapticFeedbackConstants.CONFIRM
+                        StockHaptics.perform(this, removed ? HapticFeedbackConstants.CONFIRM
                                 : HapticFeedbackConstants.REJECT);
                     }
                 } else if (pendingAdd) {
@@ -275,14 +275,14 @@ final class PageRail extends View {
                 scrubbedPanel = item.panel();
                 pager.scrubToPanel(item.panel());
             }
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            StockHaptics.perform(this, HapticFeedbackConstants.CLOCK_TICK);
         }
         invalidate();
     }
 
     private void release(Item item) {
         if (item.kind() == Kind.ADD) {
-            performHapticFeedback(host.addPanel() >= 0
+            StockHaptics.perform(this, host.addPanel() >= 0
                     ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.REJECT);
         }
     }
@@ -302,7 +302,7 @@ final class PageRail extends View {
         if (item.kind() == Kind.PANEL) pendingDelete = item.panel();
         else if (item.kind() == Kind.ADD && host.canAddPanel()) pendingAdd = true;
         else return;
-        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        StockHaptics.perform(this, HapticFeedbackConstants.LONG_PRESS);
         invalidate();
     }
 

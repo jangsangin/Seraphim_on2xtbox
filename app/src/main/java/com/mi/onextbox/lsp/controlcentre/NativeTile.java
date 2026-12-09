@@ -404,7 +404,7 @@ final class NativeTile implements TileSource {
         int mode = ringerMode();
         if (mode == lastRingerMode) return;
         lastRingerMode = mode;
-        anchor.post(() -> anchor.performHapticFeedback(Build.VERSION.SDK_INT >= 34
+        anchor.post(() -> StockHaptics.perform(anchor, Build.VERSION.SDK_INT >= 34
                 ? HapticFeedbackConstants.SEGMENT_TICK : HapticFeedbackConstants.CLOCK_TICK));
     }
 

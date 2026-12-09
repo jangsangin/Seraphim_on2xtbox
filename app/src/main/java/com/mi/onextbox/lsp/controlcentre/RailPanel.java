@@ -62,10 +62,8 @@ final class RailPanel extends FrameLayout {
         addTiles.setGravity(Gravity.CENTER);
         int padH = Math.round(18 * density), padV = Math.round(9 * density);
         addTiles.setPadding(padH, padV, padH, padV);
-        GradientDrawable pill = new GradientDrawable();
-        pill.setCornerRadius(100 * density);
-        pill.setColor(0x33ffffff);
-        addTiles.setBackground(pill);
+        // A stock QS capsule (SmoothCornersGradientDrawable, round type), the shape of the stock pills.
+        addTiles.setBackground(StockSurface.capsule(context, 0x33ffffff));
         addTiles.setOnClickListener(this::showPicker);
         addTiles.setVisibility(GONE);
         LayoutParams chip = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -266,14 +264,12 @@ final class RailPanel extends FrameLayout {
         android.widget.LinearLayout body = new android.widget.LinearLayout(context);
         body.setOrientation(android.widget.LinearLayout.VERTICAL);
         body.setClickable(true);
-        GradientDrawable glass = new GradientDrawable();
-        float corner = 34 * density;
-        glass.setCornerRadii(new float[]{corner, corner, corner, corner, 0, 0, 0, 0});
-        glass.setColor(0xe6303034);
-        glass.setStroke(Math.max(1, Math.round(density / 2)), 0x26ffffff);
-        body.setBackground(glass);
+        // The stock smooth corners (OplusQsSmoothRoundUtil at the stock 32 dp design radius). They go round
+        // all four corners, so the sheet reaches past the screen's bottom edge by one corner.
+        float corner = 32 * density;
+        body.setBackground(StockSurface.rounded(context, 32, 0xe6303034));
         int pad = Math.round(18 * density);
-        body.setPadding(pad, Math.round(22 * density), pad, Math.round(12 * density));
+        body.setPadding(pad, Math.round(22 * density), pad, Math.round(12 * density + corner));
 
         TextView heading = new TextView(context);
         heading.setText(ko ? "추가할 타일을 탭하세요" : "Tap a tile to add it");
@@ -292,7 +288,8 @@ final class RailPanel extends FrameLayout {
         body.addView(scroll, scrollParams);
         fillSheet(tiles, density);
 
-        LayoutParams bodyParams = new LayoutParams(-1, Math.round(getHeight() * .62f), Gravity.BOTTOM);
+        LayoutParams bodyParams = new LayoutParams(-1, Math.round(getHeight() * .62f + corner), Gravity.BOTTOM);
+        bodyParams.bottomMargin = -Math.round(corner);
         sheet.addView(body, bodyParams);
         addView(sheet, new LayoutParams(-1, -1));
         body.setTranslationY(getHeight() * .62f);
@@ -346,7 +343,7 @@ final class RailPanel extends FrameLayout {
             nameParams.topMargin = Math.round(6 * density);
             cell.addView(name, nameParams);
             cell.setOnClickListener(view -> {
-                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+                StockHaptics.perform(view, android.view.HapticFeedbackConstants.CONTEXT_CLICK);
                 if (!ids.contains(id)) ids.add(id);
                 save.accept(ids());
                 refresh(available);
