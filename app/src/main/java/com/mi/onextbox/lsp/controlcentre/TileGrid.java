@@ -1581,7 +1581,44 @@ final class TileGrid extends ViewGroup {
             cell.addView(shield, new FrameLayout.LayoutParams(-1, -1));
         }
 
+        /**
+         * Where the closed folder tile rests, in this panel's coordinates. Measured from the tile's layout position,
+         * not its drawn one: the stock press shrinks the tile while it is touched, so the spot read when the folder
+         * opened was a few pixels in and down-right. Closing landed there, and the folder then slid up-left into
+         * its real place (리노, 12-10). Read again when closing, after the press has let go.
+         */
+        private void captureAnchor() {
+            View anchorView = preview == null ? folder.material : preview;
+            int x = 0, y = 0;
+            View view = anchorView;
+            while (view != folder && view.getParent() instanceof View parent) {
+                x += view.getLeft() - parent.getScrollX();
+                y += view.getTop() - parent.getScrollY();
+                view = parent;
+            }
+            if (view != folder || !(folder.getParent() instanceof View host)) {
+                anchorView.getLocationOnScreen(location);
+            } else {
+                host.getLocationOnScreen(location);
+                // Its own move (page and row motion) counts; its press scale does not.
+                location[0] += Math.round(folder.getLeft() + folder.getTranslationX()) - host.getScrollX() + x;
+                location[1] += Math.round(folder.getTop() + folder.getTranslationY()) - host.getScrollY() + y;
+            }
+            getLocationOnScreen(origin);
+            float left = location[0] - origin[0], top = location[1] - origin[1];
+            RectF previous = new RectF(anchor);
+            anchor.set(left, top, left + anchorView.getWidth(), top + anchorView.getHeight());
+            if (!previous.isEmpty() && (Math.abs(previous.left - anchor.left) > .5f
+                    || Math.abs(previous.top - anchor.top) > .5f)) {
+                com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(android.util.Log.INFO,
+                        ControlCentreModule.TAG, "Folder close: closed spot moved by "
+                        + Math.round(anchor.left - previous.left) + ", " + Math.round(anchor.top - previous.top)
+                        + " px since it opened", null);
+            }
+        }
+
         private void animateMotion(float target) {
+            if (target < progress && started) captureAnchor();
             motionSettled = false;
             motion.animateTo(target);
         }
@@ -1711,12 +1748,7 @@ final class TileGrid extends ViewGroup {
             super.onLayout(changed, left, top, right, bottom);
             if (!started) {
                 started = true;
-                View anchorView = preview == null ? folder.material : preview;
-                anchorView.getLocationOnScreen(location);
-                getLocationOnScreen(origin);
-                anchor.set(location[0] - origin[0], location[1] - origin[1],
-                        location[0] - origin[0] + anchorView.getWidth(),
-                        location[1] - origin[1] + anchorView.getHeight());
+                captureAnchor();
                 if (preview == null) closedRadius = Math.min(anchor.width(), anchor.height()) * .225f;
                 folder.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
                 drawProgress(0);

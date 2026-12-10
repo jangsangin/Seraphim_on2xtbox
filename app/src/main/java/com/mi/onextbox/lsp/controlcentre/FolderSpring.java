@@ -48,19 +48,7 @@ final class FolderSpring {
     }
 
     void animateTo(float target) {
-        // Closing runs on a timed curve that ends exactly at its target. On the spring, the bounce made a folder
-        // shrink a little too far and spring back, and even without bounce its slow tail kept the closed folder
-        // creeping into place up and to the left after it looked shut (리노's videos, 12-10). Opening keeps the
-        // COUI spring.
-        if (target < value) {
-            close(target);
-            return;
-        }
         if (api != null) {
-            // A close that is still running hands over from where it is now.
-            ValueAnimator timed = fallback;
-            fallback = null;
-            if (timed != null) timed.cancel();
             try {
                 if (animation == null) startNative();
                 api.animate().invoke(animation, target);
@@ -70,24 +58,12 @@ final class FolderSpring {
                 Log.d(ControlCentreModule.TAG, "Using fallback folder motion", error);
             }
         }
-        timed(target, 320, new OvershootInterpolator(.85f));
-    }
-
-    private void close(float target) {
-        // As SystemUI's detail page closes (DetailAnimationManager exit curve); shorter when it starts part way.
-        long duration = Math.max(120, Math.round(CLOSE_MS * Math.min(1f, Math.abs(value - target))));
-        timed(target, duration, CLOSE_CURVE);
-    }
-
-    private static final long CLOSE_MS = 340;
-    private static final android.animation.TimeInterpolator CLOSE_CURVE =
-            new android.view.animation.PathInterpolator(.3f, 0f, .1f, 1f);
-
-    private void timed(float target, long duration, android.animation.TimeInterpolator curve) {
-        cancel();
+        ValueAnimator old = fallback;
+        fallback = null;
+        if (old != null) old.cancel();
         fallback = ValueAnimator.ofFloat(value, target);
-        fallback.setDuration(duration);
-        fallback.setInterpolator(curve);
+        fallback.setDuration(320);
+        fallback.setInterpolator(new OvershootInterpolator(.85f));
         fallback.addUpdateListener(animator -> render((float) animator.getAnimatedValue()));
         fallback.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animator) {
