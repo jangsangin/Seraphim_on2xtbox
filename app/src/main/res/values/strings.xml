@@ -1182,6 +1182,8 @@
     <string name="ota_blocking_group">Update blocking</string>
     <string name="ota_block_system_title">Block system updates</string>
     <string name="ota_block_system_summary">Prevent discovery of new system OTA versions</string>
+    <string name="ota_vpn_files_title">Allow system file updates over VPN</string>
+    <string name="ota_vpn_files_summary">Decide whether to download using the Wi-Fi or mobile network beneath the VPN.</string>
     <string name="ota_block_files_title">Block system file updates</string>
     <string name="ota_block_files_summary">Block system file update queries</string>
 
@@ -2480,7 +2482,6 @@
 
     <string name="launcher_folder_icon_size">Icon size inside folders</string>
     <string name="launcher_folder_return_home">Return to the home screen after leaving a folder app</string>
-    <string name="launcher_folder_follow_icon_corners">Match folder corners to home screen icons</string>
     <string name="launcher_hide_folder_background">Hide folder backgrounds</string>
     <string name="launcher_hide_folder_indicator">Hide folder page indicators</string>
     <string name="launcher_block_folder_indicator_touch">Disable indicator touches</string>
@@ -2671,5 +2672,5 @@
     <string name="control_centre_grid_page_rail_icon_dot">Dot</string>
     <string name="setting_feature_catalog_version">Select version</string>
     <string name="settings_oneplus_direct_account">Prevent OnePlus Membership from opening the account entry</string>
-    <string name="settings_oneplus_direct_account_summary">Open the OnePlus account center directly from the Settings home page.</string>
+    <string name="settings_oneplus_direct_account_summary">Prevent OnePlus Membership (Red Cable Club) from taking over the account card and its destination.</string>
 </resources>

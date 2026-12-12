@@ -1125,6 +1125,8 @@
     <string name="ota_blocking_group">업데이트 차단</string>
     <string name="ota_block_system_title">시스템 업데이트 차단</string>
     <string name="ota_block_system_summary">새 시스템 OTA 버전 검색을 차단</string>
+    <string name="ota_vpn_files_title">VPN으로 시스템 파일 업데이트 허용</string>
+    <string name="ota_vpn_files_summary">VPN이 사용하는 Wi-Fi 또는 모바일 네트워크에 따라 다운로드를 허용합니다.</string>
     <string name="ota_block_files_title">시스템 파일 업데이트 차단</string>
     <string name="ota_block_files_summary">시스템 파일 업데이트 확인을 차단</string>
 
@@ -2403,7 +2405,6 @@
 
     <string name="launcher_folder_icon_size">폴더 안의 아이콘 크기</string>
     <string name="launcher_folder_return_home">폴더에서 실행한 앱 종료 시 홈 화면으로 돌아가기</string>
-    <string name="launcher_folder_follow_icon_corners">폴더 모서리를 홈 화면 아이콘에 맞추기</string>
     <string name="launcher_hide_folder_background">폴더 배경 숨기기</string>
     <string name="launcher_hide_folder_indicator">폴더 페이지 표시기 숨기기</string>
     <string name="launcher_block_folder_indicator_touch">표시기 터치 끄기</string>
@@ -2594,5 +2595,5 @@
     <string name="control_centre_grid_page_rail_icon_dot">점</string>
     <string name="setting_feature_catalog_version">버전 선택</string>
     <string name="settings_oneplus_direct_account">OnePlus 멤버십으로 연결 방지</string>
-    <string name="settings_oneplus_direct_account_summary">설정 홈의 계정 카드를 누르면 OnePlus 계정 센터가 바로 열립니다.</string>
+    <string name="settings_oneplus_direct_account_summary">OnePlus 멤버십(Red Cable Club)이 계정 카드와 이동 경로를 변경하지 못하게 합니다.</string>
 </resources>
