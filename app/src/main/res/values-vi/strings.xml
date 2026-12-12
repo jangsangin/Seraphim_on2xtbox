@@ -2573,7 +2573,7 @@
     <string name="control_centre_grid_wide_folders_title">Thư mục rộng</string>
     <string name="control_centre_grid_wide_folders_summary">Mở thư mục với các ô rộng chia hai cột thay vì ô gọn. Áp dụng từ lần mở thư mục tiếp theo</string>
     <string name="control_centre_grid_folder_tile_size_title">Kích thước ô trong thư mục</string>
-    <string name="control_centre_grid_folder_tile_size_summary">Kích thước mặc định của các ô khi mở thư mục. Ở chế độ chỉnh sửa, chạm vào một ô để đổi riêng kích thước của ô đó (1×1, 2×1, 2×2, 4×1). Áp dụng từ lần mở thư mục tiếp theo</string>
+    <string name="control_centre_grid_folder_tile_size_summary">Kích thước mặc định của ô khi mở thư mục. Ở chế độ chỉnh sửa, hãy kéo tay nắm ở góc ô trong thư mục (hoặc chạm vào ô) để đặt kích thước riêng: 1×1, 2×1, 2×2 hoặc 4×1. Áp dụng từ lần mở thư mục tiếp theo</string>
     <string name="control_centre_grid_folder_tile_size_1x1">Gọn (1×1)</string>
     <string name="control_centre_grid_folder_tile_size_2x1">Rộng (2×1)</string>
     <string name="control_centre_grid_folder_tile_size_2x2">Lớn (2×2)</string>
