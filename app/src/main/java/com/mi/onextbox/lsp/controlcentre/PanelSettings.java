@@ -16,8 +16,12 @@ public final class PanelSettings {
     public static final String CASCADE = "systemui_control_centre_grid_cascade";
     /** Tile corner radii and icon size, stored as "radius,r0,r1,r2,r3,r4,r5,iconPercent". */
     public static final String APPEARANCE = "systemui_control_centre_grid_appearance";
-    /** Open folders at the full width of the grid. */
+    /** Legacy switch: open folders with wide (2x1) tiles. Only read when {@link #FOLDER_TILE_SIZE} is absent. */
     public static final String WIDE_FOLDERS = "systemui_control_centre_grid_wide_folders";
+    /** Tile size inside an open folder: one of {@link #FOLDER_TILE_SIZES}; absent falls back to the legacy switch. */
+    public static final String FOLDER_TILE_SIZE = "systemui_control_centre_grid_folder_tile_size";
+    /** Folder tile sizes, in the order the ONextBox app offers them (columns x rows). */
+    public static final List<String> FOLDER_TILE_SIZES = List.of("1x1", "2x1", "2x2", "4x1");
     /** Show the stock tile names under the compact tiles (and under folder members); absent means on. */
     public static final String TILE_NAMES = "systemui_control_centre_grid_tile_names";
     /** Tiles act on the lock screen (tap, long press, folders) without the unlock screen; absent means off. */
@@ -100,6 +104,20 @@ public final class PanelSettings {
     /** Stored form of {@link #parseRailIcons}. */
     public static String formatRailIcons(List<String> icons) {
         return String.join(",", parseRailIcons(String.join(",", icons)));
+    }
+
+    /** Tile size of an open folder's members: the chosen size, else the legacy "wide folders" switch. */
+    static TileLayout.Span readFolderSpan(SharedPreferences preferences) {
+        String stored = preferences.getString(FOLDER_TILE_SIZE, "");
+        if (!FOLDER_TILE_SIZES.contains(stored)) {
+            return preferences.getBoolean(WIDE_FOLDERS, false) ? TileLayout.Span.WIDE : TileLayout.Span.SMALL;
+        }
+        return switch (stored) {
+            case "2x1" -> TileLayout.Span.WIDE;
+            case "2x2" -> TileLayout.Span.LARGE;
+            case "4x1" -> TileLayout.Span.FULL_WIDE;
+            default -> TileLayout.Span.SMALL;
+        };
     }
 
     static List<String> readRailIcons(SharedPreferences preferences) {

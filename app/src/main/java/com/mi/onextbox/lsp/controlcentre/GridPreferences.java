@@ -150,6 +150,35 @@ final class GridPreferences {
         preferences.edit().putString("folders", saved.toString()).apply();
     }
 
+    /** Size of each tile inside its folder (member id to size); tiles without an entry use the default size. */
+    Map<String, TileLayout.Span> folderMemberSizes() {
+        Map<String, TileLayout.Span> result = new HashMap<>();
+        try {
+            JSONObject saved = new JSONObject(preferences.getString("folder_member_sizes", "{}"));
+            saved.keys().forEachRemaining(id -> {
+                String value = saved.optString(id);
+                for (TileLayout.Span span : TileLayout.FOLDER_SIZES) {
+                    if ((span.columns() + "x" + span.rows()).equals(value)) result.put(id, span);
+                }
+            });
+        } catch (JSONException ignored) {
+            // A damaged list means every tile uses the default folder size.
+        }
+        return result;
+    }
+
+    void saveFolderMemberSizes(Map<String, TileLayout.Span> sizes) {
+        JSONObject saved = new JSONObject();
+        try {
+            for (var entry : sizes.entrySet()) {
+                saved.put(entry.getKey(), entry.getValue().columns() + "x" + entry.getValue().rows());
+            }
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        preferences.edit().putString("folder_member_sizes", saved.toString()).apply();
+    }
+
     void setFolderPosition(String id, TileLayout.Position position) {
         positions.put(id, position);
     }
