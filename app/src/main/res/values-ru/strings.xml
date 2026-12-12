@@ -2580,11 +2580,11 @@
     <string name="control_centre_grid_wide_folders_title">Широкие папки</string>
     <string name="control_centre_grid_wide_folders_summary">Открывать папки с широкими плитками в два столбца вместо компактных. Применяется при следующем открытии папки</string>
     <string name="control_centre_grid_folder_tile_size_title">Размер плиток в папке</string>
-    <string name="control_centre_grid_folder_tile_size_summary">Размер плиток по умолчанию при открытии папки. В режиме редактирования коснитесь плитки, чтобы изменить размер только у неё: 1×1, 2×1, 2×2 или 4×1. Применяется при следующем открытии папки</string>
+    <string name="control_centre_grid_folder_tile_size_summary">Размер плиток по умолчанию при открытии папки. В режиме редактирования перетащите уголок плитки в папке (или нажмите на неё), чтобы задать ей свой размер: 1×1, 2×1, 2×2 или 4×1. Применяется при следующем открытии папки</string>
     <string name="control_centre_grid_folder_tile_size_1x1">Компактная (1×1)</string>
     <string name="control_centre_grid_folder_tile_size_2x1">Широкая (2×1)</string>
-    <string name="control_centre_grid_folder_tile_size_2x2">Крупная (2×2)</string>
-    <string name="control_centre_grid_folder_tile_size_4x1">Во всю ширину (4×1)</string>
+    <string name="control_centre_grid_folder_tile_size_2x2">Большая (2×2)</string>
+    <string name="control_centre_grid_folder_tile_size_4x1">На всю ширину (4×1)</string>
     <string name="control_centre_grid_lock_screen_actions_title">Плитки на экране блокировки</string>
     <string name="control_centre_grid_lock_screen_actions_summary">Нажимать и удерживать плитки и открывать папки на экране блокировки без разблокировки. Плитки, которые защищает сама система, могут всё равно запросить разблокировку. Применяется сразу</string>
     <string name="control_centre_grid_page_rail_title">Полоса страниц</string>
