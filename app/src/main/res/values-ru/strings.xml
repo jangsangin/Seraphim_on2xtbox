@@ -1125,6 +1125,8 @@
     <string name="ota_blocking_group">Блокировка обновлений</string>
     <string name="ota_block_system_title">Блокировать обновления системы</string>
     <string name="ota_block_system_summary">Запретить поиск новых версий OTA системы</string>
+    <string name="ota_vpn_files_title">Разрешить обновление системных файлов через VPN</string>
+    <string name="ota_vpn_files_summary">Учитывать тип сети под VPN при проверке условий загрузки.</string>
     <string name="ota_block_files_title">Блокировать обновления системных файлов</string>
     <string name="ota_block_files_summary">Запретить проверку обновлений системных файлов</string>
 
@@ -2408,7 +2410,6 @@
 
     <string name="launcher_folder_icon_size">Размер значков в папке</string>
     <string name="launcher_folder_return_home">Возвращаться на главный экран при выходе из приложения в папке</string>
-    <string name="launcher_folder_follow_icon_corners">Скругление папок как у значков рабочего стола</string>
     <string name="launcher_hide_folder_background">Скрывать фон папок</string>
     <string name="launcher_hide_folder_indicator">Скрывать индикаторы страниц папок</string>
     <string name="launcher_block_folder_indicator_touch">Отключить касания индикатора</string>
@@ -2599,5 +2600,5 @@
     <string name="control_centre_grid_page_rail_icon_dot">Точка</string>
     <string name="setting_feature_catalog_version">Выбор версии</string>
     <string name="settings_oneplus_direct_account">Не открывать OnePlus Membership</string>
-    <string name="settings_oneplus_direct_account_summary">Карточка аккаунта на главном экране настроек будет открывать центр аккаунта OnePlus.</string>
+    <string name="settings_oneplus_direct_account_summary">Запретить OnePlus Membership (Red Cable Club) подменять карточку аккаунта и перенаправлять на страницу клуба.</string>
 </resources>

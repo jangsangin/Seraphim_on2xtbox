@@ -1125,6 +1125,8 @@
     <string name="ota_blocking_group">更新封鎖</string>
     <string name="ota_block_system_title">封鎖系統更新</string>
     <string name="ota_block_system_summary">阻止取得新的系統 OTA 版本</string>
+    <string name="ota_vpn_files_title">允許透過 VPN 下載系統檔案更新</string>
+    <string name="ota_vpn_files_summary">依 VPN 使用的 Wi-Fi 或行動網路判斷是否允許下載</string>
     <string name="ota_block_files_title">封鎖系統檔案更新</string>
     <string name="ota_block_files_summary">封鎖系統檔案更新查詢</string>
 
@@ -2402,7 +2404,6 @@
 
     <string name="launcher_folder_icon_size">資料夾內圖示大小</string>
     <string name="launcher_folder_return_home">離開資料夾內的應用程式後返回桌面</string>
-    <string name="launcher_folder_follow_icon_corners">資料夾跟隨桌面圖示圓角</string>
     <string name="launcher_hide_folder_background">隱藏資料夾背景</string>
     <string name="launcher_hide_folder_indicator">隱藏資料夾分頁指示器</string>
     <string name="launcher_block_folder_indicator_touch">停用指示器觸控</string>
@@ -2593,5 +2594,5 @@
     <string name="control_centre_grid_page_rail_icon_dot">圓點</string>
     <string name="setting_feature_catalog_version">選擇版本</string>
     <string name="settings_oneplus_direct_account">阻止一加會員攔截帳號入口</string>
-    <string name="settings_oneplus_direct_account_summary">點選設定首頁的帳號卡片時，直接開啟一加帳號中心。</string>
+    <string name="settings_oneplus_direct_account_summary">阻止一加會員（Red Cable Club）攔截帳號卡片與跳轉</string>
 </resources>

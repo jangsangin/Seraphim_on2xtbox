@@ -1,5 +1,6 @@
 package com.mi.onextbox.lsp
 
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
@@ -8,8 +9,6 @@ import android.view.View
 import com.mi.onextbox.lsp.LspConfig.LauncherFeature
 import com.mi.onextbox.lsp.compat.HookConfigSnapshot
 import com.mi.onextbox.lsp.compat.ModernHookRegistry
-import java.lang.ref.WeakReference
-import java.util.WeakHashMap
 
 internal object LauncherFolderOptions {
     private const val TAG = "LauncherFolderOptions"
@@ -31,27 +30,24 @@ internal object LauncherFolderOptions {
         val container = item.getDeclaredField("container").apply { isAccessible = true }
         val start = launcher.getDeclaredMethod("startActivitySafely", View::class.java, Intent::class.java, item)
         val close = launcher.getMethod("closeOpenFolder", Boolean::class.javaPrimitiveType)
-        val pending = WeakHashMap<Any, WeakReference<View>>()
         ModernHookRegistry.installFast("$TAG:start", start) { chain ->
             if (!enabled(LauncherFeature.FolderReturnHome)) return@installFast chain.proceed()
-            val activity = chain.thisObject ?: return@installFast chain.proceed()
+            val activity = chain.thisObject as? Activity ?: return@installFast chain.proceed()
             val opened = open.invoke(null, activity) as? View
             val app = chain.getArg(2)
             val owner = opened?.let(info::get)
             val fromFolder = owner != null && app != null && id.get(owner) == container.get(app)
             val result = chain.proceed()
-            if (result == true && fromFolder && opened != null) pending[activity] = WeakReference(opened)
-            result
-        }
-        for (name in listOf("onStop", "onResume")) {
-            ModernHookRegistry.installFast("$TAG:$name", launcher.getDeclaredMethod(name)) { chain ->
-                val activity = chain.thisObject
-                val origin = pending.remove(activity)?.get()
-                if (origin != null && enabled(LauncherFeature.FolderReturnHome) && open.invoke(null, activity) === origin) {
-                    close.invoke(activity, false)
-                }
-                chain.proceed()
+            // Start native folder/blur cleanup on the way out, before a predictive
+            // return can choose the still-open folder as its animation destination.
+            if (result == true && fromFolder && opened != null) {
+                runCatching {
+                    if (opened.isAttachedToWindow && open.invoke(null, activity) === opened) {
+                        close.invoke(activity, true)
+                    }
+                }.onFailure { HookLog.w(TAG, "Unable to close launching folder", it) }
             }
+            result
         }
     }
 

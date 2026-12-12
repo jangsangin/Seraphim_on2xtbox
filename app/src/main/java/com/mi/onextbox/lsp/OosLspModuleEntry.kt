@@ -244,6 +244,12 @@ class OosLspModuleEntry : XposedModule() {
         // Recovery and genuine phone reads stay active when feature hooks enter safe mode.
         preparePhoneRecovery(target)
         if (!AdaptationHookGate.isActive(profile)) return
+        if (packageName == SoftwareUpdateSettings.DOWNLOAD_PROVIDER) {
+            if (profile == SystemAdaptationVersion.OxygenOs15 && processName == packageName) {
+                OpexVpnDownloadHook.install(classLoader)
+            }
+            return
+        }
         if (profile == SystemAdaptationVersion.OxygenOs15) {
             if (packageName == Oxygen15FluidMedia.PACKAGE && processName == packageName) {
                 runCatching { Oxygen15FluidMedia.hook(classLoader) }.onFailure { HookLog.w("Oxygen15FluidMedia", "Media card interface unavailable", it) }
@@ -254,15 +260,18 @@ class OosLspModuleEntry : XposedModule() {
             } else if (packageName == "com.oplus.battery" && processName == "$packageName:ui") {
                 BatteryCycleCountHooker.hook(classLoader)
             } else if (packageName == PACKAGE_SETTINGS && processName == PACKAGE_SETTINGS) {
-                SettingsHomeEntryHooker.hook(classLoader)
-                SettingsHomeCleanupHooker.hook(classLoader)
-                SettingsAccountCardSizeHooker.hook(classLoader)
-                DisplayEnhancementThermalHooker.hookSettings(classLoader)
-                Oxygen15AccountEntry.install(classLoader)
-                SettingsAppInfoCardHooker.hook(classLoader, nativePreferenceRows = true)
-                C15AboutOtaHooker.hook(classLoader)
-                SettingsProcessManager.hook(classLoader)
-                SettingsRealmeFeatures.hook(classLoader, oxygen15RealmeFeatures)
+                fun install(group: String, action: () -> Unit) {
+                    runCatching(action).onFailure { HookLog.w("Oxygen15Settings", "$group unavailable", it) }
+                }
+                install("SettingsHomeEntryHooker") { SettingsHomeEntryHooker.hook(classLoader) }
+                install("SettingsHomeCleanupHooker") { SettingsHomeCleanupHooker.hook(classLoader, oxygen15 = true) }
+                install("SettingsAccountCardSizeHooker") { SettingsAccountCardSizeHooker.hook(classLoader, oxygen15 = true) }
+                install("DisplayEnhancementThermalHooker") { DisplayEnhancementThermalHooker.hookSettings(classLoader) }
+                install("Oxygen15AccountEntry") { Oxygen15AccountEntry.install(classLoader) }
+                install("SettingsAppInfoCardHooker") { SettingsAppInfoCardHooker.hook(classLoader, nativePreferenceRows = true) }
+                install("C15AboutOtaHooker") { C15AboutOtaHooker.hook(classLoader) }
+                install("SettingsProcessManager") { SettingsProcessManager.hook(classLoader) }
+                install("SettingsRealmeFeatures") { SettingsRealmeFeatures.hook(classLoader, oxygen15RealmeFeatures) }
             } else if (packageName == RegionalAppPackages.WEATHER_GLOBAL && hostProcess == packageName) {
                 WeatherHooker.hook(classLoader, oxygen15 = true)
             } else if (packageName == "com.oplus.screenshot" && hostProcess == packageName) {

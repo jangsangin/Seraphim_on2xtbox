@@ -1125,6 +1125,8 @@
     <string name="ota_blocking_group">更新屏蔽</string>
     <string name="ota_block_system_title">屏蔽系统更新</string>
     <string name="ota_block_system_summary">阻止获取新的系统 OTA 版本</string>
+    <string name="ota_vpn_files_title">允许通过 VPN 下载系统档案更新</string>
+    <string name="ota_vpn_files_summary">根据 VPN 使用的 Wi-Fi 或移动网络判断是否允许下载</string>
     <string name="ota_block_files_title">屏蔽系统文件更新</string>
     <string name="ota_block_files_summary">屏蔽系统文件更新查询</string>
 
@@ -2401,7 +2403,6 @@
 
     <string name="launcher_folder_icon_size">文件夾内図標寸法</string>
     <string name="launcher_folder_return_home">文件夾内応用終了後帰還桌面</string>
-    <string name="launcher_folder_follow_icon_corners">フォルダーの角をホーム画面のアイコンに合わせる</string>
     <string name="launcher_hide_folder_background">文件夾背景非表示</string>
     <string name="launcher_hide_folder_indicator">文件夾分頁指示器非表示</string>
     <string name="launcher_block_folder_indicator_touch">インジケーターのタッチ操作を無効化</string>
@@ -2592,5 +2593,5 @@
     <string name="control_centre_grid_page_rail_icon_dot">ドット</string>
     <string name="setting_feature_catalog_version">選擇版本</string>
     <string name="settings_oneplus_direct_account">阻止一加會員攔截帳號入口</string>
-    <string name="settings_oneplus_direct_account_summary">點選設定首頁的帳號卡片時，直接開啟一加帳號中心。</string>
+    <string name="settings_oneplus_direct_account_summary">阻止一加會員（Red Cable Club）攔截帳號卡片與跳轉</string>
 </resources>

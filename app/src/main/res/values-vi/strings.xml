@@ -1125,6 +1125,8 @@
     <string name="ota_blocking_group">Chặn cập nhật</string>
     <string name="ota_block_system_title">Chặn cập nhật hệ thống</string>
     <string name="ota_block_system_summary">Ngăn phát hiện phiên bản OTA hệ thống mới</string>
+    <string name="ota_vpn_files_title">Cho phép cập nhật tệp hệ thống qua VPN</string>
+    <string name="ota_vpn_files_summary">Xét điều kiện tải xuống theo mạng Wi-Fi hoặc di động bên dưới VPN.</string>
     <string name="ota_block_files_title">Chặn cập nhật tệp hệ thống</string>
     <string name="ota_block_files_summary">Chặn kiểm tra cập nhật tệp hệ thống</string>
 
@@ -2401,7 +2403,6 @@
 
     <string name="launcher_folder_icon_size">Kích thước biểu tượng trong thư mục</string>
     <string name="launcher_folder_return_home">Trở về màn hình chính khi thoát ứng dụng trong thư mục</string>
-    <string name="launcher_folder_follow_icon_corners">Khớp góc thư mục với biểu tượng màn hình chính</string>
     <string name="launcher_hide_folder_background">Ẩn nền thư mục</string>
     <string name="launcher_hide_folder_indicator">Ẩn chỉ báo trang của thư mục</string>
     <string name="launcher_block_folder_indicator_touch">Tắt thao tác chạm vào chỉ báo</string>
@@ -2592,5 +2593,5 @@
     <string name="control_centre_grid_page_rail_icon_dot">Chấm</string>
     <string name="setting_feature_catalog_version">Chọn phiên bản</string>
     <string name="settings_oneplus_direct_account">Ngăn chuyển hướng đến OnePlus Membership</string>
-    <string name="settings_oneplus_direct_account_summary">Mở trực tiếp trung tâm tài khoản OnePlus khi nhấn vào thẻ tài khoản trong Cài đặt.</string>
+    <string name="settings_oneplus_direct_account_summary">Ngăn OnePlus Membership (Red Cable Club) thay thế thẻ tài khoản và chuyển hướng khi nhấn vào thẻ.</string>
 </resources>
