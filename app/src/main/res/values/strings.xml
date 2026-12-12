@@ -2651,6 +2651,12 @@
     <string name="control_centre_grid_tile_names_summary">Show the name under each compact tile, including tiles inside an open folder. Applies right away</string>
     <string name="control_centre_grid_wide_folders_title">Wide folders</string>
     <string name="control_centre_grid_wide_folders_summary">Open folders with wide tiles in two columns instead of compact ones. Applies the next time a folder opens</string>
+    <string name="control_centre_grid_folder_tile_size_title">Folder tile size</string>
+    <string name="control_centre_grid_folder_tile_size_summary">Default tile size when a folder opens. Tap a tile in edit mode to change its own size (1×1, 2×1, 2×2, 4×1). Applies the next time a folder opens</string>
+    <string name="control_centre_grid_folder_tile_size_1x1">Compact (1×1)</string>
+    <string name="control_centre_grid_folder_tile_size_2x1">Wide (2×1)</string>
+    <string name="control_centre_grid_folder_tile_size_2x2">Large (2×2)</string>
+    <string name="control_centre_grid_folder_tile_size_4x1">Full width (4×1)</string>
     <string name="control_centre_grid_lock_screen_actions_title">Tiles work on lock screen</string>
     <string name="control_centre_grid_lock_screen_actions_summary">Tap and long-press tiles, and open folders, on the lock screen without unlocking first. Tiles that the system itself protects may still ask to unlock. Applies immediately</string>
     <string name="control_centre_grid_page_rail_title">Page rail</string>
