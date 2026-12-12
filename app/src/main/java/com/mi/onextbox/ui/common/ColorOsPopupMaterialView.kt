@@ -63,6 +63,10 @@ internal fun addOplusSmoothRoundRect(
     rect: RectF,
     radius: Float,
     weight: Float = 2.5f,
+): Boolean = addWeightedSmoothRoundRect(path, rect, radius, weight) || addLegacySmoothRoundRect(path, rect, radius)
+
+internal fun addWeightedSmoothRoundRect(
+    path: AndroidPath, rect: RectF, radius: Float, weight: Float,
 ): Boolean = runCatching {
     val adapterClass = Class.forName("com.oplus.graphics.OplusPathAdapter")
     val adapter = adapterClass
@@ -112,7 +116,7 @@ internal fun addOplusSmoothRoundRect(
         )
     }
     !path.isEmpty
-}.getOrDefault(false) || addLegacySmoothRoundRect(path, rect, radius)
+}.getOrDefault(false)
 
 /**
  * ColorOS 17 RoundFrameLayout's material layer: Oplus blur is installed as this View's
@@ -287,13 +291,18 @@ internal class ColorOsPopupMaterialView(
         val normalizedWidth = width / densityScale
         val normalizedHeight = height / densityScale
         val normalizedPerimeter = 2f * (normalizedWidth + normalizedHeight)
-        val lineWidth = (if (darkTheme) 2f else 4f) * density
+        val android15 = Build.VERSION.SDK_INT == Build.VERSION_CODES.VANILLA_ICE_CREAM
+        val lineWidth = (if (android15) 1.8f else if (darkTheme) 2f else 4f) * density
         val lineScale = lineWidth / 10f
         val nearStart = max(2f * lineScale, 2f)
         val nearEnd = nearStart + max(8f * lineScale, 2f)
         val farStart = max(2f * lineScale, 2f)
         val farEnd = farStart + max(2f * lineScale, 2f)
-        val lineAlpha = if (darkTheme) 0.4f else 0.9f
+        val lineAlpha = when {
+            android15 -> if (darkTheme) .15f else .2f
+            darkTheme -> .4f
+            else -> .9f
+        }
         shader.setFloatUniform(
             "u_edgeArray",
             floatArrayOf(
