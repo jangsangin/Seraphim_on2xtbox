@@ -40,6 +40,9 @@ final class TileLayout {
         }
     }
 
+    /** Sizes a tile can have inside an open folder. */
+    static final List<Span> FOLDER_SIZES = List.of(Span.SMALL, Span.WIDE, Span.LARGE, Span.FULL_WIDE);
+
     record Position(int column, int row) {}
 
     record Cell(Position position, Span span) {

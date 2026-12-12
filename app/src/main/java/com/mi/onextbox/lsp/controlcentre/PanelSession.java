@@ -147,7 +147,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private boolean railPanelsLoaded;
     private final Context storage;
     private PanelSettings.Appearance appearance = PanelSettings.defaultAppearance();
-    private boolean wideFolders;
+    private TileLayout.Span folderSpan = TileLayout.Span.SMALL;
     private boolean lockScreenActions;
     private final TileGrid grid;
     private final NativeWidgets.SliderPair sliderPair;
@@ -234,6 +234,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         settingsListener = (preferences, key) -> {
             if (key == null || PanelSettings.ENABLED.equals(key) || PanelSettings.CASCADE.equals(key)
                     || PanelSettings.APPEARANCE.equals(key) || PanelSettings.WIDE_FOLDERS.equals(key)
+                    || PanelSettings.FOLDER_TILE_SIZE.equals(key)
                     || PanelSettings.LOCK_SCREEN_ACTIONS.equals(key)
                     || PanelSettings.TILE_NAMES.equals(key) || PanelSettings.PAGE_RAIL.equals(key)
                     || PanelSettings.PAGE_RAIL_ICONS.equals(key)) {
@@ -252,10 +253,10 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             enabled = settings.getBoolean(PanelSettings.ENABLED, false);
             openingCascade = Math.max(0, Math.min(200, settings.getInt(PanelSettings.CASCADE, 100))) / 100f;
             appearance = PanelSettings.readAppearance(settings);
-            wideFolders = settings.getBoolean(PanelSettings.WIDE_FOLDERS, false);
+            folderSpan = PanelSettings.readFolderSpan(settings);
             lockScreenActions = settings.getBoolean(PanelSettings.LOCK_SCREEN_ACTIONS, false);
             grid.setAppearance(appearance);
-            grid.setWideFolders(wideFolders);
+            grid.setFolderSpan(folderSpan);
             tileNames = settings.getBoolean(PanelSettings.TILE_NAMES, true);
             railEnabled = settings.getBoolean(PanelSettings.PAGE_RAIL, false);
             rail.setIcons(PanelSettings.readRailIcons(settings));
@@ -1388,7 +1389,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         boolean listening = root.isShown() && tilePanel.isShown();
         for (RailPanel panel : railPanels) {
             panel.setViewportHeight(scroll.viewportHeight());
-            panel.sync(appearance, wideFolders, tileNames, locked, lockScreenActions, editing, listening, null);
+            panel.sync(appearance, folderSpan, tileNames, locked, lockScreenActions, editing, listening, null);
         }
         if (!railMounted) {
             railParams.leftMargin = left;

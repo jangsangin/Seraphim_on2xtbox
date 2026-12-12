@@ -2573,6 +2573,12 @@
     <string name="control_centre_grid_tile_names_summary">在精簡磁貼下方顯示名稱，展開資料夾內的磁貼同樣適用。立即生效</string>
     <string name="control_centre_grid_wide_folders_title">寬資料夾</string>
     <string name="control_centre_grid_wide_folders_summary">展開資料夾時以兩欄寬磁貼取代精簡磁貼。下次展開資料夾時生效</string>
+    <string name="control_centre_grid_folder_tile_size_title">資料夾內磁貼大小</string>
+    <string name="control_centre_grid_folder_tile_size_summary">開啟資料夾時磁貼的預設大小。在編輯模式下，拖曳資料夾內磁貼的角落握把（或點按磁貼），即可單獨設定其大小：1×1、2×1、2×2 或 4×1。下次開啟資料夾時生效</string>
+    <string name="control_centre_grid_folder_tile_size_1x1">精簡（1×1）</string>
+    <string name="control_centre_grid_folder_tile_size_2x1">寬（2×1）</string>
+    <string name="control_centre_grid_folder_tile_size_2x2">大（2×2）</string>
+    <string name="control_centre_grid_folder_tile_size_4x1">全寬（4×1）</string>
     <string name="control_centre_grid_lock_screen_actions_title">鎖定畫面時磁貼可用</string>
     <string name="control_centre_grid_lock_screen_actions_summary">在鎖定畫面上無需解鎖即可點按、長按磁貼並展開資料夾。系統自身保護的部分磁貼仍可能要求解鎖。立即生效</string>
     <string name="control_centre_grid_page_rail_title">頁面導覽列</string>
