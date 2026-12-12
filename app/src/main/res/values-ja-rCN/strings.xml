@@ -2572,6 +2572,12 @@
     <string name="control_centre_grid_tile_names_summary">小さいタイルの下に名前を表示します。開いたフォルダ内のタイルも同様です。すぐに反映されます</string>
     <string name="control_centre_grid_wide_folders_title">ワイドフォルダ</string>
     <string name="control_centre_grid_wide_folders_summary">フォルダを開いたとき、タイルをコンパクトではなく2列のワイド表示にします。次にフォルダを開いたときから反映されます</string>
+    <string name="control_centre_grid_folder_tile_size_title">フォルダのタイルサイズ</string>
+    <string name="control_centre_grid_folder_tile_size_summary">フォルダを開いたときのタイルの標準サイズです。編集モードでタイルをタップすると、そのタイルだけ 1×1、2×1、2×2、4×1 に変更できます。次にフォルダを開いたときから反映されます</string>
+    <string name="control_centre_grid_folder_tile_size_1x1">コンパクト (1×1)</string>
+    <string name="control_centre_grid_folder_tile_size_2x1">ワイド (2×1)</string>
+    <string name="control_centre_grid_folder_tile_size_2x2">大 (2×2)</string>
+    <string name="control_centre_grid_folder_tile_size_4x1">全幅 (4×1)</string>
     <string name="control_centre_grid_lock_screen_actions_title">ロック画面でタイルを使用</string>
     <string name="control_centre_grid_lock_screen_actions_summary">ロック画面でロックを解除せずにタイルのタップ・長押しやフォルダの展開ができます。システム自体が保護する一部のタイルは引き続きロック解除を求める場合があります。すぐに反映されます</string>
     <string name="control_centre_grid_page_rail_title">ページレール</string>
