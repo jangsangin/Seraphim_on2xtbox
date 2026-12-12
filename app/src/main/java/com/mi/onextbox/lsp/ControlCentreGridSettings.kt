@@ -11,6 +11,8 @@ internal object ControlCentreGridSettings {
     const val TILE_NAMES_KEY = PanelSettings.TILE_NAMES
     /** Folders open with wide two-column tiles; read live by the grid in SystemUI. */
     const val WIDE_FOLDERS_KEY = PanelSettings.WIDE_FOLDERS
+    /** Tile size inside an open folder (1x1, 2x1, 2x2 or 4x1); read live by the grid in SystemUI. */
+    const val FOLDER_TILE_SIZE_KEY = PanelSettings.FOLDER_TILE_SIZE
     /** Tiles act on the lock screen without the unlock screen; read live by the grid in SystemUI. */
     const val LOCK_SCREEN_ACTIONS_KEY = PanelSettings.LOCK_SCREEN_ACTIONS
     /** Vertical page rail at the right edge of the Control Centre; read live by the grid in SystemUI. */
@@ -27,6 +29,20 @@ internal object ControlCentreGridSettings {
 
     fun wideFolders(context: Context) = LspPreferenceStore.prefs(context).getBoolean(WIDE_FOLDERS_KEY, false)
     fun setWideFolders(context: Context, enabled: Boolean) = put(context, WIDE_FOLDERS_KEY, enabled)
+
+    /** The chosen folder tile size; without one, the old "wide folders" switch decides (2x1 or 1x1). */
+    fun folderTileSize(context: Context): String {
+        val prefs = LspPreferenceStore.prefs(context)
+        val stored = prefs.getString(FOLDER_TILE_SIZE_KEY, "") ?: ""
+        if (stored in PanelSettings.FOLDER_TILE_SIZES) return stored
+        return if (prefs.getBoolean(WIDE_FOLDERS_KEY, false)) "2x1" else "1x1"
+    }
+
+    fun setFolderTileSize(context: Context, size: String) {
+        require(size in PanelSettings.FOLDER_TILE_SIZES)
+        check(LspPreferenceStore.prefs(context).edit().putString(FOLDER_TILE_SIZE_KEY, size).commit())
+        LspConfig.syncReadableState(context)
+    }
 
     fun lockScreenActions(context: Context) =
         LspPreferenceStore.prefs(context).getBoolean(LOCK_SCREEN_ACTIONS_KEY, false)
