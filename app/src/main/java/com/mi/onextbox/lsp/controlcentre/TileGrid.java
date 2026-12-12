@@ -2594,17 +2594,28 @@ final class TileGrid extends ViewGroup {
             for (int i = 0; i < members.size(); i++) {
                 Thumbnail thumbnail = thumbnails.get(members.get(i).source.id());
                 if (thumbnail != null) {
-                    thumbnail.view().setImportantForAccessibility(i < 3 ? IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                    thumbnail.view().setImportantForAccessibility(i < (fourFullTiles ? 4 : 3) ? IMPORTANT_FOR_ACCESSIBILITY_AUTO
                             : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
                 }
             }
-            expand.bringToFront();
+            if (fourFullTiles) {
+                // All four slots are tiles that run on a tap: the folder opens from what is left of the preview
+                // around them, so the opener goes under the tiles and covers the whole preview.
+                int under = surface == null ? 0 : 1;
+                if (indexOfChild(expand) != under) {
+                    removeView(expand);
+                    addView(expand, under, new FrameLayout.LayoutParams(0, 0));
+                }
+            } else {
+                // Three tiles and a mini cluster: the cluster in the fourth slot is the folder's opener.
+                expand.bringToFront();
+            }
             requestLayout();
         }
 
         View quickAnchor(String spec) {
             List<TileView> members = folderMembers(id);
-            for (int i = 0; i < Math.min(3, members.size()); i++) {
+            for (int i = 0; i < Math.min(fourFullTiles ? 4 : 3, members.size()); i++) {
                 if (!members.get(i).source.id().equals(spec)) continue;
                 Thumbnail thumbnail = thumbnails.get(spec);
                 return thumbnail == null ? null : thumbnail.tile().dialogAnchor(thumbnail.view());
@@ -2655,7 +2666,8 @@ final class TileGrid extends ViewGroup {
             List<TileView> members = folderMembers(id);
             float side = Math.min(getWidth(), getHeight()) * .37f;
             float expandX = getWidth() * .71f, expandY = getHeight() * .71f;
-            expand.layout(Math.round(expandX - side / 2), Math.round(expandY - side / 2),
+            if (fourFullTiles) expand.layout(0, 0, getWidth(), getHeight());
+            else expand.layout(Math.round(expandX - side / 2), Math.round(expandY - side / 2),
                     Math.round(expandX + side / 2), Math.round(expandY + side / 2));
             for (int i = 0; i < members.size(); i++) {
                 Thumbnail thumbnail = thumbnails.get(members.get(i).source.id());
