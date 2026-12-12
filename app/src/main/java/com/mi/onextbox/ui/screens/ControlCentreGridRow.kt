@@ -24,7 +24,7 @@ internal fun ControlCentreGridRow() {
     val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(ControlCentreGridSettings.enabled(context)) }
     var tileNames by remember { mutableStateOf(ControlCentreGridSettings.tileNames(context)) }
-    var wideFolders by remember { mutableStateOf(ControlCentreGridSettings.wideFolders(context)) }
+    var folderTileSize by remember { mutableStateOf(ControlCentreGridSettings.folderTileSize(context)) }
     var lockScreenActions by remember { mutableStateOf(ControlCentreGridSettings.lockScreenActions(context)) }
     var pageRail by remember { mutableStateOf(ControlCentreGridSettings.pageRail(context)) }
     var railIcons by remember { mutableStateOf(ControlCentreGridSettings.pageRailIcons(context)) }
@@ -51,16 +51,17 @@ internal fun ControlCentreGridRow() {
         hasDividerBelow = true,
     )
     SettingsDivider()
-    SettingsToggleRow(
-        title = stringResource(R.string.control_centre_grid_wide_folders_title),
-        summary = stringResource(R.string.control_centre_grid_wide_folders_summary),
-        checked = wideFolders,
-        onCheckedChange = { on ->
-            wideFolders = on
-            scope.launch { withContext(Dispatchers.IO) { ControlCentreGridSettings.setWideFolders(context, on) } }
+    val folderSizeLabels = PanelSettings.FOLDER_TILE_SIZES.map { stringResource(folderTileSizeLabel(it)) }
+    SettingsWindowDropdownPreference(
+        items = folderSizeLabels,
+        selectedIndex = PanelSettings.FOLDER_TILE_SIZES.indexOf(folderTileSize).coerceAtLeast(0),
+        title = stringResource(R.string.control_centre_grid_folder_tile_size_title),
+        summary = stringResource(R.string.control_centre_grid_folder_tile_size_summary),
+        onSelectedIndexChange = { index ->
+            val size = PanelSettings.FOLDER_TILE_SIZES[index]
+            folderTileSize = size
+            scope.launch { withContext(Dispatchers.IO) { ControlCentreGridSettings.setFolderTileSize(context, size) } }
         },
-        hasDividerAbove = true,
-        hasDividerBelow = true,
     )
     SettingsDivider()
     SettingsToggleRow(
@@ -111,4 +112,11 @@ private fun railIconLabel(icon: String): Int = when (icon) {
     "star" -> R.string.control_centre_grid_page_rail_icon_star
     "home" -> R.string.control_centre_grid_page_rail_icon_home
     else -> R.string.control_centre_grid_page_rail_icon_dot
+}
+
+private fun folderTileSizeLabel(size: String): Int = when (size) {
+    "2x1" -> R.string.control_centre_grid_folder_tile_size_2x1
+    "2x2" -> R.string.control_centre_grid_folder_tile_size_2x2
+    "4x1" -> R.string.control_centre_grid_folder_tile_size_4x1
+    else -> R.string.control_centre_grid_folder_tile_size_1x1
 }
