@@ -1981,6 +1981,10 @@ final class TileGrid extends ViewGroup {
                     member.removeHandle.setAlpha(blendProgress(fraction));
                 }
             }
+            // The corner resize grips live in the cells, not in the members, so nothing fades them with the
+            // tiles: without this they stay fully drawn while the card folds and vanish only when it is removed.
+            float gripAlpha = blendProgress(fraction);
+            for (ResizeGrip grip : memberGrips.values()) grip.setAlpha(gripAlpha);
             invalidate();
         }
 
