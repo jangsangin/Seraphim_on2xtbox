@@ -18,6 +18,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.WeakHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -365,9 +366,12 @@ final class NativeTile implements TileSource {
     boolean wraps(Object candidate) { return tile == candidate; }
     @Override public String id() { return id; }
     @Override public TileLayout.Span allowedSize(TileLayout.Span span) {
+        if (span.equals(TileLayout.Span.FULL_WIDE)) return span;
         return span.equals(TileLayout.Span.TALL) ? TileLayout.Span.SMALL
                 : TileSource.super.allowedSize(span);
     }
+    /** The stock sizes plus the full-width 4x1 strip. */
+    @Override public List<TileLayout.Span> resizeSizes() { return TileLayout.SIZES.subList(0, 5); }
     @Override public boolean nativeTouch(TileLayout.Span span) { return true; }
     @Override public View resizeContent(View view) { return api.resizeContent(view); }
 
@@ -504,7 +508,7 @@ final class NativeTile implements TileSource {
     @Override public View createView(TileLayout.Span span) {
         try {
             View view;
-            if (threeStageRinger && span.equals(TileLayout.Span.WIDE)) {
+            if (threeStageRinger && (span.equals(TileLayout.Span.WIDE) || span.equals(TileLayout.Span.FULL_WIDE))) {
                 view = api.ringer.create(context);
             } else {
                 view = api.createTemplate(context, span);

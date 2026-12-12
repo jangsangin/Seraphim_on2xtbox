@@ -1452,7 +1452,7 @@ final class TileGrid extends ViewGroup {
         private final Map<TileView, ResizeGrip> memberGrips = new HashMap<>();
         private TileView resizeTarget;
         private int resizeStartCols, resizeStartRows;
-        private float resizeRoomRight, resizeRoomLeft;
+        private float resizeRoomRight;
         private final int[] origin = new int[2];
         private final float anchorAlpha;
         private final int anchorAccessibility;
@@ -1627,8 +1627,7 @@ final class TileGrid extends ViewGroup {
             if (span.equals(TileLayout.Span.SMALL)) return;
             View compact = member.obtainRenderer(TileLayout.SIZES.indexOf(TileLayout.Span.SMALL));
             if (compact != null) {
-                int body = tileHeight(span);
-                compact.setLayoutParams(new FrameLayout.LayoutParams(body, body, Gravity.CENTER));
+                compact.setLayoutParams(new FrameLayout.LayoutParams(side, side, Gravity.CENTER));
                 compact.setClickable(false);
                 compact.setLongClickable(false);
                 compact.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -1719,7 +1718,7 @@ final class TileGrid extends ViewGroup {
             float dx = event.getRawX(index) - downX, dy = event.getRawY(index) - downY;
             float columns = dx >= 0
                     ? resizeStartCols + (TileLayout.COLUMNS - resizeStartCols) * Math.min(1f, dx / resizeRoomRight)
-                    : resizeStartCols - (resizeStartCols - 1) * Math.min(1f, -dx / resizeRoomLeft);
+                    : Math.max(1f, resizeStartCols + dx / (side + dp(10)));
             float rows = Math.max(1f, Math.min(2f, resizeStartRows + dy / (side + dp(10))));
             TileLayout.Span best = spanOf(resizeTarget);
             float bestDistance = Float.MAX_VALUE;
@@ -1969,7 +1968,10 @@ final class TileGrid extends ViewGroup {
                         float wideAlpha = blendProgress((fraction - .22f) / .60f);
                         View compact = member.renderers[0];
                         if (compact != null) {
-                            compact.setScaleX(scaleY / scaleX);
+                            // A 1x1 tile that grows from the thumbnail's size to its own, whatever the tile's size.
+                            float compactSize = thumbnail.height() * (1 - p) + side * p;
+                            compact.setScaleX(compactSize / (side * scaleX));
+                            compact.setScaleY(compactSize / (side * scaleY));
                             compact.setAlpha(1 - wideAlpha);
                             compact.setVisibility(wideAlpha == 1 ? INVISIBLE : VISIBLE);
                             if (member.nativeView != null) member.nativeView.setAlpha(wideAlpha);
@@ -2026,8 +2028,7 @@ final class TileGrid extends ViewGroup {
                             // Reaching the folder's edge is the widest the tile can get, wherever it starts.
                             card.getLocationOnScreen(location);
                             resizeRoomRight = Math.max(dp(48), location[0] + card.getWidth() - downX);
-                            resizeRoomLeft = Math.max(dp(48), downX - location[0]);
-                            memberGrips.get(member).setDragging(true);
+                                        memberGrips.get(member).setDragging(true);
                             if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                             return true;
                         }
