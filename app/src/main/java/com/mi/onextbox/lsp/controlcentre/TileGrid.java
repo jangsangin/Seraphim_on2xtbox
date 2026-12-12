@@ -37,6 +37,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -1202,7 +1203,7 @@ final class TileGrid extends ViewGroup {
     }
 
     private TileView folderTarget(TileView dragged, float dx, float dy) {
-        if (!(dragged.source instanceof NativeTile) || !dragged.cell.span().equals(TileLayout.Span.SMALL)) return null;
+        if (!(dragged.source instanceof NativeTile)) return null;
         float x = dragStart.centerX() + dx, y = dragStart.centerY() + dy;
         float fingerX = downX + dx, fingerY = downY + dy;
         if (folderHover != null && folderHover.source instanceof FolderSource
@@ -1216,8 +1217,7 @@ final class TileGrid extends ViewGroup {
             if (view == dragged) continue;
             if (view.source instanceof FolderSource && folderMembers(view.source.id()).size() < FOLDER_CAPACITY
                     && containsFolderPoint(view, x, y, 0)) return view;
-            if (view.source instanceof NativeTile && view.cell.span().equals(TileLayout.Span.SMALL)
-                    && containsFolderPoint(view, x, y, unit * .18f)) return view;
+            if (view.source instanceof NativeTile && containsFolderPoint(view, x, y, unit * .18f)) return view;
         }
         return null;
     }
@@ -1449,6 +1449,9 @@ final class TileGrid extends ViewGroup {
         private final RectF thumbnail = new RectF();
         private final Paint scrim = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int[] location = new int[2];
+        private final Map<TileView, ResizeGrip> memberGrips = new HashMap<>();
+        private TileView resizeTarget;
+        private int resizeStartIndex;
         private final int[] origin = new int[2];
         private final float anchorAlpha;
         private final int anchorAccessibility;
@@ -1633,10 +1636,13 @@ final class TileGrid extends ViewGroup {
 
         /** Tap on a member in edit mode: 1x1, 2x1, 2x2, 4x1, then back to 1x1. */
         private void cycleSize(TileView member) {
-            int index = members.indexOf(member);
-            if (index < 0 || closing || dragged != null || !previousCells.isEmpty() || removingCell != null) return;
             List<TileLayout.Span> sizes = TileLayout.FOLDER_SIZES;
-            TileLayout.Span next = sizes.get((sizes.indexOf(spanOf(member)) + 1) % sizes.size());
+            applySize(member, sizes.get((sizes.indexOf(spanOf(member)) + 1) % sizes.size()));
+        }
+
+        private void applySize(TileView member, TileLayout.Span next) {
+            if (members.indexOf(member) < 0 || closing || dragged != null || !previousCells.isEmpty()
+                    || removingCell != null) return;
             resetReflow();
             rememberCellPositions(null);
             folderMemberSizes.put(member.source.id(), next);
@@ -1644,6 +1650,11 @@ final class TileGrid extends ViewGroup {
             member.releaseNativeView();
             prepareMemberRenderer(member);
             member.updateTileName();
+            ResizeGrip handle = memberGrips.get(member);
+            if (handle != null) {
+                ((FrameLayout.LayoutParams) handle.getLayoutParams()).bottomMargin = nameSpace(next);
+                handle.requestLayout();
+            }
             rebuildRows();
             animateCardSize();
             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -1658,6 +1669,54 @@ final class TileGrid extends ViewGroup {
             shield.setOnClickListener(v -> cycleSize(member));
             shield.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             cell.addView(shield, new FrameLayout.LayoutParams(-1, -1));
+            // The same corner handle the grid uses: drag it to resize this tile on its own.
+            ResizeGrip handle = new ResizeGrip(getContext());
+            FrameLayout.LayoutParams handleParams = new FrameLayout.LayoutParams(dp(30), dp(30),
+                    Gravity.BOTTOM | Gravity.RIGHT);
+            handleParams.bottomMargin = nameSpace(spanOf(member));
+            cell.addView(handle, handleParams);
+            memberGrips.put(member, handle);
+            cell.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> followGrip(member));
+        }
+
+        private void followGrip(TileView member) {
+            ResizeGrip handle = memberGrips.get(member);
+            if (handle == null) return;
+            TileLayout.Span span = spanOf(member);
+            float w = tileWidth(span), h = tileHeight(span), pitch = side + dp(10);
+            float widthProgress = Math.max(0, Math.min(1, (w - side) / pitch));
+            float heightProgress = Math.max(0, Math.min(1, (h - side) / pitch));
+            float corner = Math.min(w, h) * (.5f - .28f * Math.min(widthProgress, heightProgress));
+            float requested = configuredRadius(span, Math.round(w), Math.round(h));
+            if (requested >= 0) corner = requested;
+            handle.followCorner(Math.max(dp(2), corner));
+        }
+
+        private boolean hitsResizeGrip(TileView member, float x, float y) {
+            ResizeGrip handle = memberGrips.get(member);
+            if (handle == null || handle.getVisibility() != VISIBLE) return false;
+            handle.getLocationOnScreen(location);
+            return Math.hypot(x - (location[0] + handle.getWidth() / 2f), y - (location[1] + handle.getHeight() / 2f))
+                    <= dp(24);
+        }
+
+        /** Dragging the corner down and right steps through 1x1, 2x1, 2x2 and 4x1; up and left steps back. */
+        private void resizeByDrag(MotionEvent event) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                ResizeGrip handle = memberGrips.get(resizeTarget);
+                if (handle != null) handle.setDragging(false);
+                resizeTarget = null;
+                return;
+            }
+            int index = event.findPointerIndex(pointer);
+            if (action != MotionEvent.ACTION_MOVE || index < 0 || closing || removingCell != null
+                    || !previousCells.isEmpty()) return;
+            float steps = ((event.getRawX(index) - downX) + (event.getRawY(index) - downY))
+                    / (1.5f * (side + dp(10)));
+            List<TileLayout.Span> sizes = TileLayout.FOLDER_SIZES;
+            int wanted = Math.max(0, Math.min(sizes.size() - 1, Math.round(resizeStartIndex + steps)));
+            if (!sizes.get(wanted).equals(spanOf(resizeTarget))) applySize(resizeTarget, sizes.get(wanted));
         }
 
         /**
@@ -1932,11 +1991,21 @@ final class TileGrid extends ViewGroup {
                 downX = event.getRawX();
                 downY = event.getRawY();
                 removeTarget = null;
+                resizeTarget = null;
                 if (!contains(card, downX, downY)) return true;
                 if (editing && progress > .96f) {
                     for (TileView member : members) {
                         if (hitsRemoveHandle(member, downX, downY)) {
                             removeTarget = member;
+                            return true;
+                        }
+                    }
+                    for (TileView member : members) {
+                        if (hitsResizeGrip(member, downX, downY)) {
+                            resizeTarget = member;
+                            resizeStartIndex = TileLayout.FOLDER_SIZES.indexOf(spanOf(member));
+                            memberGrips.get(member).setDragging(true);
+                            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                             return true;
                         }
                     }
@@ -1949,6 +2018,7 @@ final class TileGrid extends ViewGroup {
                     }
                 }
             }
+            if (resizeTarget != null) return true;
             return super.onInterceptTouchEvent(event);
         }
 
@@ -1978,6 +2048,10 @@ final class TileGrid extends ViewGroup {
 
         @Override public boolean onTouchEvent(MotionEvent event) {
             int action = event.getActionMasked();
+            if (resizeTarget != null) {
+                resizeByDrag(event);
+                return true;
+            }
             if (closing || removingCell != null || !previousCells.isEmpty()) return true;
             if (removeTarget != null) {
                 TileView target = removeTarget;
@@ -2035,6 +2109,8 @@ final class TileGrid extends ViewGroup {
             offsetY = downY - location[1];
             int width = member.getWidth(), height = member.getHeight();
             originalCell.removeView(member);
+            ResizeGrip liftedGrip = memberGrips.get(member);
+            if (liftedGrip != null) liftedGrip.setVisibility(INVISIBLE);
             addView(member, new FrameLayout.LayoutParams(width, height, Gravity.TOP | Gravity.LEFT));
             member.setTranslationZ(dp(10));
             member.animateDragScale(1.08f);
@@ -2187,6 +2263,8 @@ final class TileGrid extends ViewGroup {
             member.releaseNativeView();
             prepareMemberRenderer(member);
             cell.addView(member, 0, new FrameLayout.LayoutParams(-1, -1));
+            ResizeGrip returnedGrip = memberGrips.get(member);
+            if (returnedGrip != null) returnedGrip.setVisibility(VISIBLE);
             int from = cells.indexOf(cell);
             if (target >= 0 && target != from) swapMembers(from, target);
             if (reordered) {
@@ -4607,7 +4685,7 @@ final class TileGrid extends ViewGroup {
         }
 
         private void drawCaptions(Canvas canvas, float w, float h, float alphaMultiplier) {
-            float wide = blending ? widthBlend : renderedSpan.columns() == 2 ? 1 : 0;
+            float wide = blending ? widthBlend : renderedSpan.columns() >= 2 ? 1 : 0;
             float tall = blending ? heightBlend : renderedSpan.rows() == 2 ? 1 : 0;
             float visible = (1 - (1 - tall) * (1 - wide)) * alphaMultiplier;
             if (visible < .005f) return;
