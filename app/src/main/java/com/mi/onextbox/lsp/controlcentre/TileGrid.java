@@ -1439,6 +1439,7 @@ final class TileGrid extends ViewGroup {
         private final List<TileView> members;
         private final List<FrameLayout> cells = new ArrayList<>();
         private final LinearLayout contents;
+        private PackedGrid grid;
         private final FrameLayout card;
         private final FrameLayout backdrop;
         private final FolderPreview preview;
@@ -1524,17 +1525,12 @@ final class TileGrid extends ViewGroup {
             contents.setClipChildren(false);
             contents.setClipToPadding(false);
 
-            // Tiles of different sizes share the rows: each row holds up to four columns.
-            int maxUnits = 1, used = 0;
-            for (TileView member : members) {
-                int columns = spanOf(member).columns();
-                if (used > 0 && used + columns > TileLayout.COLUMNS) {
-                    maxUnits = Math.max(maxUnits, used);
-                    used = 0;
-                }
-                used += columns;
+            // Tiles of different sizes are packed into a four-column grid: the widest packed row sets the tile edge.
+            int maxUnits = 1;
+            int[][] packed = packUnits();
+            for (int i = 0; i < packed[0].length; i++) {
+                maxUnits = Math.max(maxUnits, packed[0][i] + spanOf(this.members.get(i)).columns());
             }
-            maxUnits = Math.max(maxUnits, used);
             int width = Math.max(dp(36), (folderHost.getWidth() - dp(64)) / maxUnits - dp(10));
             side = Math.min(dp(70), width);
             for (int i = 0; i < members.size(); i++) {
@@ -1579,46 +1575,119 @@ final class TileGrid extends ViewGroup {
             return tileHeight(span) + nameSpace(span);
         }
 
-        /** Rows are filled in order, four columns each; a tile that does not fit starts the next row. */
+        /**
+         * Members are packed into a four-column grid in their saved order: each one takes the first free spot,
+         * scanning row by row, where its columns and rows fit. A tall tile therefore keeps small tiles stacked
+         * beside it (a 2x2 with two 2x1 on its right), and a later small tile fills a hole an earlier row left.
+         * Returns the column and the row of every member, in grid units.
+         */
+        private int[][] packUnits() {
+            int count = members.size();
+            int[] col = new int[count], row = new int[count];
+            List<boolean[]> taken = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                TileLayout.Span span = spanOf(members.get(i));
+                int columns = Math.min(span.columns(), TileLayout.COLUMNS), rows = span.rows();
+                placed:
+                for (int r = 0; ; r++) {
+                    while (taken.size() < r + rows) taken.add(new boolean[TileLayout.COLUMNS]);
+                    for (int c = 0; c + columns <= TileLayout.COLUMNS; c++) {
+                        boolean free = true;
+                        for (int dr = 0; dr < rows && free; dr++) {
+                            for (int dc = 0; dc < columns; dc++) {
+                                if (taken.get(r + dr)[c + dc]) {
+                                    free = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if (!free) continue;
+                        for (int dr = 0; dr < rows; dr++) {
+                            for (int dc = 0; dc < columns; dc++) taken.get(r + dr)[c + dc] = true;
+                        }
+                        col[i] = c;
+                        row[i] = r;
+                        break placed;
+                    }
+                }
+            }
+            return new int[][]{col, row};
+        }
+
+        /** Top edge of every packed row, plus the total height as the last entry (each row ends in a 10 dp gap). */
+        private int[] rowTops(int[] row) {
+            int rows = 0;
+            for (int i = 0; i < row.length; i++) rows = Math.max(rows, row[i] + spanOf(members.get(i)).rows());
+            int[] heights = new int[rows];
+            Arrays.fill(heights, side);
+            // A compact tile carries its stock name under it, which makes its row taller.
+            for (int i = 0; i < row.length; i++) {
+                if (nameSpace(spanOf(members.get(i))) > 0) heights[row[i]] = side + labelSpace;
+            }
+            int[] tops = new int[rows + 1];
+            for (int r = 0; r < rows; r++) tops[r + 1] = tops[r] + heights[r] + dp(10);
+            return tops;
+        }
+
         private void rebuildRows() {
-            for (int i = 0; i < contents.getChildCount(); i++) ((ViewGroup) contents.getChildAt(i)).removeAllViews();
-            contents.removeAllViews();
-            LinearLayout row = null;
-            int used = 0;
+            if (grid == null) {
+                grid = new PackedGrid(getContext());
+                contents.addView(grid, new LinearLayout.LayoutParams(-2, -2));
+            }
+            grid.removeAllViews();
             for (int i = 0; i < cells.size(); i++) {
                 TileView member = members.get(i);
-                TileLayout.Span span = spanOf(member);
-                if (row == null || used + span.columns() > TileLayout.COLUMNS) {
-                    row = new LinearLayout(getContext());
-                    row.setClipChildren(false);
-                    contents.addView(row);
-                    used = 0;
-                }
-                used += span.columns();
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(tileWidth(span), cellHeight(member));
-                params.setMargins(dp(5), dp(5), dp(5), dp(5));
-                row.addView(cells.get(i), params);
+                grid.addView(cells.get(i), new ViewGroup.LayoutParams(tileWidth(spanOf(member)), cellHeight(member)));
             }
         }
 
         private int[] cardSize() {
-            int width = 0, height = 0, used = 0, rowWidth = 0, rowHeight = 0;
-            for (TileView member : members) {
-                TileLayout.Span span = spanOf(member);
-                if (used > 0 && used + span.columns() > TileLayout.COLUMNS) {
-                    width = Math.max(width, rowWidth);
-                    height += rowHeight + dp(10);
-                    used = rowWidth = rowHeight = 0;
+            int[][] packed = packUnits();
+            int columns = 0;
+            for (int i = 0; i < packed[0].length; i++) {
+                columns = Math.max(columns, packed[0][i] + spanOf(members.get(i)).columns());
+            }
+            int[] tops = rowTops(packed[1]);
+            return new int[]{columns * (side + dp(10)) + dp(36), tops[tops.length - 1] + dp(36)};
+        }
+
+        /** Places the member cells at the spots {@link #packUnits()} gave them. */
+        private final class PackedGrid extends ViewGroup {
+            PackedGrid(android.content.Context context) {
+                super(context);
+                setClipChildren(false);
+                setClipToPadding(false);
+            }
+
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int[][] packed = packUnits();
+                int columns = 0;
+                for (int i = 0; i < packed[0].length; i++) {
+                    columns = Math.max(columns, packed[0][i] + spanOf(members.get(i)).columns());
                 }
-                used += span.columns();
-                rowWidth += tileWidth(span) + dp(10);
-                rowHeight = Math.max(rowHeight, cellHeight(member));
+                int[] tops = rowTops(packed[1]);
+                for (int i = 0; i < getChildCount(); i++) {
+                    View child = getChildAt(i);
+                    int index = cells.indexOf(child);
+                    if (index < 0 || index >= members.size()) continue;
+                    child.measure(MeasureSpec.makeMeasureSpec(tileWidth(spanOf(members.get(index))), MeasureSpec.EXACTLY),
+                            MeasureSpec.makeMeasureSpec(cellHeight(members.get(index)), MeasureSpec.EXACTLY));
+                }
+                setMeasuredDimension(columns * (side + dp(10)), tops[tops.length - 1]);
             }
-            if (used > 0) {
-                width = Math.max(width, rowWidth);
-                height += rowHeight + dp(10);
+
+            @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                int[][] packed = packUnits();
+                int[] tops = rowTops(packed[1]);
+                for (int i = 0; i < getChildCount(); i++) {
+                    View child = getChildAt(i);
+                    int index = cells.indexOf(child);
+                    if (index < 0 || index >= members.size()) continue;
+                    int x = packed[0][index] * (side + dp(10)) + dp(5);
+                    int y = tops[packed[1][index]] + dp(5);
+                    child.layout(x, y, x + child.getMeasuredWidth(), y + child.getMeasuredHeight());
+                }
             }
-            return new int[]{width + dp(36), height + dp(36)};
         }
 
         private void prepareMemberRenderer(TileView member) {
