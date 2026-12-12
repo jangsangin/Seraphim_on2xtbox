@@ -2074,6 +2074,21 @@ final class TileGrid extends ViewGroup {
             return view.getGlobalVisibleRect(bounds) && bounds.contains((int) x, (int) y);
         }
 
+        /** LSPosed log aid: every member's id, type and on-screen rectangle, to see which one a tap lands on. */
+        private String memberBounds() {
+            StringBuilder text = new StringBuilder();
+            Rect rect = new Rect();
+            for (int i = 0; i < members.size(); i++) {
+                TileView member = members.get(i);
+                if (i > 0) text.append(" | ");
+                text.append(i).append(' ').append(member.source.id()).append(' ')
+                        .append(member.source.getClass().getSimpleName()).append(' ')
+                        .append(spanOf(member).columns()).append('x').append(spanOf(member).rows()).append(' ')
+                        .append(member.getGlobalVisibleRect(rect) ? rect.flattenToString() : "not visible");
+            }
+            return text.toString();
+        }
+
         @Override public boolean onInterceptTouchEvent(MotionEvent event) {
             int action = event.getActionMasked();
             if (closing || removingCell != null || !previousCells.isEmpty()) return true;
@@ -2084,6 +2099,9 @@ final class TileGrid extends ViewGroup {
                 downY = event.getRawY();
                 removeTarget = null;
                 resizeTarget = null;
+                if (!editing) diag("Folder touch: down " + Math.round(downX) + "," + Math.round(downY)
+                        + " card " + (contains(card, downX, downY) ? bounds.flattenToString() : "missed")
+                        + " members " + memberBounds());
                 if (!contains(card, downX, downY)) return true;
                 if (editing && progress > .96f) {
                     for (TileView member : members) {
