@@ -1451,7 +1451,8 @@ final class TileGrid extends ViewGroup {
         private final int[] location = new int[2];
         private final Map<TileView, ResizeGrip> memberGrips = new HashMap<>();
         private TileView resizeTarget;
-        private int resizeStartIndex;
+        private int resizeStartCols, resizeStartRows;
+        private float resizeRoomRight, resizeRoomLeft;
         private final int[] origin = new int[2];
         private final float anchorAlpha;
         private final int anchorAccessibility;
@@ -1700,7 +1701,10 @@ final class TileGrid extends ViewGroup {
                     <= dp(24);
         }
 
-        /** Dragging the corner down and right steps through 1x1, 2x1, 2x2 and 4x1; up and left steps back. */
+        /**
+         * The corner handle sets width and height separately: right and left change the columns, down and up the
+         * rows, and the tile takes the closest of the four folder sizes.
+         */
         private void resizeByDrag(MotionEvent event) {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -1712,11 +1716,24 @@ final class TileGrid extends ViewGroup {
             int index = event.findPointerIndex(pointer);
             if (action != MotionEvent.ACTION_MOVE || index < 0 || closing || removingCell != null
                     || !previousCells.isEmpty()) return;
-            float steps = ((event.getRawX(index) - downX) + (event.getRawY(index) - downY))
-                    / (1.5f * (side + dp(10)));
-            List<TileLayout.Span> sizes = TileLayout.FOLDER_SIZES;
-            int wanted = Math.max(0, Math.min(sizes.size() - 1, Math.round(resizeStartIndex + steps)));
-            if (!sizes.get(wanted).equals(spanOf(resizeTarget))) applySize(resizeTarget, sizes.get(wanted));
+            float dx = event.getRawX(index) - downX, dy = event.getRawY(index) - downY;
+            float columns = dx >= 0
+                    ? resizeStartCols + (TileLayout.COLUMNS - resizeStartCols) * Math.min(1f, dx / resizeRoomRight)
+                    : resizeStartCols - (resizeStartCols - 1) * Math.min(1f, -dx / resizeRoomLeft);
+            float rows = Math.max(1f, Math.min(2f, resizeStartRows + dy / (side + dp(10))));
+            TileLayout.Span best = spanOf(resizeTarget);
+            float bestDistance = Float.MAX_VALUE;
+            for (TileLayout.Span candidate : TileLayout.FOLDER_SIZES) {
+                float across = (columns - candidate.columns()) / (TileLayout.COLUMNS - 1f);
+                float down = rows - candidate.rows();
+                float distance = across * across + down * down;
+                // On a tie the larger tile wins, so a pull outward always grows it.
+                if (distance <= bestDistance + 1e-4f) {
+                    best = candidate;
+                    bestDistance = distance;
+                }
+            }
+            if (!best.equals(spanOf(resizeTarget))) applySize(resizeTarget, best);
         }
 
         /**
@@ -2003,7 +2020,13 @@ final class TileGrid extends ViewGroup {
                     for (TileView member : members) {
                         if (hitsResizeGrip(member, downX, downY)) {
                             resizeTarget = member;
-                            resizeStartIndex = TileLayout.FOLDER_SIZES.indexOf(spanOf(member));
+                            TileLayout.Span startSpan = spanOf(member);
+                            resizeStartCols = startSpan.columns();
+                            resizeStartRows = startSpan.rows();
+                            // Reaching the folder's edge is the widest the tile can get, wherever it starts.
+                            card.getLocationOnScreen(location);
+                            resizeRoomRight = Math.max(dp(48), location[0] + card.getWidth() - downX);
+                            resizeRoomLeft = Math.max(dp(48), downX - location[0]);
                             memberGrips.get(member).setDragging(true);
                             if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                             return true;
