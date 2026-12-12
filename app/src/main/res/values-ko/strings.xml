@@ -2575,7 +2575,7 @@
     <string name="control_centre_grid_wide_folders_title">와이드 폴더</string>
     <string name="control_centre_grid_wide_folders_summary">폴더를 펼칠 때 타일을 컴팩트 대신 2열 와이드 모양으로 보여 줍니다. 다음에 폴더를 열 때부터 적용됩니다</string>
     <string name="control_centre_grid_folder_tile_size_title">폴더 타일 크기</string>
-    <string name="control_centre_grid_folder_tile_size_summary">폴더를 펼칠 때 타일의 기본 크기입니다. 편집 모드에서 폴더 안 타일을 탭하면 그 타일만 1×1, 2×1, 2×2, 4×1로 바꿀 수 있어요. 다음에 폴더를 열 때부터 적용됩니다</string>
+    <string name="control_centre_grid_folder_tile_size_summary">폴더를 펼칠 때 타일의 기본 크기입니다. 편집 모드에서 폴더 안 타일의 모서리 핸들을 끌거나 탭하면 그 타일만 1×1, 2×1, 2×2, 4×1로 바꿀 수 있어요. 다음에 폴더를 열 때부터 적용됩니다</string>
     <string name="control_centre_grid_folder_tile_size_1x1">컴팩트 (1×1)</string>
     <string name="control_centre_grid_folder_tile_size_2x1">와이드 (2×1)</string>
     <string name="control_centre_grid_folder_tile_size_2x2">큰 타일 (2×2)</string>
