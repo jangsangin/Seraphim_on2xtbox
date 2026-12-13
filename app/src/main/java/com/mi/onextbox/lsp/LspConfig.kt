@@ -3732,6 +3732,8 @@ object LspConfig {
             ),
             settingsGlobalKey = SETTINGS_KEY_LAUNCHER_SEARCH_COMPATIBILITY,
         )
+            // Removes every remaining property mirror, retired features included; nothing re-adds them.
+            batchedCommands.add(LspPropertyMirror.sweepCommand())
         } finally {
             syncCommandBatch.remove()
         }
@@ -4469,7 +4471,7 @@ object LspConfig {
             else -> null
         }
         runCatching {
-            val directCommands = propertyKeys.map { key -> "setprop $key ${shellQuote(value)}" } +
+            val directCommands = LspPropertyMirror.commands(propertyKeys) +
                 listOf(
                     "settings put global $settingsGlobalKey $value",
                     "echo $value > $flagFilePath",
@@ -4506,7 +4508,7 @@ object LspConfig {
             } else {
                 emptyList()
             }
-            val directCommands = propertyKeys.map { key -> "setprop $key $value" } +
+            val directCommands = LspPropertyMirror.commands(propertyKeys) +
                 listOf("settings put global $settingsGlobalKey ${shellQuote(value)}") +
                 textFileCommands
             syncCommandBatch.get()?.let { batch ->
