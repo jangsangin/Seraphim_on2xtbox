@@ -14,6 +14,8 @@ internal object SoftLightGlassSettings {
     const val SOFT = 0
     const val REFRACTION = 1
     const val LIQUID = 2
+    /** Kyant AndroidLiquidGlass (Backdrop) lens, dispersion, vibrancy and edge highlight. */
+    const val BACKDROP = 3
     const val CUSTOM = "${ENABLED}_custom_scope"
     const val SELECTION = "${ENABLED}_scope_mask"
     const val KEEP_WHITE = "${ENABLED}_keep_white_selected"
@@ -49,9 +51,10 @@ internal object SoftLightGlassSettings {
         val key = "${ENABLED}_$id"
     }
 
-    fun style(value: Int?) = when (value) { REFRACTION -> REFRACTION; LIQUID -> LIQUID; else -> SOFT }
+    fun style(value: Int?) = when (value) { REFRACTION -> REFRACTION; LIQUID -> LIQUID; BACKDROP -> BACKDROP; else -> SOFT }
 
-    private val rimLightKeys = listOf("${ENABLED}_soft_rim_light", "${ENABLED}_refraction_rim_light", "${ENABLED}_liquid_rim_light")
+    private val rimLightKeys = listOf("${ENABLED}_soft_rim_light", "${ENABLED}_refraction_rim_light", "${ENABLED}_liquid_rim_light",
+        "${ENABLED}_backdrop_rim_light")
     fun rimLightKey(materialStyle: Int?) = rimLightKeys[style(materialStyle)]
 
     val keys = Parameter.entries.mapTo(mutableSetOf(STYLE, CUSTOM, SELECTION, KEEP_WHITE, GYRO, LOW_POWER)) { it.key } +
