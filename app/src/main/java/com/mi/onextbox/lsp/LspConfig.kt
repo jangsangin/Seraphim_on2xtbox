@@ -2856,6 +2856,8 @@ object LspConfig {
         )
             // Removes every remaining property mirror, retired features included; nothing re-adds them.
             batchedCommands.add(LspPropertyMirror.sweepCommand())
+            // Removes the Settings.Global copies that no hook reads any more, retired features included.
+            batchedCommands.add(LspSettingsGlobalMirror.sweepCommand())
         } finally {
             syncCommandBatch.remove()
         }
@@ -3462,8 +3464,7 @@ object LspConfig {
             else -> null
         }
         runCatching {
-            val directCommands = listOf(
-                    "settings put global $settingsGlobalKey $value",
+            val directCommands = settingsGlobalCommands(settingsGlobalKey, value) + listOf(
                     "echo $value > $flagFilePath",
                     "chmod 644 $flagFilePath"
                 ) +
@@ -3497,8 +3498,9 @@ object LspConfig {
             } else {
                 emptyList()
             }
-            val directCommands = listOf("settings put global $settingsGlobalKey ${shellQuote(value)}") +
+            val directCommands = settingsGlobalCommands(settingsGlobalKey, shellQuote(value)) +
                 textFileCommands
+            if (directCommands.isEmpty()) return@runCatching
             syncCommandBatch.get()?.let { batch ->
                 batch.addAll(directCommands)
                 return@runCatching
@@ -3506,6 +3508,14 @@ object LspConfig {
             executeSyncCommands("LSP sync scalar:$settingsGlobalKey", directCommands)
         }.onFailure { ConfigSyncStatus.failed(settingsGlobalKey) }
     }
+
+    /** Only keys that hooks read straight from Settings.Global are still copied there. */
+    private fun settingsGlobalCommands(settingsGlobalKey: String, value: String): List<String> =
+        if (LspSettingsGlobalMirror.keeps(settingsGlobalKey)) {
+            listOf("settings put global $settingsGlobalKey $value")
+        } else {
+            emptyList()
+        }
 
     private fun executeSyncCommands(tag: String, commands: List<String>): Boolean = LspMirrorCommands.execute(tag, commands)
 
