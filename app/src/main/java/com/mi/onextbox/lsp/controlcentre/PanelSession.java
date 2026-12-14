@@ -319,6 +319,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             boolean horizontalSwipe = nativeHorizontalSwipe
                     || swipeOverflowTag != 0 && Boolean.TRUE.equals(other.getTag(swipeOverflowTag));
             scroll.setHorizontalSwipe(horizontalSwipe);
+            for (RailPanel panel : railPanels) panel.setHorizontalSwipe(horizontalSwipe);
             int panelTop = topWithinRoot(tilePanel);
             int top = landscape ? landscapeTop() - panelTop
                     : Math.min(topWithinRoot(personal), topWithinRoot(other)) - panelTop;

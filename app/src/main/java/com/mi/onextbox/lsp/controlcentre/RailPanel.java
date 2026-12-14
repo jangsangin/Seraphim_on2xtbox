@@ -119,6 +119,9 @@ final class RailPanel extends FrameLayout {
 
     void resetHorizontalTargets() { grid.resetHorizontalTargets(); }
 
+    /** The stock notification / control centre slide is running: the pager must not cut the sliding tiles. */
+    void setHorizontalSwipe(boolean active) { pager.setHorizontalSwipe(active); }
+
     void refreshPluginHosts(boolean mounted, boolean stockEditing) { grid.refreshPluginHosts(mounted, stockEditing); }
     void refreshPluginHosts(boolean mounted, boolean stockEditing, boolean onScreen) {
         grid.refreshPluginHosts(mounted, stockEditing, onScreen);

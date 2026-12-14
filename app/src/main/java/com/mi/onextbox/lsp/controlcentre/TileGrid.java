@@ -3510,7 +3510,10 @@ final class TileGrid extends ViewGroup {
             stackDrawing = true;
             // Only the tile area shows while panels shrink and swap: nothing spills over the header above it.
             int clip = canvas.save();
-            canvas.clipRect(getScrollX(), 0, getScrollX() + width, getHeight());
+            // During the stock notification / control centre slide the tiles move sideways past the panel edge, as
+            // on the main grid (dispatchDraw): keep them whole instead of cutting them at the panel's side.
+            int spill = shadeSwipe ? getRootView().getWidth() : 0;
+            canvas.clipRect(getScrollX() - spill, 0, getScrollX() + width + spill, getHeight());
             try {
                 if (swap < 1) {
                     drawPanel(canvas, drawingTime, fromPanel, shiftX, -swapDirection * travel * swap,
