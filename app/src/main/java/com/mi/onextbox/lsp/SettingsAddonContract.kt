@@ -1,0 +1,56 @@
+package com.mi.onextbox.lsp
+
+/**
+ * Wire format between the ONextBox app (SettingsAddonProvider) and the add-on pages that
+ * SettingsAddonHost draws inside the native Settings app with stock COUI preferences.
+ * The app owns every value, label and side effect; Settings only renders rows and forwards changes.
+ */
+internal object SettingsAddonContract {
+    const val AUTHORITY = "com.mi.onextbox.settingsaddon"
+    const val SETTINGS_PACKAGE = "com.android.settings"
+
+    const val METHOD_PAGE = "page"
+    const val METHOD_SET = "set"
+    const val METHOD_ACTION = "action"
+
+    /** Fragment argument that marks a stock Settings fragment as an ONextBox add-on page. */
+    const val PAGE_ARG = "onextbox_addon_page"
+
+    const val PAGE_MAIN = "main"
+    const val PAGE_CONTROL_CENTRE = "control_centre"
+    const val PAGE_CORE_PATCH = "core_patch"
+    const val PAGE_BADGES = "badges"
+    const val PAGE_NOTI_PANEL = "noti_panel"
+    val pages = listOf(PAGE_MAIN, PAGE_CONTROL_CENTRE, PAGE_CORE_PATCH, PAGE_BADGES, PAGE_NOTI_PANEL)
+
+    // Bundle keys
+    const val ROWS = "rows"
+    const val TITLE = "title"
+    const val TYPE = "type"
+    const val KEY = "key"
+    const val SUMMARY = "summary"
+    const val VALUE = "value"
+    const val LABELS = "labels"
+    const val VALUES = "values"
+    const val MIN = "min"
+    const val MAX = "max"
+    const val ENABLED = "enabled"
+    const val INTENT = "intent"
+    const val TARGET = "target"
+    const val CONFIRM = "confirm"
+    const val CONFIRM_OK = "confirm_ok"
+    const val CONFIRM_CANCEL = "confirm_cancel"
+    const val OK = "ok"
+    const val MESSAGE = "message"
+    const val REFRESH = "refresh"
+
+    const val TYPE_CATEGORY = "category"
+    const val TYPE_SWITCH = "switch"
+    const val TYPE_CHOICE = "choice"
+    const val TYPE_SLIDER = "slider"
+    const val TYPE_PAGE = "page"
+    const val TYPE_LINK = "link"
+    const val TYPE_ACTION = "action"
+    const val TYPE_INFO = "info"
+    val types = setOf(TYPE_CATEGORY, TYPE_SWITCH, TYPE_CHOICE, TYPE_SLIDER, TYPE_PAGE, TYPE_LINK, TYPE_ACTION, TYPE_INFO)
+}

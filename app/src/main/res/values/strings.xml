@@ -2673,4 +2673,17 @@
     <string name="setting_feature_catalog_version">Select version</string>
     <string name="settings_oneplus_direct_account">Prevent OnePlus Membership from opening the account entry</string>
     <string name="settings_oneplus_direct_account_summary">Prevent OnePlus Membership (Red Cable Club) from taking over the account card and its destination.</string>
+    <!-- Settings add-on -->
+    <string name="setting_settings_home_entry_addon">Open inside Settings (add-on)</string>
+    <string name="setting_settings_home_entry_addon_summary">The Settings entry opens ONextBox pages inside the system Settings app with stock switches. Control centre, CorePatch, icon badges and NotiPanel for now</string>
+    <string name="settings_addon_features">Features</string>
+    <string name="settings_addon_module">Module</string>
+    <string name="settings_addon_open_app">Open ONextBox app</string>
+    <string name="settings_addon_open_app_summary">All other features and module settings</string>
+    <string name="settings_addon_apply">Apply</string>
+    <string name="settings_addon_restart_systemui">Restart SystemUI</string>
+    <string name="settings_addon_restart_systemui_summary">Needed after turning the control centre grid on or off</string>
+    <string name="settings_addon_restart_launcher">Restart launcher</string>
+    <string name="settings_addon_restart_launcher_summary">Restarts the system launcher and notification manager to apply badge changes</string>
+    <string name="settings_addon_noti_panel_open_app">Saved. Open the ONextBox app once to start NotiPanel</string>
 </resources>

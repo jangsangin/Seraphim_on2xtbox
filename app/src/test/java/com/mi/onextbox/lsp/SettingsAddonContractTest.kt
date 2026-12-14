@@ -1,0 +1,75 @@
+package com.mi.onextbox.lsp
+
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.Assert.*
+import org.junit.Test
+
+class SettingsAddonContractTest {
+    private fun mainFile(path: String): File = listOf(File("src/main/$path"), File("app/src/main/$path")).first { it.isFile }
+    private fun source(name: String) = mainFile("java/com/mi/onextbox/$name.kt").readText()
+
+    @Test fun providerIsDeclaredAndOnlySettingsMayCallIt() {
+        val manifest = mainFile("AndroidManifest.xml").readText()
+        val block = manifest.substringAfter("android:name=\".lsp.SettingsAddonProvider\"").substringBefore("/>")
+        assertTrue(block.contains("android:authorities=\"\${applicationId}.settingsaddon\""))
+        assertTrue(block.contains("android:exported=\"true\""))
+        val contract = source("lsp/SettingsAddonContract")
+        assertTrue(contract.contains("const val AUTHORITY = \"com.mi.onextbox.settingsaddon\""))
+        val provider = source("lsp/SettingsAddonProvider")
+        assertTrue(provider.contains("getPackageUid(C.SETTINGS_PACKAGE, 0)"))
+        assertTrue(provider.contains("throw SecurityException"))
+    }
+
+    @Test fun hostDrawsStockPreferencesAndKeepsLsposedLogs() {
+        val host = source("lsp/SettingsAddonHost")
+        listOf("COUISwitchPreference", "COUIMenuPreference", "COUIPreferenceCategory", "COUIJumpPreference",
+            "COUISeekBarPreference", "com.android.settings.SubSettings", ":settings:show_fragment_args").forEach {
+            assertTrue(it, host.contains(it))
+        }
+        assertTrue(host.contains("HookLog.i(TAG, \"Settings add-on hooks installed"))
+        assertTrue(host.contains("HookLog.i(TAG, \"Add-on page \$page built"))
+        assertTrue(host.contains("ModernHookRegistry.unhookPrefix(prefix)"))
+        // Settings only renders: no root shells or app settings code in the Settings process.
+        listOf("RootShell", "LspPreferenceStore", "Prefs.get", "restartScopePackages").forEach { assertFalse(it, host.contains(it)) }
+        // Writes and actions never block the Settings main thread.
+        assertTrue(host.substringAfter("private fun change(").substringBefore("private fun action(").contains("worker.execute"))
+    }
+
+    @Test fun entryFallsBackToTheAppWithoutAUsableHost() {
+        val hooks = source("lsp/SettingsHomeEntryHooker")
+        assertTrue(hooks.contains("SettingsAddonHost.hook(loader)"))
+        assertTrue(hooks.contains("SettingsAddonHost.intent(loader, SettingsAddonContract.PAGE_MAIN, \"ONextBox\") else null)"))
+        assertTrue(hooks.contains("?: Intent.makeMainActivity(ComponentName(MODULE, \"\$MODULE.MainActivity\"))"))
+        assertTrue(hooks.contains("extras.getBoolean(ADDON_META) == SettingsHomeEntrySettings.addonXposed()"))
+        val settings = source("lsp/SettingsHomeEntrySettings")
+        assertTrue(settings.contains("ADDON_KEY = \"settings_home_entry_addon\""))
+        assertTrue(settings.contains("val keys = setOf(LEGACY_KEY, POSITION_KEY, ICON_STYLE_KEY, ADDON_KEY)"))
+        assertTrue(source("lsp/compat/ColorOs16Capabilities").contains("\"settings_home_entry_addon\""))
+    }
+
+    @Test fun pilotPagesUseTheAppSettingObjects() {
+        val pages = source("lsp/SettingsAddonPages")
+        listOf("C.PAGE_CONTROL_CENTRE -> controlCentre(context)", "C.PAGE_CORE_PATCH -> corePatch(context)",
+            "C.PAGE_BADGES -> badges(context)", "C.PAGE_NOTI_PANEL -> notiPanel(context)").forEach { assertTrue(it, pages.contains(it)) }
+        assertTrue(pages.contains("ControlCentreGridSettings.set(context"))
+        assertTrue(pages.contains("CorePatchSettings.set(context, option"))
+        assertTrue(pages.contains("LauncherFeatureItems.badges"))
+        assertTrue(pages.contains("LspConfig.setLauncherFeatureEnabled(context, item.feature"))
+        assertTrue(pages.contains("OverlayService.start(context)"))
+        assertTrue(pages.contains("Settings.canDrawOverlays(context)"))
+    }
+
+    @Test fun addonStringsExistInEnglishAndKorean() {
+        val keys = Regex("R\\.string\\.((?:settings_addon|setting_settings_home_entry_addon)[a-z_]*)")
+            .findAll(source("lsp/SettingsAddonPages") + source("ui/settings/SettingsHomeEntrySettingsGroup"))
+            .map { it.groupValues[1] }.toSet()
+        assertTrue(keys.size >= 10)
+        listOf("values", "values-ko").forEach { locale ->
+            val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(mainFile("res/$locale/strings.xml")).getElementsByTagName("string")
+            val names = (0 until nodes.length).map { nodes.item(it).attributes.getNamedItem("name").nodeValue }
+            keys.forEach { key -> assertEquals("$locale: $key", 1, names.count { it == key }) }
+        }
+    }
+}
