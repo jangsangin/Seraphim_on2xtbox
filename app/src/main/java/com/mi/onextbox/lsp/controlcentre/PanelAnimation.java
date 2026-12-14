@@ -124,7 +124,8 @@ final class PanelAnimation {
             }
             List<?> stockAll = (List<?>) swipeAll.invoke(result);
             swipeDiagnostic("Swipe targets: grid gave " + tiles.all().size() + " views (" + tiles.trailing().size()
-                    + " lower) in place of stock tiles; stock list had " + stockAll.size() + " views");
+                    + " lower) in place of stock tiles; stock list had " + stockAll.size() + " views; also moved: "
+                    + keptViews(stockAll, session));
             return swipeGroups.newInstance(
                     withGridTargets((List<?>) swipeAll.invoke(result), session, tiles.all()),
                     withGridTargets((List<?>) swipeLeading.invoke(result), session, List.of()),
@@ -139,6 +140,18 @@ final class PanelAnimation {
         if (message.equals(lastSwipeDiagnostic)) return;
         lastSwipeDiagnostic = message;
         com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(android.util.Log.INFO, ControlCentreModule.TAG, message, null);
+    }
+
+    /** Stock views the slide still moves beside the grid's tiles (class and size), for the LSPosed log. */
+    private static String keptViews(List<?> stock, PanelSession session) {
+        StringBuilder kept = new StringBuilder();
+        for (Object candidate : stock) {
+            if (!(candidate instanceof View view) || session.isStockTile(view)) continue;
+            if (kept.length() > 0) kept.append(", ");
+            kept.append(view.getClass().getSimpleName()).append(' ')
+                    .append(view.getWidth()).append('x').append(view.getHeight());
+        }
+        return kept.length() == 0 ? "nothing" : kept.toString();
     }
 
     private List<View> withGridTargets(List<?> stock, PanelSession session, List<View> replacement) {
