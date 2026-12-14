@@ -18,9 +18,11 @@ class GlassShaderVariantTest {
             assertEquals(mode, SoftLightGlassShader.PanelProgram.inSource(source))
             assertEquals(mode.style == SoftLightGlassSettings.LIQUID, "float3 lgBackdrop(" in source)
             assertEquals(mode.style != SoftLightGlassSettings.LIQUID, "half3 onbMaterial(" in source)
+            assertEquals(mode.style != SoftLightGlassSettings.LIQUID, "half3 onbBackdropMaterial(" in source)
+            assertEquals(true, "${mode.style}.0 > 1.5 && ${mode.style}.0 < 2.5" in source)
             source
         }
-        assertEquals(6, variants.distinct().size)
+        assertEquals(8, variants.distinct().size)
         val shared = SoftLightGlassShader.extend(vendor, false, true)!!
         assertEquals(null, SoftLightGlassShader.PanelProgram.inSource(shared))
         assertEquals(true, "lgBackdrop(" in shared && "onbMaterial(" in shared)
