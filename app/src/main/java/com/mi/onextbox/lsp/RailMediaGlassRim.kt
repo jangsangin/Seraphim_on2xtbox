@@ -12,7 +12,7 @@ import com.mi.onextbox.lsp.compat.SafeModeRuntime
 /**
  * The Backdrop glass rim on the rail's stock media card (리노, 12-14: "앨범아트 위에 글라스 테두리만").
  * The card keeps its own artwork background; near its edge the card's own pixels are refracted the way
- * Kyant AndroidLiquidGlass lens(24dp, 48dp, depthEffect, chromaticAberration) does, with its
+ * Kyant AndroidLiquidGlass lens(12dp, 24dp, depthEffect, chromaticAberration) does, with its
  * Highlight.Default rim on top. Only with the Backdrop glass style and the control centre scene selected.
  */
 internal object RailMediaGlassRim {
@@ -23,6 +23,7 @@ internal object RailMediaGlassRim {
     private const val SHADER = """
 uniform shader content;
 uniform float2 size;
+uniform float2 origin;
 uniform float radius;
 uniform float refractionHeight;
 uniform float refractionAmount;
@@ -48,7 +49,7 @@ float2 gradSdRoundedRect(float2 coord, float2 halfSize, float r) {
 
 half4 main(float2 coord) {
     float2 halfSize = size * 0.5;
-    float2 centered = coord - halfSize;
+    float2 centered = coord - origin - halfSize;
     float r = min(radius, min(halfSize.x, halfSize.y));
     float sd = sdRoundedRect(centered, halfSize, r);
     half4 base = content.eval(coord);
@@ -101,7 +102,8 @@ half4 main(float2 coord) {
         var ly = -.6f + profile.lampY
         val l = kotlin.math.hypot(lx, ly)
         if (l > .0001f) { lx /= l; ly /= l } else { lx = -.7071f; ly = -.7071f }
-        return Config(24f * density * profile[Parameter.WIDTH], 48f * density * profile[Parameter.REFRACTION] * strength,
+        // The card is full of controls: use the catalog's button lens (12dp, 24dp), not the panel one.
+        return Config(12f * density * profile[Parameter.WIDTH], 24f * density * profile[Parameter.REFRACTION] * strength,
             profile[Parameter.SHINE] * strength, lx, ly)
     }
 
@@ -110,6 +112,30 @@ half4 main(float2 coord) {
         runCatching { view.outlineProvider?.getOutline(view, outline) }
         val r = outline.radius
         return if (r > 0f) r else 32f * view.resources.displayMetrics.density
+    }
+
+    /** The card's drawn shape: on device (12-14) the stock card's surface is a child inset in the item view. */
+    private class Shape(val left: Float, val top: Float, val width: Float, val height: Float, val radius: Float, val owner: String)
+
+    private fun shape(card: View): Shape {
+        val origin = IntArray(2).also(card::getLocationInWindow)
+        var best: View? = null
+        var bestArea = 0
+        val candidates = StringBuilder()
+        fun visit(view: View) {
+            if (view !== card && view.background != null && view.isShown && view.width >= card.width * .7f) {
+                val area = view.width * view.height
+                candidates.append(view.javaClass.simpleName).append(' ').append(view.width).append('x').append(view.height).append("; ")
+                if (area > bestArea) { best = view; bestArea = area }
+            }
+            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) visit(view.getChildAt(i))
+        }
+        visit(card)
+        val surface = best ?: return Shape(0f, 0f, card.width.toFloat(), card.height.toFloat(), radius(card), "item")
+        val at = IntArray(2).also(surface::getLocationInWindow)
+        if (!logged) ModernHookRuntime.log(Log.INFO, TAG, "Rail media: glass rim surfaces $candidates", null)
+        return Shape((at[0] - origin[0]).toFloat(), (at[1] - origin[1]).toFloat(), surface.width.toFloat(),
+            surface.height.toFloat(), radius(surface), surface.javaClass.simpleName)
     }
 
     /** Applies or clears the rim on the stock card, following its size. */
@@ -132,11 +158,14 @@ half4 main(float2 coord) {
                 card.setRenderEffect(null)
                 return
             }
+            val shape = shape(card)
+            val short = minOf(shape.width, shape.height) * .5f
             val shader = RuntimeShader(SHADER)
-            shader.setFloatUniform("size", card.width.toFloat(), card.height.toFloat())
-            shader.setFloatUniform("radius", radius(card))
-            shader.setFloatUniform("refractionHeight", minOf(c.height, minOf(card.width, card.height) * .5f))
-            shader.setFloatUniform("refractionAmount", minOf(c.amount, minOf(card.width, card.height) * .5f))
+            shader.setFloatUniform("size", shape.width, shape.height)
+            shader.setFloatUniform("origin", shape.left, shape.top)
+            shader.setFloatUniform("radius", shape.radius)
+            shader.setFloatUniform("refractionHeight", minOf(c.height, short))
+            shader.setFloatUniform("refractionAmount", minOf(c.amount, short))
             shader.setFloatUniform("light", c.lightX, c.lightY)
             shader.setFloatUniform("highlight", c.shine)
             shader.setFloatUniform("rimWidth", .5f * card.resources.displayMetrics.density)
@@ -144,7 +173,7 @@ half4 main(float2 coord) {
             if (!logged) {
                 logged = true
                 ModernHookRuntime.log(Log.INFO, TAG, "Rail media: Backdrop glass rim applied to the stock card " +
-                    "${card.width}x${card.height}, radius ${radius(card)}", null)
+                    "${card.width}x${card.height}: ${shape.owner} at ${shape.left},${shape.top} ${shape.width}x${shape.height}, radius ${shape.radius}", null)
             }
         } catch (error: RuntimeException) {
             card.setRenderEffect(null)
