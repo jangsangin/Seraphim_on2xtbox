@@ -247,6 +247,44 @@ internal object SoftLightGlassHooker {
             }
         }
 
+        private val mediaCards = WeakHashMap<Drawable, Boolean>()
+
+        /**
+         * Diagnostic (12-14): the stock media card shows the glass rim in SystemUI's own expanded window but not
+         * in the control centre rail. Logs, once per window and size, how the card's material is classified.
+         */
+        private fun logMediaCard(drawable: Drawable, shader: RuntimeShader, customizable: Boolean) {
+            val known = synchronized(lock) { mediaCards[drawable] }
+            if (known == false) return
+            var callback = drawable.callback
+            var depth = 0
+            while (callback is Drawable && depth++ < 12) callback = callback.callback
+            val view = callback as? View ?: return
+            if (known == null) {
+                val id = view.resources.getIdentifier("oplus_media_panel_container_photo_blur_overlay_parent", "id", "com.android.systemui")
+                    .takeIf { it != 0 } ?: view.resources.getIdentifier("oplus_media_panel_container_photo_blur_overlay", "id", "com.android.systemui")
+                val card = id != 0 && view is android.view.ViewGroup && view.findViewById<View>(id) != null
+                synchronized(lock) { mediaCards[drawable] = card }
+                if (!card) return
+            }
+            val title = (view.rootView.layoutParams as? android.view.WindowManager.LayoutParams)?.title?.toString().orEmpty()
+            val chain = StringBuilder()
+            var parent: View? = view.parent as? View
+            var steps = 0
+            while (parent != null && steps++ < 6) {
+                chain.append(parent.javaClass.simpleName).append('>')
+                parent = parent.parent as? View
+            }
+            val corner = runCatching {
+                val proxy = drawable.javaClass.getMethod("getViewBlurProxy").invoke(drawable)
+                val config = proxy?.javaClass?.getMethod("getBlurConfig")?.invoke(proxy)
+                config?.javaClass?.getMethod("getCornerRadius")?.invoke(config)
+            }.getOrNull()
+            logOnce("media card material in '$title' ${view.width}x${view.height}: drawable ${drawable.javaClass.simpleName} " +
+                "${drawable.bounds.width()}x${drawable.bounds.height()}, customizable $customizable, role ${panels?.roleOf(shader)}, " +
+                "blur corner $corner, clipToOutline ${view.clipToOutline}, parents $chain")
+        }
+
         private fun logOnce(key: String, error: Throwable? = null) {
             if (!reported.add(key)) return
             if (error == null) HookLog.i(TAG, "$packageName: $key") else HookLog.w(TAG, "$packageName: $key", error)
@@ -393,6 +431,7 @@ internal object SoftLightGlassHooker {
                             val material = materialField.get(drawable) ?: return@runCatching
                             val shader = programField.get(material) as? RuntimeShader ?: return@runCatching
                             val customizable = synchronized(lock) { programs[shader] } ?: return@runCatching
+                            if (systemUi) runCatching { logMediaCard(drawable, shader, customizable) }
                             refreshGlassDraw(panel = {
                                 tagPanel && runCatching { panels?.tag(drawable, shader, context) == true }
                                     .onFailure { logOnce("panel material lookup", it) }.getOrDefault(false)

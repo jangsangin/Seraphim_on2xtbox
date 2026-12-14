@@ -269,6 +269,9 @@ internal class SoftLightPanelPass(
         }
     }
 
+    /** Diagnostic: the surface role last bound to this program, or null when none. */
+    fun roleOf(shader: RuntimeShader): Int? = synchronized(programs) { programs[shader]?.role }
+
     fun tag(drawable: Drawable, shader: RuntimeShader, app: () -> Context?): Boolean {
         var selected = drawing.get() ?: kinds[drawable]
         var callback = drawable.callback
