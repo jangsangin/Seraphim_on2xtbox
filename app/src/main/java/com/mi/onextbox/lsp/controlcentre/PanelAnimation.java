@@ -125,27 +125,19 @@ final class PanelAnimation {
             List<?> stockAll = (List<?>) swipeAll.invoke(result);
             List<?> stockLeading = (List<?>) swipeLeading.invoke(result);
             List<?> stockTrailing = (List<?>) swipeTrailing.invoke(result);
-            // Each grid tile joins the stock group (leading / trailing) that the stock tiles of its own panel are in:
-            // upper tiles (and the rail) follow the stock upper panel, lower tiles the lower one. Before, the upper
-            // tiles were in no group, so they, the rail and My Devices slid late against the lower tiles (리노, 12-14),
-            // while the stock keeps only a slight stagger between them.
-            List<View> lower = tiles.trailing();
-            List<View> upper = new ArrayList<>();
-            View rail = null;
-            for (View view : tiles.all()) {
-                if (session.isRail(view)) rail = view;
-                else if (!lower.contains(view)) upper.add(view);
-            }
+            // Mirrors the stock lists (OplusQSRootViewComponent.getExtraAnimationViews): all = every visible tile,
+            // each staggered on its own by the stock progressive helper; leading = header only; trailing = the
+            // last-row tiles, which the stock moves together with its first view and the bottom area.
             int[] leadingPanels = stockPanels(stockLeading, session), trailingPanels = stockPanels(stockTrailing, session);
-            swipeDiagnostic("Swipe targets: grid gave " + tiles.all().size() + " views (" + upper.size() + " upper, "
-                    + lower.size() + " lower" + (rail != null ? ", rail" : "") + ") in place of stock tiles; stock lists all "
-                    + stockAll.size() + ", leading " + stockLeading.size() + " (upper " + leadingPanels[0] + ", lower "
-                    + leadingPanels[1] + "), trailing " + stockTrailing.size() + " (upper " + trailingPanels[0] + ", lower "
-                    + trailingPanels[1] + "); also moved: " + keptViews(stockAll, session));
+            swipeDiagnostic("Swipe targets: grid gave " + tiles.all().size() + " views (" + tiles.trailing().size()
+                    + " last row) in place of stock tiles; stock lists all " + stockAll.size() + ", leading "
+                    + stockLeading.size() + " (upper " + leadingPanels[0] + ", lower " + leadingPanels[1] + "), trailing "
+                    + stockTrailing.size() + " (upper " + trailingPanels[0] + ", lower " + trailingPanels[1]
+                    + "); also moved: " + keptViews(stockAll, session));
             return swipeGroups.newInstance(
                     withGridTargets(stockAll, session, tiles.all()),
-                    withGridTargets(stockLeading, session, group(leadingPanels, upper, lower, rail)),
-                    withGridTargets(stockTrailing, session, group(trailingPanels, upper, lower, rail)));
+                    withGridTargets(stockLeading, session, List.of()),
+                    withGridTargets(stockTrailing, session, tiles.trailing()));
         }));
     }
 
@@ -167,16 +159,6 @@ final class PanelAnimation {
             if (panel > 0) counts[panel - 1]++;
         }
         return counts;
-    }
-
-    private static List<View> group(int[] stockPanels, List<View> upper, List<View> lower, View rail) {
-        List<View> views = new ArrayList<>();
-        if (stockPanels[0] > 0) {
-            views.addAll(upper);
-            if (rail != null) views.add(rail);
-        }
-        if (stockPanels[1] > 0) views.addAll(lower);
-        return views;
     }
 
     /** Stock views the slide still moves beside the grid's tiles (class and size), for the LSPosed log. */

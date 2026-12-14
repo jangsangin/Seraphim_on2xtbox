@@ -113,8 +113,8 @@ final class RailPanel extends FrameLayout {
     List<String> ids() { return List.copyOf(ids); }
 
     /** This panel's visible tiles, one by one, for the stock notification and control centre sideways slide. */
-    PanelAnimation.SwipeTargets horizontalTargets(java.util.function.Predicate<String> inLowerPanel) {
-        return grid.horizontalTargets(pager.currentPage(), inLowerPanel);
+    PanelAnimation.SwipeTargets horizontalTargets() {
+        return grid.horizontalTargets(pager.currentPage());
     }
 
     void resetHorizontalTargets() { grid.resetHorizontalTargets(); }

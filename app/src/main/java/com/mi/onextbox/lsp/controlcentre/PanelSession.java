@@ -1170,15 +1170,11 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     PanelAnimation.SwipeTargets horizontalTargets() {
-        java.util.function.Predicate<String> inLowerPanel = id -> {
-            Entry entry = entries.get(id);
-            return entry != null && entry.target() == api.targetOther;
-        };
-        PanelAnimation.SwipeTargets targets = grid.horizontalTargets(scroll.currentPage(), inLowerPanel);
+        PanelAnimation.SwipeTargets targets = grid.horizontalTargets(scroll.currentPage());
         if (!swipeBound && !targets.all().isEmpty()) {
             swipeBound = true;
             Log.i(ControlCentreModule.TAG, "Native horizontal swipe bound to " + targets.all().size()
-                    + " tiles with " + targets.trailing().size() + " lower edge targets");
+                    + " tiles with " + targets.trailing().size() + " last-row targets");
         }
         if (!railMounted) return targets;
         // As in immo: the rail and a rail panel shown instead of the grid slide with the stock notification and
@@ -1188,15 +1184,14 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         List<View> trailing = new ArrayList<>();
         View shownPanel = scroll.showsPanelView() ? scroll.viewOfPanel(scroll.currentPanel()) : null;
         PanelAnimation.SwipeTargets panelTiles = shownPanel instanceof RailPanel railPanel
-                ? railPanel.horizontalTargets(inLowerPanel) : null;
+                ? railPanel.horizontalTargets() : null;
         if (panelTiles != null && !panelTiles.all().isEmpty()) {
-            // An extra panel's tiles follow the slide one by one, as the main grid's tiles do. Moving the whole panel
-            // as one lower-edge target slid it (and My Devices on it) further sideways than the main panel's tiles.
+            // An extra panel's tiles follow the slide as the main grid's tiles do (each on its own, last row grouped).
             all.addAll(panelTiles.all());
             trailing.addAll(panelTiles.trailing());
         } else if (scroll.showsPanelView()) {
+            // The media panel: one view, on its own like a tile (no trailing group).
             all.add(scroll);
-            trailing.add(scroll);
         } else {
             all.addAll(targets.all());
             trailing.addAll(targets.trailing());
@@ -1217,8 +1212,6 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     private String swipeLoggedPanel;
-
-    boolean isRail(View view) { return view == rail; }
 
     /** 1: under the stock upper (personal) tile panel, 2: under the lower (other) one, 0: neither. */
     int stockPanelOf(View view) {
