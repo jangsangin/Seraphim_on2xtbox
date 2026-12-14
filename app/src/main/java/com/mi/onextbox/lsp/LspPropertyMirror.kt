@@ -8,7 +8,8 @@ package com.mi.onextbox.lsp
  * so the mirrors grew with the feature list and could exhaust the area. Nothing writes or reads
  * them any more: OosLspModuleEntry dispatches feature hooks only once HookConfigSnapshot (API 102
  * remote preferences) is available, and the snapshot answers every key, using the default for an
- * absent one. Settings.Global and the flag files are still written for the remaining fallbacks.
+ * absent one. Settings.Global copies are kept only where hooks read them (LspSettingsGlobalMirror);
+ * the flag files are still written for the remaining fallbacks.
  *
  * The boot sync runs [sweepCommand] once per sync: a single getprop listing, and a delete only for
  * names that are still present, so after the first cleanup it costs one getprop call. Deleting

@@ -12,6 +12,12 @@ import kotlin.concurrent.thread
 /** Detects the foreground app while the sidebar is active and accessibility is unavailable. */
 class RootHomeWatcher(private val ctx: Context, private val onPkg: (String) -> Unit) {
 
+    private companion object {
+        const val FAST_MS = 250L
+        const val SLOW_MS = 750L
+        const val SCREEN_OFF_MS = 1000L
+    }
+
     @Volatile private var session: Any? = null
     private var shell: Process? = null
     /** 루트 상태: null=확인 중, true=동작, false=거부됨 */
@@ -66,27 +72,38 @@ class RootHomeWatcher(private val ctx: Context, private val onPkg: (String) -> U
         val r = BufferedReader(InputStreamReader(p.inputStream))
         val pm = ctx.getSystemService(PowerManager::class.java)
         val re = Regex("""u\d+ ([\w.]+)/""")
+        var delay = FAST_MS
+        var last: String? = null
         try {
             while (session === owner) {
-                if (pm.isInteractive) {
-                    w.write("dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'; echo __END__\n")
-                    w.flush()
-                    var line: String?
-                    var pkg: String? = null
-                    while (r.readLine().also { line = it } != null) {
-                        if (line == "__END__") break
-                        if (pkg == null) pkg = re.find(line!!)?.groupValues?.get(1)
-                    }
-                    if (line == null) break
-                    report(owner) {
-                        if (rootOk != true) {
-                            rootOk = true
-                            onState?.invoke()
-                        }
-                        pkg?.let(onPkg)
-                    }
+                if (!pm.isInteractive) {
+                    // Nothing changes in the foreground while the screen is off.
+                    delay = FAST_MS
+                    last = null
+                    Thread.sleep(SCREEN_OFF_MS)
+                    continue
                 }
-                Thread.sleep(250)
+                w.write("dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'; echo __END__\n")
+                w.flush()
+                var line: String?
+                var pkg: String? = null
+                while (r.readLine().also { line = it } != null) {
+                    if (line == "__END__") break
+                    if (pkg == null) pkg = re.find(line!!)?.groupValues?.get(1)
+                }
+                if (line == null) break
+                report(owner) {
+                    if (rootOk != true) {
+                        rootOk = true
+                        onState?.invoke()
+                    }
+                    pkg?.let(onPkg)
+                }
+                // dumpsys is heavy for system_server: poll fast right after a switch, then back off
+                // while the same app stays in front.
+                delay = if (pkg != last) FAST_MS else minOf(delay * 2, SLOW_MS)
+                last = pkg
+                Thread.sleep(delay)
             }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()

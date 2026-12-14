@@ -11,7 +11,6 @@ import com.mi.onextbox.lsp.LspPreferenceStore.readSettingsGlobalValue
 import com.mi.onextbox.lsp.LspPreferenceStore.prefs
 import com.topjohnwu.superuser.Shell
 import com.mi.onextbox.lsp.compat.HookConfigSnapshot
-import java.io.File
 
 // Feature preferences and system-mirror synchronization.
 @SuppressLint("ApplySharedPref", "UseKtx")
@@ -20,7 +19,6 @@ object LspConfig {
     private val syncCommandBatch = ThreadLocal<MutableList<String>?>()
     private val xposedPreferences get() = LspXposedReads.preferences
 
-    private const val MODULE_PACKAGE = "com.mi.onextbox"
     private const val PREFS_NAME = "lsp_features"
 
     private const val KEY_SYSTEM_ROOT_DETECTION = "system_root_detection_blocked"
@@ -2856,6 +2854,8 @@ object LspConfig {
         )
             // Removes every remaining property mirror, retired features included; nothing re-adds them.
             batchedCommands.add(LspPropertyMirror.sweepCommand())
+            // Removes the Settings.Global copies that no hook reads any more, retired features included.
+            batchedCommands.add(LspSettingsGlobalMirror.sweepCommand())
         } finally {
             syncCommandBatch.remove()
         }
@@ -3397,21 +3397,9 @@ object LspConfig {
         )
     }
 
-    private fun readTextFileValue(filePath: String): String? {
-        return runCatching {
-            val file = File(filePath)
-            if (!file.exists()) return@runCatching null
-            file.readText().trim().takeIf { it.isNotEmpty() }
-        }.getOrNull()
-    }
-
     private fun getStringSet(context: Context, key: String): Set<String> {
         return prefs(context).getStringSet(key, emptySet()).orEmpty()
     }
-
-    private fun readXposedString(key: String, defaultValue: String): String? = LspXposedReads.string(key, defaultValue)
-
-    private fun readXposedStringSet(key: String): Set<String> = LspXposedReads.stringSet(key)
 
     private fun readXposedBoolean(settingsKey: String,
         prefsKey: String, defaultValue: Boolean): Boolean =
@@ -3462,8 +3450,7 @@ object LspConfig {
             else -> null
         }
         runCatching {
-            val directCommands = listOf(
-                    "settings put global $settingsGlobalKey $value",
+            val directCommands = settingsGlobalCommands(settingsGlobalKey, value) + listOf(
                     "echo $value > $flagFilePath",
                     "chmod 644 $flagFilePath"
                 ) +
@@ -3497,8 +3484,9 @@ object LspConfig {
             } else {
                 emptyList()
             }
-            val directCommands = listOf("settings put global $settingsGlobalKey ${shellQuote(value)}") +
+            val directCommands = settingsGlobalCommands(settingsGlobalKey, shellQuote(value)) +
                 textFileCommands
+            if (directCommands.isEmpty()) return@runCatching
             syncCommandBatch.get()?.let { batch ->
                 batch.addAll(directCommands)
                 return@runCatching
@@ -3506,6 +3494,14 @@ object LspConfig {
             executeSyncCommands("LSP sync scalar:$settingsGlobalKey", directCommands)
         }.onFailure { ConfigSyncStatus.failed(settingsGlobalKey) }
     }
+
+    /** Only keys that hooks read straight from Settings.Global are still copied there. */
+    private fun settingsGlobalCommands(settingsGlobalKey: String, value: String): List<String> =
+        if (LspSettingsGlobalMirror.keeps(settingsGlobalKey)) {
+            listOf("settings put global $settingsGlobalKey $value")
+        } else {
+            emptyList()
+        }
 
     private fun executeSyncCommands(tag: String, commands: List<String>): Boolean = LspMirrorCommands.execute(tag, commands)
 

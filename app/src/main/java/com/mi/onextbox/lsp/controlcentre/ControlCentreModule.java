@@ -330,7 +330,7 @@ public final class ControlCentreModule {
     private boolean isDevicePreview(Object data) {
         if (data == null || !data.getClass().getSimpleName().equals("ResourcePreviewData")) return false;
         try {
-            Object spec = data.getClass().getMethod("getSpec").invoke(data);
+            Object spec = ReflectCache.call(data, "getSpec");
             return spec != null && NativePluginTile.DEVICE_SPEC.equals(spec.toString());
         } catch (ReflectiveOperationException | RuntimeException unavailable) {
             return false;
@@ -345,8 +345,6 @@ public final class ControlCentreModule {
     }
 
     static Field field(Class<?> owner, String name) throws NoSuchFieldException {
-        Field field = owner.getDeclaredField(name);
-        field.setAccessible(true);
-        return field;
+        return ReflectCache.declaredField(owner, name);
     }
 }

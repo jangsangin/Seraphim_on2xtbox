@@ -1,6 +1,8 @@
 package com.mi.onextbox.notipanel
 
 import android.content.Context
+import com.mi.onextbox.ui.common.ShellLogger
+import com.topjohnwu.superuser.Shell
 import kotlin.concurrent.thread
 
 /**
@@ -56,15 +58,10 @@ object PermissionFixer {
         }.getOrDefault(false)
     }
 
-    /** 이 폰에서 루트가 실제로 되는지 (2초 안에 확인) */
+    /** 이 폰에서 루트가 실제로 되는지 (앱 공용 libsu 셸로 확인) */
     fun checkRoot(done: (Boolean) -> Unit) {
         thread(name = "root-check") {
-            val ok = runCatching {
-                val p = ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start()
-                val finished = p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)
-                if (!finished) { p.destroy(); false }
-                else p.inputStream.bufferedReader().readText().contains("uid=0")
-            }.getOrDefault(false)
+            val ok = runCatching { Shell.getShell().isRoot }.getOrDefault(false)
             done(ok)
         }
     }
@@ -74,11 +71,9 @@ object PermissionFixer {
         val app = c.applicationContext
         thread(name = "perm-fix") {
             val ok = runCatching {
-                val p = ProcessBuilder("su").redirectErrorStream(true).start()
-                p.outputStream.bufferedWriter().use { it.write(script(app) + "\nexit\n") }
-                val out = p.inputStream.bufferedReader().readText()
-                p.waitFor()
-                out.contains("__DONE__")
+                // 앱 공용 libsu 셸을 쓴다. 루트가 없으면 일반 셸이 되므로 먼저 확인한다.
+                Shell.getShell().isRoot &&
+                    ShellLogger.exec("NotiPanelPermissionFix", script(app)).out.contains("__DONE__")
             }.getOrDefault(false)
             done(ok)
         }
