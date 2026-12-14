@@ -2594,4 +2594,17 @@
     <string name="setting_feature_catalog_version">選擇版本</string>
     <string name="settings_oneplus_direct_account">阻止一加會員攔截帳戶入口</string>
     <string name="settings_oneplus_direct_account_summary">阻止一加會員（Red Cable Club）接管帳戶卡片同跳轉</string>
+    <!-- Settings add-on -->
+    <string name="setting_settings_home_entry_addon">喺設定入面開啟（外掛）</string>
+    <string name="setting_settings_home_entry_addon_summary">撳系統設定首頁嘅入口時，喺設定應用程式入面用原生開關開啟 ONextBox 頁面。暫時有控制中心、核心破解、圖示標記同 NotiPanel</string>
+    <string name="settings_addon_features">功能</string>
+    <string name="settings_addon_module">模組</string>
+    <string name="settings_addon_open_app">開啟 ONextBox 應用程式</string>
+    <string name="settings_addon_open_app_summary">其他功能同模組設定</string>
+    <string name="settings_addon_apply">套用</string>
+    <string name="settings_addon_restart_systemui">重新啟動系統介面</string>
+    <string name="settings_addon_restart_systemui_summary">開關控制中心網格之後需要</string>
+    <string name="settings_addon_restart_launcher">重新啟動桌面</string>
+    <string name="settings_addon_restart_launcher_summary">重新啟動系統桌面同通知管理嚟套用標記變更</string>
+    <string name="settings_addon_noti_panel_open_app">已儲存。請開一次 ONextBox 應用程式嚟啟動 NotiPanel</string>
 </resources>

@@ -2601,4 +2601,17 @@
     <string name="setting_feature_catalog_version">Выбор версии</string>
     <string name="settings_oneplus_direct_account">Не открывать OnePlus Membership</string>
     <string name="settings_oneplus_direct_account_summary">Запретить OnePlus Membership (Red Cable Club) подменять карточку аккаунта и перенаправлять на страницу клуба.</string>
+    <!-- Settings add-on -->
+    <string name="setting_settings_home_entry_addon">Открывать в Настройках (дополнение)</string>
+    <string name="setting_settings_home_entry_addon_summary">Пункт в системных Настройках открывает страницы ONextBox прямо в приложении Настройки со стандартными переключателями. Пока доступны Центр управления, CorePatch, значки на иконках и NotiPanel</string>
+    <string name="settings_addon_features">Функции</string>
+    <string name="settings_addon_module">Модуль</string>
+    <string name="settings_addon_open_app">Открыть приложение ONextBox</string>
+    <string name="settings_addon_open_app_summary">Остальные функции и настройки модуля</string>
+    <string name="settings_addon_apply">Применить</string>
+    <string name="settings_addon_restart_systemui">Перезапустить SystemUI</string>
+    <string name="settings_addon_restart_systemui_summary">Нужно после включения или отключения сетки Центра управления</string>
+    <string name="settings_addon_restart_launcher">Перезапустить лаунчер</string>
+    <string name="settings_addon_restart_launcher_summary">Перезапускает системный лаунчер и менеджер уведомлений, чтобы применить изменения значков</string>
+    <string name="settings_addon_noti_panel_open_app">Сохранено. Откройте приложение ONextBox один раз, чтобы запустить NotiPanel</string>
 </resources>
