@@ -743,7 +743,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         String id = viewIdName(list);
         if (id != null) return id.equals("all_tile_rv");
         try {
-            Object adapter = list.getClass().getMethod("getAdapter").invoke(list);
+            Object adapter = ReflectCache.call(list, "getAdapter");
             return adapter != null && adapter.getClass().getSimpleName().equals("PreviewTileAdapter");
         } catch (ReflectiveOperationException | RuntimeException unknown) {
             return false;
@@ -840,7 +840,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (!(view.getParent() instanceof ViewGroup list)) return null;
         Object holder;
         try {
-            holder = list.getClass().getMethod("getChildViewHolder", View.class).invoke(list, view);
+            Method childHolder = ReflectCache.method(list.getClass(), "getChildViewHolder", View.class);
+            if (childHolder == null) return null;
+            holder = childHolder.invoke(list, view);
         } catch (ReflectiveOperationException | RuntimeException notAList) {
             return null;
         }
@@ -856,7 +858,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                     // The holder's bound data is a GridData around the tile preview (seen in the catalog dump).
                     if (value.getClass().getSimpleName().equals("GridData")) {
                         try {
-                            Object inner = value.getClass().getMethod("getData").invoke(value);
+                            Object inner = ReflectCache.call(value, "getData");
                             if (inner != null) value = inner;
                         } catch (ReflectiveOperationException | RuntimeException noData) {
                             // Read the wrapper itself.
@@ -894,12 +896,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     private static boolean isList(ViewGroup view) {
-        try {
-            view.getClass().getMethod("getChildViewHolder", View.class);
-            return true;
-        } catch (NoSuchMethodException notAList) {
-            return false;
-        }
+        return ReflectCache.method(view.getClass(), "getChildViewHolder", View.class) != null;
     }
 
     /** A list entry reused for another tile loses the marks and tap handling of the tile it showed before. */
@@ -1070,14 +1067,15 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (data.getClass().getSimpleName().equals("MediaViewModel")) return SystemControls.MEDIA_SPEC;
         for (String name : new String[]{"getSpec", "getTileSpec", "getKey", "getId"}) {
             try {
-                java.lang.reflect.Method method = data.getClass().getMethod(name);
+                java.lang.reflect.Method method = ReflectCache.method(data.getClass(), name);
+                if (method == null) continue;
                 Object value = method.invoke(data);
                 if (value instanceof String text && !text.isEmpty()) return text;
                 if (value != null && !(value instanceof Number)) {
                     // A TileSpec object: its own spec string.
                     for (String inner : new String[]{"getSpec", "getTileSpec"}) {
                         try {
-                            Object text = value.getClass().getMethod(inner).invoke(value);
+                            Object text = ReflectCache.call(value, inner);
                             if (text instanceof String string && !string.isEmpty()) return string;
                         } catch (ReflectiveOperationException ignored) {
                             // Next accessor.
