@@ -6,9 +6,10 @@ import org.junit.Test
 class SoftLightScopeMaskTest {
     @Test fun onlyAnExplicitLiquidStyleOptsExistingProfilesIntoTheLens() {
         val settings = SoftLightGlassSettings
-        for (stored in listOf(null, -1, 0, 3)) assertEquals(settings.SOFT, settings.style(stored))
+        for (stored in listOf(null, -1, 0, 4)) assertEquals(settings.SOFT, settings.style(stored))
         assertEquals(settings.REFRACTION, settings.style(1))
         assertEquals(settings.LIQUID, settings.style(2))
+        assertEquals(settings.BACKDROP, settings.style(3))
         org.junit.Assert.assertTrue(settings.STYLE in settings.keys)
     }
 
