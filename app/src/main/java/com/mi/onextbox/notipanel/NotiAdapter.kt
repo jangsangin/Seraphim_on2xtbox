@@ -287,18 +287,6 @@ class NotiAdapter(
         } ?: emptyList()
     }
 
-    /** 대화형 알림(카톡 등)의 메시지들: (보낸 사람, 내용) */
-    private fun messages(n: Notification): List<Pair<CharSequence?, CharSequence>> {
-        val arr: Array<Parcelable>? = if (Build.VERSION.SDK_INT >= 33)
-            n.extras.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java)
-        else @Suppress("DEPRECATION") n.extras.getParcelableArray(Notification.EXTRA_MESSAGES)
-        return arr?.mapNotNull { p ->
-            val b = p as? Bundle ?: return@mapNotNull null
-            val t = b.getCharSequence("text") ?: return@mapNotNull null
-            b.getCharSequence("sender") to t
-        } ?: emptyList()
-    }
-
     /**
      * 큰 사진(BigPictureStyle): 예전 방식(EXTRA_PICTURE, 비트맵)과
      * 안드로이드 12+ 방식(EXTRA_PICTURE_ICON, 아이콘 — 구글 포토 등) 둘 다 읽음

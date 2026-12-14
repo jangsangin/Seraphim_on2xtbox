@@ -928,26 +928,7 @@ class PanelDialog(
      * - 쌓인 카드는 X 버튼 영역을 침범하지 않음
      */
     private fun applyStack() {
-        val step = STACK_STEP_DP * density
-        val floor = list.height - dp(8)                          // 쌓인 카드는 X 밑까지
-        var secondBottom = -1f
-        for (i in 0 until list.childCount) {
-            val c = list.getChildAt(i)
-            if (STACK_FROM != Int.MAX_VALUE && list.getChildAdapterPosition(c) == STACK_FROM - 1) secondBottom = c.bottom.toFloat()
-        }
-        // 쌓이기 시작하는 선: 두 번째 카드 아래
-        val limit = maxOf(secondBottom, floor - step * 3)
         val xTop = list.height - dp(12 + 36 + 4)                // X 버튼 윗선
-        // 맨 아래에 가까워질수록 쌓기 효과를 풀어서, 끝에서는 원래 간격(10dp) 그대로
-        val toBottom = (list.computeVerticalScrollRange() - list.computeVerticalScrollOffset() -
-            list.computeVerticalScrollExtent()).toFloat()
-        // 카드가 실제로 패널 아래로 넘칠 때만 쌓기 (공간이 남으면 모두 제 간격으로)
-        var overflow = false
-        for (i in 0 until list.childCount) {
-            val c = list.getChildAt(i)
-            if (list.getChildAdapterPosition(c) >= STACK_FROM && c.bottom > floor) { overflow = true; break }
-        }
-        val stackW = if (!overflow) 0f else (toBottom / (90 * density)).coerceIn(0f, 1f)
 
         val frontShapes = HashMap<Int, android.graphics.RectF>()   // 위치별 카드가 보이는 사각형(목록 좌표)
         for (i in 0 until list.childCount) {
@@ -1386,9 +1367,6 @@ class PanelDialog(
     }
 
     companion object {
-        const val STACK_STEP_DP = 8
-        /** 카드 쌓기 끔: 모든 카드가 제 간격대로 (넘치는 카드는 X 뒤로 블러되며 이어짐) */
-        const val STACK_FROM = Int.MAX_VALUE
         /** 마지막으로 잰 키보드 높이 (다음에 키보드와 동시에 움직일 때 사용) */
         var cachedImeHeight = 0
     }
