@@ -7,11 +7,9 @@ import com.mi.onextbox.lsp.compat.ModernRemotePreferences
 internal object LspXposedReads {
     val preferences by lazy(LazyThreadSafetyMode.PUBLICATION) { ModernRemotePreferences("lsp_features") }
 
-    fun boolean(persistPropertyKey: String, propertyKey: String, settingsKey: String,
+    fun boolean(settingsKey: String,
         prefsKey: String, defaultValue: Boolean): Boolean {
         HookConfigSnapshot.boolean(prefsKey, defaultValue)?.let { return it }
-        LspPreferenceStore.readSystemPropertyToggle(persistPropertyKey)?.let { return it }
-        LspPreferenceStore.readSystemPropertyToggle(propertyKey)?.let { return it }
         LspPreferenceStore.readSettingsGlobalToggle(settingsKey)?.let { return it }
         return runCatching { preferences.getBoolean(prefsKey, defaultValue) }.getOrDefault(defaultValue)
     }
