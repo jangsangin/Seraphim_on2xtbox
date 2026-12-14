@@ -293,7 +293,9 @@ final class NativePluginTile implements TileSource {
         host.invalidate();
         // Keep the capsule clip through the resync so the stock card never flashes a square
         // edge while it switches from the 4x1 to the 2x1 layout.
-        host.postDelayed(host::updateRestClip, 250);
+        host.postDelayed(() -> {
+            if (host.resizePreview == null) host.setClipToOutline(false);
+        }, 250);
     }
 
     @Override public void stop() {}
@@ -319,7 +321,6 @@ final class NativePluginTile implements TileSource {
                 if (sizeOwner) host.claimSize();
             }
             else host.restore();
-            host.updateRestClip();
         }
     }
 
@@ -365,14 +366,6 @@ final class NativePluginTile implements TileSource {
             // resizing; it uses the stock capsule radius instead of a forced half-height.
             setOutlineProvider(new ViewOutlineProvider() {
                 @Override public void getOutline(View view, Outline outline) {
-                    if (resizePreview == null) {
-                        // At rest: the card's own bounds as a capsule. The stock plug-in keeps one live panel and
-                        // lays it out for the size it was set last, so the card that did not set it showed a 4x1
-                        // layout cut square at its right end (main panel one time, an extra panel the next).
-                        int w = view.getWidth(), h = view.getHeight();
-                        if (w > 0 && h > 0) outline.setRoundRect(0, 0, w, h, Math.min(w, h) / 2f);
-                        return;
-                    }
                     RectF r = capsuleRect(new RectF(), 0f);
                     if (r.width() > 0 && r.height() > 0) {
                         outline.setRoundRect(Math.round(r.left), Math.round(r.top), Math.round(r.right),
@@ -384,14 +377,6 @@ final class NativePluginTile implements TileSource {
             rim.setStrokeWidth(getResources().getDisplayMetrics().density);
             rim.setColor(0x33ffffff);
             setClipToOutline(false);
-        }
-
-        /** Outside a resize, clip to the capsule unless editing (the edit handles draw past the card). */
-        void updateRestClip() {
-            if (resizePreview != null) return;
-            boolean clip = !editing && tile != null;
-            if (getClipToOutline() != clip) setClipToOutline(clip);
-            if (clip) invalidateOutline();
         }
 
         private void startPreview(int originalWidth, TileLayout.Span destination, int destinationWidth) {
@@ -548,7 +533,6 @@ final class NativePluginTile implements TileSource {
 
         @Override protected void dispatchDraw(android.graphics.Canvas canvas) {
             super.dispatchDraw(canvas);
-            // At rest no rim is added: a second outline over the stock one looked wrong (PR 101).
             if (resizePreview == null) return;
             // The stock rim is cut off with the clipped card; redraw it along the live capsule.
             capsuleRect(rimBounds, rim.getStrokeWidth() / 2f);
@@ -557,7 +541,7 @@ final class NativePluginTile implements TileSource {
 
         @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
             super.onSizeChanged(w, h, oldw, oldh);
-            if (resizePreview != null || getClipToOutline()) invalidateOutline();
+            if (resizePreview != null) invalidateOutline();
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
