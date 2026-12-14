@@ -123,13 +123,29 @@ final class PanelAnimation {
                 return result;
             }
             List<?> stockAll = (List<?>) swipeAll.invoke(result);
-            swipeDiagnostic("Swipe targets: grid gave " + tiles.all().size() + " views (" + tiles.trailing().size()
-                    + " lower) in place of stock tiles; stock list had " + stockAll.size() + " views; also moved: "
-                    + keptViews(stockAll, session));
+            List<?> stockLeading = (List<?>) swipeLeading.invoke(result);
+            List<?> stockTrailing = (List<?>) swipeTrailing.invoke(result);
+            // Each grid tile joins the stock group (leading / trailing) that the stock tiles of its own panel are in:
+            // upper tiles (and the rail) follow the stock upper panel, lower tiles the lower one. Before, the upper
+            // tiles were in no group, so they, the rail and My Devices slid late against the lower tiles (리노, 12-14),
+            // while the stock keeps only a slight stagger between them.
+            List<View> lower = tiles.trailing();
+            List<View> upper = new ArrayList<>();
+            View rail = null;
+            for (View view : tiles.all()) {
+                if (session.isRail(view)) rail = view;
+                else if (!lower.contains(view)) upper.add(view);
+            }
+            int[] leadingPanels = stockPanels(stockLeading, session), trailingPanels = stockPanels(stockTrailing, session);
+            swipeDiagnostic("Swipe targets: grid gave " + tiles.all().size() + " views (" + upper.size() + " upper, "
+                    + lower.size() + " lower" + (rail != null ? ", rail" : "") + ") in place of stock tiles; stock lists all "
+                    + stockAll.size() + ", leading " + stockLeading.size() + " (upper " + leadingPanels[0] + ", lower "
+                    + leadingPanels[1] + "), trailing " + stockTrailing.size() + " (upper " + trailingPanels[0] + ", lower "
+                    + trailingPanels[1] + "); also moved: " + keptViews(stockAll, session));
             return swipeGroups.newInstance(
-                    withGridTargets((List<?>) swipeAll.invoke(result), session, tiles.all()),
-                    withGridTargets((List<?>) swipeLeading.invoke(result), session, List.of()),
-                    withGridTargets((List<?>) swipeTrailing.invoke(result), session, tiles.trailing()));
+                    withGridTargets(stockAll, session, tiles.all()),
+                    withGridTargets(stockLeading, session, group(leadingPanels, upper, lower, rail)),
+                    withGridTargets(stockTrailing, session, group(trailingPanels, upper, lower, rail)));
         }));
     }
 
@@ -140,6 +156,27 @@ final class PanelAnimation {
         if (message.equals(lastSwipeDiagnostic)) return;
         lastSwipeDiagnostic = message;
         com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(android.util.Log.INFO, ControlCentreModule.TAG, message, null);
+    }
+
+    /** How many views of a stock group sit under the stock upper and lower tile panels. */
+    private static int[] stockPanels(List<?> stock, PanelSession session) {
+        int[] counts = new int[2];
+        for (Object candidate : stock) {
+            if (!(candidate instanceof View view)) continue;
+            int panel = session.stockPanelOf(view);
+            if (panel > 0) counts[panel - 1]++;
+        }
+        return counts;
+    }
+
+    private static List<View> group(int[] stockPanels, List<View> upper, List<View> lower, View rail) {
+        List<View> views = new ArrayList<>();
+        if (stockPanels[0] > 0) {
+            views.addAll(upper);
+            if (rail != null) views.add(rail);
+        }
+        if (stockPanels[1] > 0) views.addAll(lower);
+        return views;
     }
 
     /** Stock views the slide still moves beside the grid's tiles (class and size), for the LSPosed log. */

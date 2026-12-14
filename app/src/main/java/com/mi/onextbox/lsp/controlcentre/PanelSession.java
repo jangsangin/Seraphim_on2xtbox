@@ -1180,33 +1180,56 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             Log.i(ControlCentreModule.TAG, "Native horizontal swipe bound to " + targets.all().size()
                     + " tiles with " + targets.trailing().size() + " lower edge targets");
         }
-        // The grid slides as ONE view, as the stock gives its two tile panels. Given tile by tile, the stock chained
-        // them with a lag each, so the header, big tiles, My Devices and the rail looked late against the 1x1 tiles
-        // (리노, 12-14 screenshot and stock video: everything on screen must move as one). An extra panel was already
-        // given this way and moved right; the main grid now does the same.
+        if (!railMounted) return targets;
+        // As in immo: the rail and a rail panel shown instead of the grid slide with the stock notification and
+        // control centre swipe. Before, only the main grid's tiles (off screen then) were given, so an extra panel
+        // stood apart from the header and the rail was hidden for the slide.
         List<View> all = new ArrayList<>();
         List<View> trailing = new ArrayList<>();
-        if (targets.all().isEmpty() && !scroll.showsPanelView()) return targets;
-        all.add(scroll);
-        trailing.add(scroll);
-        if (railMounted) {
-            // Same group as the grid: the rail sat in the leading group only and slid on another curve.
-            all.add(rail);
-            trailing.add(rail);
+        View shownPanel = scroll.showsPanelView() ? scroll.viewOfPanel(scroll.currentPanel()) : null;
+        PanelAnimation.SwipeTargets panelTiles = shownPanel instanceof RailPanel railPanel
+                ? railPanel.horizontalTargets(inLowerPanel) : null;
+        if (panelTiles != null && !panelTiles.all().isEmpty()) {
+            // An extra panel's tiles follow the slide one by one, as the main grid's tiles do. Moving the whole panel
+            // as one lower-edge target slid it (and My Devices on it) further sideways than the main panel's tiles.
+            all.addAll(panelTiles.all());
+            trailing.addAll(panelTiles.trailing());
+        } else if (scroll.showsPanelView()) {
+            all.add(scroll);
+            trailing.add(scroll);
+        } else {
+            all.addAll(targets.all());
+            trailing.addAll(targets.trailing());
         }
+        all.add(rail);
         boolean panelShown = scroll.showsPanelView();
-        String moved = (panelShown ? "the shown rail panel" : "the main grid") + " as one view"
-                + (railMounted ? " with the rail" : "");
+        // String.equals on a nullable field: comparing a nullable Boolean with != unboxed it while still null and
+        // threw in the stock swipe hook, so the tiles never followed the slide.
+        String moved = panelTiles != null && !panelTiles.all().isEmpty() ? "the extra panel's tiles one by one"
+                : panelShown ? "the shown rail panel" : "the main grid tiles";
         if (!moved.equals(swipeLoggedPanel)) {
             swipeLoggedPanel = moved;
             com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
-                    "Rail swipe: native horizontal swipe moves " + moved + " (" + all.size() + " targets, "
-                    + targets.all().size() + " visible tiles)", null);
+                    "Rail swipe: native horizontal swipe moves " + moved
+                    + " with the rail (" + all.size() + " targets)", null);
         }
         return new PanelAnimation.SwipeTargets(all, trailing);
     }
 
     private String swipeLoggedPanel;
+
+    boolean isRail(View view) { return view == rail; }
+
+    /** 1: under the stock upper (personal) tile panel, 2: under the lower (other) one, 0: neither. */
+    int stockPanelOf(View view) {
+        for (View current = view; current != null; ) {
+            if (current == personal) return 1;
+            if (current == other || current == landscapeOther) return 2;
+            if (current == root || !(current.getParent() instanceof View parent)) return 0;
+            current = parent;
+        }
+        return 0;
+    }
 
     boolean isStockTile(View view) {
         if (view == personal || view == other || view == landscapeOther) return true;
@@ -1830,6 +1853,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             if (bottomIndicator != null) bottomIndicator.setVisibility(bottomIndicatorVisibility);
         }
         grid.resetHorizontalTargets();
+        for (RailPanel panel : railPanels) panel.resetHorizontalTargets();
         grid.setListening(false);
     }
 
