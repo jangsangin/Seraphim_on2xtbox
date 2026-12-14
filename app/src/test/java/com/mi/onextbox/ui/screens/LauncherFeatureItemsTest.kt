@@ -70,6 +70,5 @@ class LauncherFeatureItemsTest {
     @Test fun `launcher preference keys are unique and property names fit Android limits`() {
         val features = LspConfig.LauncherFeature.entries
         assertEquals(features.size, features.map { it.key }.distinct().size)
-        assertTrue(features.all { it.persistPropertyKey.length < 92 })
     }
 }

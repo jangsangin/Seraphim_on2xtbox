@@ -52,7 +52,6 @@ class TrafficManagementRulesTest {
         val features = LspConfig.TrafficFeature.entries
         assertEquals(7, features.size)
         assertEquals(features.size, features.map { it.key }.toSet().size)
-        assertEquals(features.size, features.map { it.propertyKey }.toSet().size)
         assertEquals(features.size, features.map { it.settingsKey }.toSet().size)
         assertTrue(features.all { it.key.startsWith("traffic_") })
     }

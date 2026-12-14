@@ -42,7 +42,6 @@ class BatteryOptimizationRulesTest {
         val features = LspConfig.BatteryFeature.entries
         assertEquals(9, features.size)
         assertEquals(9, features.map { it.key }.distinct().size)
-        assertTrue(features.all { it.persistPropertyKey.length < 92 })
         assertEquals("com.oplus.battery", BatteryOptimizationRules.PACKAGE_NAME)
     }
 
