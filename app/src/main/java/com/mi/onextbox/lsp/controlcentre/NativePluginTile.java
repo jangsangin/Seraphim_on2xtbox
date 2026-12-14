@@ -334,6 +334,7 @@ final class NativePluginTile implements TileSource {
         private int index;
         private float stockScaleX, stockScaleY, stockPivotX, stockPivotY, stockTranslationX, stockTranslationY;
         private int actualCardRight, actualCardBottom;
+        private String lastGeometry;
         private boolean editing;
         private ResizePreview resizePreview;
         private float previewScale = 1f, previewOffsetX, previewOffsetY;
@@ -636,11 +637,25 @@ final class NativePluginTile implements TileSource {
                 }
                 if (current != tile) return;
                 int viewportWidth = getWidth();
-                boolean wider = measuredRight > tile.getMeasuredWidth() && measuredRight < viewportWidth * 2;
+                // Up to 4x the card: a 4x1 layout left in a small extra-panel card is wider than 2x and was ignored,
+                // so it overflowed and was cut square at the card's right end.
+                boolean wider = measuredRight > tile.getMeasuredWidth() && measuredRight < viewportWidth * 4;
                 boolean taller = measuredBottom > tile.getMeasuredHeight() && measuredBottom < getHeight() * 2;
                 if (wider) actualCardRight = measuredRight;
                 if (taller) actualCardBottom = measuredBottom;
                 if (wider || taller) post(this::requestLayout);
+                // Diagnostic (kept): where the stock capsule ends against this card, once per geometry.
+                String geometry = "My Devices card " + requestedSize.columns() + "x" + requestedSize.rows()
+                        + (local != null ? " (extra panel)" : " (main)") + ": host " + getWidth() + "x" + getHeight()
+                        + ", stock card right " + measuredRight + " bottom " + measuredBottom + ", tile "
+                        + tile.getMeasuredWidth() + "x" + tile.getMeasuredHeight() + " scale " + tile.getScaleX()
+                        + ", live " + (LIVE_HOST.get(plugin) == this) + ", plugin size "
+                        + (PLUGIN_SIZES.get(plugin) == null ? "?" : PLUGIN_SIZES.get(plugin).columns() + "x"
+                        + PLUGIN_SIZES.get(plugin).rows());
+                if (!geometry.equals(lastGeometry)) {
+                    lastGeometry = geometry;
+                    RailPanel.trace(geometry);
+                }
             } catch (ReflectiveOperationException | RuntimeException unavailable) {
                 // The size reported by the stock holder remains available.
             }

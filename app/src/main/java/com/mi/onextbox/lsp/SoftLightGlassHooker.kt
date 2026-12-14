@@ -283,7 +283,7 @@ internal object SoftLightGlassHooker {
             val bound = synchronized(lock) { nodes.values.count { it.program === shader } }
             logOnce("media card material in '$title' ${view.width}x${view.height}: drawable ${drawable.javaClass.simpleName} " +
                 "${drawable.bounds.width()}x${drawable.bounds.height()}, customizable $customizable, role ${panels?.roleOf(shader)}, " +
-                "shader ${Integer.toHexString(System.identityHashCode(shader))}, bound nodes $bound, " +
+                "bound nodes $bound, " +
                 "blur corner $corner, clipToOutline ${view.clipToOutline}, parents $chain")
         }
 
