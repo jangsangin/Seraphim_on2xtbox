@@ -280,8 +280,10 @@ internal object SoftLightGlassHooker {
                 val config = proxy?.javaClass?.getMethod("getBlurConfig")?.invoke(proxy)
                 config?.javaClass?.getMethod("getCornerRadius")?.invoke(config)
             }.getOrNull()
+            val bound = synchronized(lock) { nodes.values.count { it.program === shader } }
             logOnce("media card material in '$title' ${view.width}x${view.height}: drawable ${drawable.javaClass.simpleName} " +
                 "${drawable.bounds.width()}x${drawable.bounds.height()}, customizable $customizable, role ${panels?.roleOf(shader)}, " +
+                "shader ${Integer.toHexString(System.identityHashCode(shader))}, bound nodes $bound, " +
                 "blur corner $corner, clipToOutline ${view.clipToOutline}, parents $chain")
         }
 
@@ -431,7 +433,6 @@ internal object SoftLightGlassHooker {
                             val material = materialField.get(drawable) ?: return@runCatching
                             val shader = programField.get(material) as? RuntimeShader ?: return@runCatching
                             val customizable = synchronized(lock) { programs[shader] } ?: return@runCatching
-                            if (systemUi) runCatching { logMediaCard(drawable, shader, customizable) }
                             refreshGlassDraw(panel = {
                                 tagPanel && runCatching { panels?.tag(drawable, shader, context) == true }
                                     .onFailure { logOnce("panel material lookup", it) }.getOrDefault(false)
@@ -443,6 +444,8 @@ internal object SoftLightGlassHooker {
                                 }
                                 rebindAll(bound)
                             }
+                            // After tagging, so the role is the one this draw uses.
+                            if (systemUi) runCatching { logMediaCard(drawable, shader, customizable) }
                         }.onFailure { logOnce("drawable shader lookup", it) }
                     }
                     chain.proceed()
