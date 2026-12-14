@@ -206,6 +206,8 @@ final class StockExpandedPlayer extends FrameLayout {
         cardItem = item;
         if (item.getParent() != null) throw new IllegalStateException("Media card already has a parent");
         addView(item, new LayoutParams(-1, -1));
+        // Backdrop glass style: Kyant lens and highlight on the card's edge over its own artwork (12-14).
+        com.mi.onextbox.lsp.RailMediaGlassRim.attach(item);
     }
 
     int preferredHeight(int width) { return Math.round(width * ASPECT); }
@@ -242,6 +244,7 @@ final class StockExpandedPlayer extends FrameLayout {
         if (this.selected == selected) return;
         this.selected = selected;
         if (!selected) closeOutputPage("panel left");
+        else if (cardItem != null) com.mi.onextbox.lsp.RailMediaGlassRim.update(cardItem);
         refreshMedia();
     }
 
