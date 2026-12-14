@@ -332,7 +332,7 @@ internal fun SoftLightGlassPage(onOpen: (FeaturePageMode) -> Unit) {
         ) }
         row(settings.STYLE, visible = glass.state) { _, _ ->
             SettingsWindowDropdownPreference(title = stringResource(R.string.glass_style),
-                items = listOf(stringResource(R.string.glass_style_soft), stringResource(R.string.glass_style_liquid), "LiquidGlass"),
+                items = listOf(stringResource(R.string.glass_style_soft), stringResource(R.string.glass_style_liquid), "LiquidGlass", "Backdrop"),
                 selectedIndex = editor.state.getValue(settings.STYLE), interactionEnabled = editor.savingKey == null,
                 onSelectedIndexChange = { mode ->
                     editor.save(settings.STYLE, editor.state + (settings.STYLE to mode)) { settings.save(context, settings.STYLE, mode) }
