@@ -11,7 +11,6 @@ import com.mi.onextbox.lsp.LspPreferenceStore.readSettingsGlobalValue
 import com.mi.onextbox.lsp.LspPreferenceStore.prefs
 import com.topjohnwu.superuser.Shell
 import com.mi.onextbox.lsp.compat.HookConfigSnapshot
-import java.io.File
 
 // Feature preferences and system-mirror synchronization.
 @SuppressLint("ApplySharedPref", "UseKtx")
@@ -20,7 +19,6 @@ object LspConfig {
     private val syncCommandBatch = ThreadLocal<MutableList<String>?>()
     private val xposedPreferences get() = LspXposedReads.preferences
 
-    private const val MODULE_PACKAGE = "com.mi.onextbox"
     private const val PREFS_NAME = "lsp_features"
 
     private const val KEY_SYSTEM_ROOT_DETECTION = "system_root_detection_blocked"
@@ -3399,21 +3397,9 @@ object LspConfig {
         )
     }
 
-    private fun readTextFileValue(filePath: String): String? {
-        return runCatching {
-            val file = File(filePath)
-            if (!file.exists()) return@runCatching null
-            file.readText().trim().takeIf { it.isNotEmpty() }
-        }.getOrNull()
-    }
-
     private fun getStringSet(context: Context, key: String): Set<String> {
         return prefs(context).getStringSet(key, emptySet()).orEmpty()
     }
-
-    private fun readXposedString(key: String, defaultValue: String): String? = LspXposedReads.string(key, defaultValue)
-
-    private fun readXposedStringSet(key: String): Set<String> = LspXposedReads.stringSet(key)
 
     private fun readXposedBoolean(settingsKey: String,
         prefsKey: String, defaultValue: Boolean): Boolean =

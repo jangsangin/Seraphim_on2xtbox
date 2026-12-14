@@ -490,39 +490,6 @@ class NotiAdapter(
         }
     }
 
-    /** 펼쳤을 때 묶음 안의 알림을 하나씩 보여줌 (채팅이면 답장 가능) */
-    private fun fillSubs(container: LinearLayout, items: List<StatusBarNotification>) {
-        container.removeAllViews()
-        val inf = LayoutInflater.from(ctx)
-        items.forEach { sbn ->
-            val n = sbn.notification
-            val v = inf.inflate(R.layout.np_item_sub, container, false)
-            v.findViewById<TextView>(R.id.np_subTitle).text = title(n).ifEmpty { appName(sbn.packageName) }
-            v.findViewById<TextView>(R.id.np_subTime).text = time(sbn)
-            val msgs = messages(n).takeLast(2)
-            val body: CharSequence = if (msgs.isNotEmpty()) {
-                val sb = SpannableStringBuilder()
-                msgs.forEachIndexed { i, (sender, t) ->
-                    if (i > 0) sb.append("\n")
-                    if (sender != null && sender.toString() != title(n).toString()) sb.append(bold(sender)).append("  ")
-                    sb.append(t)
-                }
-                sb
-            } else text(n)
-            v.findViewById<TextView>(R.id.np_subText).apply {
-                text = body
-                visibility = if (body.isEmpty()) View.GONE else View.VISIBLE
-            }
-            val box = ReplyBox(v)
-            val canReply = n.actions?.any { !it.remoteInputs.isNullOrEmpty() } == true
-            if (canReply) box.bind(n, maxButtons = 2) else box.hide()
-            v.setOnClickListener { onOpen(sbn) }
-            container.addView(v)
-        }
-        container.alpha = 0f
-        container.animate().alpha(1f).setDuration(220).start()
-    }
-
     // ───────── 버튼 줄 ↔ 답장 입력칸 (펼친 카드·접힌 카드 공용) ─────────
     inner class ReplyBox(private val card: View) {
         private val area: View = card.findViewById(R.id.np_actionArea)

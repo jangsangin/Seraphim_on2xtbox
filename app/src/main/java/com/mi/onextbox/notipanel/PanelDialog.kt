@@ -298,7 +298,6 @@ class PanelDialog(
     // ───────── 키보드 따라 패널 올리기 (키보드 애니메이션과 같은 시간·곡선) ─────────
     private var keyboardWatch = false
     private var imeSeen = false
-    private var watchStart = 0L
     private var posAnim: ValueAnimator? = null
     private val imeInterp = PathInterpolator(0.2f, 0f, 0f, 1f)   // 키보드 애니메이션과 비슷한 곡선
 
@@ -1269,18 +1268,6 @@ class PanelDialog(
             val v = g.getChildAt(i)
             if (v.alpha != a) v.alpha = a
         }
-    }
-
-    /** 카드 블러 (값이 바뀔 때만 다시 설정해서 부담 줄임) */
-    private fun setBlur(v: View, r: Int) {
-        if (Build.VERSION.SDK_INT < 31) return
-        val bucket = (r / 2) * 2
-        if ((v.getTag(R.id.np_list) as? Int ?: 0) == bucket) return
-        v.setTag(R.id.np_list, bucket)
-        v.setRenderEffect(
-            if (bucket <= 0) null
-            else RenderEffect.createBlurEffect(bucket * density / 2, bucket * density / 2, Shader.TileMode.DECAL)
-        )
     }
 
     // 열릴 때 카드들이 아래에서 차례로 떠오르기
