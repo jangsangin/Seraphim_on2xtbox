@@ -334,6 +334,7 @@ final class NativePluginTile implements TileSource {
         private int index;
         private float stockScaleX, stockScaleY, stockPivotX, stockPivotY, stockTranslationX, stockTranslationY;
         private int actualCardRight, actualCardBottom;
+        private String lastGeometry, lastFit;
         private boolean editing;
         private ResizePreview resizePreview;
         private float previewScale = 1f, previewOffsetX, previewOffsetY;
@@ -637,10 +638,42 @@ final class NativePluginTile implements TileSource {
                 if (current != tile) return;
                 int viewportWidth = getWidth();
                 boolean wider = measuredRight > tile.getMeasuredWidth() && measuredRight < viewportWidth * 2;
+                if (measuredRight >= viewportWidth * 2 && tile.getMeasuredWidth() > 0) {
+                    // In an extra panel the stock capsule is now and then laid out at the 4x1 width (1015 px in a
+                    // 483 px card, LSPosed log 12-14) and was cut square at the card's right end. Lay the stock
+                    // capsule out again at its card's width, keeping its own side inset, so it keeps its own
+                    // rounded ends and rim. Scaling the whole card to fit (478) made it half size; clipping it
+                    // (7ed3354) cut the stock rim.
+                    int stockRight = measuredRight;
+                    int inset = Math.max(0, measuredRight - child.getWidth());
+                    int fitted = Math.max(1, tile.getMeasuredWidth() - 2 * inset);
+                    child.measure(MeasureSpec.makeMeasureSpec(fitted, MeasureSpec.EXACTLY),
+                            MeasureSpec.makeMeasureSpec(child.getHeight(), MeasureSpec.EXACTLY));
+                    child.layout(child.getLeft(), child.getTop(), child.getLeft() + fitted, child.getBottom());
+                    measuredRight = inset + fitted;
+                    String fit = "My Devices: stock capsule laid out to " + stockRight + " px in a "
+                            + tile.getMeasuredWidth() + " px card; fitted to " + fitted;
+                    if (!fit.equals(lastFit)) {
+                        lastFit = fit;
+                        RailPanel.trace(fit);
+                    }
+                }
                 boolean taller = measuredBottom > tile.getMeasuredHeight() && measuredBottom < getHeight() * 2;
                 if (wider) actualCardRight = measuredRight;
                 if (taller) actualCardBottom = measuredBottom;
                 if (wider || taller) post(this::requestLayout);
+                // Diagnostic (kept): where the stock capsule ends against this card, once per geometry.
+                String geometry = "My Devices card " + requestedSize.columns() + "x" + requestedSize.rows()
+                        + (local != null ? " (extra panel)" : " (main)") + ": host " + getWidth() + "x" + getHeight()
+                        + ", stock card right " + measuredRight + " bottom " + measuredBottom + ", tile "
+                        + tile.getMeasuredWidth() + "x" + tile.getMeasuredHeight() + " scale " + tile.getScaleX()
+                        + ", live " + (LIVE_HOST.get(plugin) == this) + ", plugin size "
+                        + (PLUGIN_SIZES.get(plugin) == null ? "?" : PLUGIN_SIZES.get(plugin).columns() + "x"
+                        + PLUGIN_SIZES.get(plugin).rows());
+                if (!geometry.equals(lastGeometry)) {
+                    lastGeometry = geometry;
+                    RailPanel.trace(geometry);
+                }
             } catch (ReflectiveOperationException | RuntimeException unavailable) {
                 // The size reported by the stock holder remains available.
             }

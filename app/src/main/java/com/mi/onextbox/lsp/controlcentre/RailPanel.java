@@ -112,6 +112,16 @@ final class RailPanel extends FrameLayout {
 
     List<String> ids() { return List.copyOf(ids); }
 
+    /** This panel's visible tiles, one by one, for the stock notification and control centre sideways slide. */
+    PanelAnimation.SwipeTargets horizontalTargets() {
+        return grid.horizontalTargets(pager.currentPage());
+    }
+
+    void resetHorizontalTargets() { grid.resetHorizontalTargets(); }
+
+    /** The stock notification / control centre slide is running: the pager must not cut the sliding tiles. */
+    void setHorizontalSwipe(boolean active) { pager.setHorizontalSwipe(active); }
+
     void refreshPluginHosts(boolean mounted, boolean stockEditing) { grid.refreshPluginHosts(mounted, stockEditing); }
     void refreshPluginHosts(boolean mounted, boolean stockEditing, boolean onScreen) {
         grid.refreshPluginHosts(mounted, stockEditing, onScreen);

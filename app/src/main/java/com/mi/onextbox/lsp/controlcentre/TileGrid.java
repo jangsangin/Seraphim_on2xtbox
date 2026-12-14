@@ -737,7 +737,13 @@ final class TileGrid extends ViewGroup {
     }
     private float sp(float value) { return value * getResources().getDisplayMetrics().scaledDensity; }
 
-    PanelAnimation.SwipeTargets horizontalTargets(int page, Predicate<String> inLowerPanel) {
+    /**
+     * As the stock OplusQSRootViewComponent.getExtraAnimationViews: every visible tile is registered on its own
+     * (the stock progressive helper staggers them slightly), and only the tiles starting in the page's last row form
+     * the trailing group, which the stock moves together with its first view (with the bottom area). Before, every
+     * lower tile was in that group, so they all moved as one block while the rest staggered and looked late.
+     */
+    PanelAnimation.SwipeTargets horizontalTargets(int page) {
         List<TileView> visible = new ArrayList<>();
         for (TileView view : views) {
             if (layout.page(view.cell) == page && view.isAttachedToWindow()
@@ -745,11 +751,15 @@ final class TileGrid extends ViewGroup {
                     && view.getVisibility() == VISIBLE) visible.add(view);
         }
         visible.sort(Comparator.comparingInt(TileView::getTop).thenComparingInt(TileView::getLeft));
+        int lastRow = -1;
+        for (TileView view : visible) {
+            lastRow = Math.max(lastRow, layout.pageRow(view.cell) + view.cell.span().rows() - 1);
+        }
         List<View> all = new ArrayList<>(visible.size());
         List<View> trailing = new ArrayList<>();
         for (TileView view : visible) {
             all.add(view.verticalContent);
-            if (inLowerPanel.test(view.source.id())) trailing.add(view.verticalContent);
+            if (layout.pageRow(view.cell) == lastRow) trailing.add(view.verticalContent);
         }
         return new PanelAnimation.SwipeTargets(all, trailing);
     }
@@ -3500,7 +3510,10 @@ final class TileGrid extends ViewGroup {
             stackDrawing = true;
             // Only the tile area shows while panels shrink and swap: nothing spills over the header above it.
             int clip = canvas.save();
-            canvas.clipRect(getScrollX(), 0, getScrollX() + width, getHeight());
+            // During the stock notification / control centre slide the tiles move sideways past the panel edge, as
+            // on the main grid (dispatchDraw): keep them whole instead of cutting them at the panel's side.
+            int spill = shadeSwipe ? getRootView().getWidth() : 0;
+            canvas.clipRect(getScrollX() - spill, 0, getScrollX() + width + spill, getHeight());
             try {
                 if (swap < 1) {
                     drawPanel(canvas, drawingTime, fromPanel, shiftX, -swapDirection * travel * swap,

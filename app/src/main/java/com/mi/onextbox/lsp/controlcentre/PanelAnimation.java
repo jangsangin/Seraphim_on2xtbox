@@ -123,12 +123,21 @@ final class PanelAnimation {
                 return result;
             }
             List<?> stockAll = (List<?>) swipeAll.invoke(result);
+            List<?> stockLeading = (List<?>) swipeLeading.invoke(result);
+            List<?> stockTrailing = (List<?>) swipeTrailing.invoke(result);
+            // Mirrors the stock lists (OplusQSRootViewComponent.getExtraAnimationViews): all = every visible tile,
+            // each staggered on its own by the stock progressive helper; leading = header only; trailing = the
+            // last-row tiles, which the stock moves together with its first view and the bottom area.
+            int[] leadingPanels = stockPanels(stockLeading, session), trailingPanels = stockPanels(stockTrailing, session);
             swipeDiagnostic("Swipe targets: grid gave " + tiles.all().size() + " views (" + tiles.trailing().size()
-                    + " lower) in place of stock tiles; stock list had " + stockAll.size() + " views");
+                    + " last row) in place of stock tiles; stock lists all " + stockAll.size() + ", leading "
+                    + stockLeading.size() + " (upper " + leadingPanels[0] + ", lower " + leadingPanels[1] + "), trailing "
+                    + stockTrailing.size() + " (upper " + trailingPanels[0] + ", lower " + trailingPanels[1]
+                    + "); also moved: " + keptViews(stockAll, session));
             return swipeGroups.newInstance(
-                    withGridTargets((List<?>) swipeAll.invoke(result), session, tiles.all()),
-                    withGridTargets((List<?>) swipeLeading.invoke(result), session, List.of()),
-                    withGridTargets((List<?>) swipeTrailing.invoke(result), session, tiles.trailing()));
+                    withGridTargets(stockAll, session, tiles.all()),
+                    withGridTargets(stockLeading, session, List.of()),
+                    withGridTargets(stockTrailing, session, tiles.trailing()));
         }));
     }
 
@@ -139,6 +148,29 @@ final class PanelAnimation {
         if (message.equals(lastSwipeDiagnostic)) return;
         lastSwipeDiagnostic = message;
         com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(android.util.Log.INFO, ControlCentreModule.TAG, message, null);
+    }
+
+    /** How many views of a stock group sit under the stock upper and lower tile panels. */
+    private static int[] stockPanels(List<?> stock, PanelSession session) {
+        int[] counts = new int[2];
+        for (Object candidate : stock) {
+            if (!(candidate instanceof View view)) continue;
+            int panel = session.stockPanelOf(view);
+            if (panel > 0) counts[panel - 1]++;
+        }
+        return counts;
+    }
+
+    /** Stock views the slide still moves beside the grid's tiles (class and size), for the LSPosed log. */
+    private static String keptViews(List<?> stock, PanelSession session) {
+        StringBuilder kept = new StringBuilder();
+        for (Object candidate : stock) {
+            if (!(candidate instanceof View view) || session.isStockTile(view)) continue;
+            if (kept.length() > 0) kept.append(", ");
+            kept.append(view.getClass().getSimpleName()).append(' ')
+                    .append(view.getWidth()).append('x').append(view.getHeight());
+        }
+        return kept.length() == 0 ? "nothing" : kept.toString();
     }
 
     private List<View> withGridTargets(List<?> stock, PanelSession session, List<View> replacement) {
