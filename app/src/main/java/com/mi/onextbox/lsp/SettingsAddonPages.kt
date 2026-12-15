@@ -509,7 +509,22 @@ internal object SettingsAddonPages {
                 entry(R.string.feature_hide_qs_top_carrier_title, R.string.feature_hide_qs_top_carrier_summary)
                 entry(R.string.feature_hide_qs_more_title, R.string.feature_hide_qs_more_summary)
             }
-            else -> null
+            else -> SettingsAddonLayouts.pages[mode]?.let { layout -> layoutPage(context, mode, layout) }
+        }
+    }
+
+    /** Pages read from the app's Compose layout: its headings, and its rows in order, for the rows the catalog lists. */
+    private fun layoutPage(context: Context, mode: FeaturePageMode, layout: List<SettingsAddonLayouts.Item>) = page(context, mode) {
+        var heading: Int? = null
+        layout.forEach { item ->
+            when (item) {
+                is SettingsAddonLayouts.Section -> heading = item.title
+                is SettingsAddonLayouts.Row -> if (item.title in entries.rows && item.title !in used) {
+                    heading?.let { section(it) }
+                    heading = null
+                    entry(item.title, item.summary)
+                }
+            }
         }
     }
 
