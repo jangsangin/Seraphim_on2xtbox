@@ -39,6 +39,9 @@ internal object SettingsAddonContract {
     const val ENABLED = "enabled"
     const val INTENT = "intent"
     const val TARGET = "target"
+    /** Page rows: packages whose app icon the row shows (first installed wins); MODULE_ICON = the ONextBox icon. */
+    const val ICONS = "icons"
+    const val MODULE_ICON = "onextbox:module"
     const val CONFIRM = "confirm"
     const val CONFIRM_OK = "confirm_ok"
     const val CONFIRM_CANCEL = "confirm_cancel"

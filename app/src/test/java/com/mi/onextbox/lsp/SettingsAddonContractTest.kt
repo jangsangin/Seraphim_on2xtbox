@@ -73,9 +73,16 @@ class SettingsAddonContractTest {
         }
     }
 
-    @Test fun mainGroupsPagesByTargetAppAndPagesShowEveryOptionWithAScopeButton() {
+    @Test fun mainFollowsTheAppNavigationAndPagesShowEveryOptionWithAScopeButton() {
         val pages = source("lsp/SettingsAddonPages")
-        assertTrue(pages.contains("EnabledFeatureCatalog.group(mode)"))
+        // Same 기능 entries, hub pages and words as the app (one shared list, not a copy).
+        assertTrue(pages.contains("featureNavMain(version)"))
+        assertTrue(pages.contains("featureNavChildren(mode, version)"))
+        val features = source("ui/screens/FeaturesScreen")
+        assertTrue(features.contains("val entries = remember(version) { featureMainEntries(version) }"))
+        assertTrue(features.contains("FeaturePageMode.Desktop -> desktopCategoryLinks(oxygen15).nav()"))
+        assertTrue(source("ui/screens/FeatureCategoriesPage").contains("FeatureCategoryLinks(entries = systemUiCategoryLinks(oxygen15), onOpen = onOpen)"))
+        assertTrue(source("lsp/SettingsAddonHost").contains("pageIcon(context, packages)"))
         assertTrue(pages.contains("enabledFeatureEntries(version).filter { it.page == mode"))
         assertTrue(pages.contains("featureRestartPackages(mode, version)"))
         assertTrue(pages.contains("putString(C.SCOPE, ACTION_SCOPE + mode.name)"))

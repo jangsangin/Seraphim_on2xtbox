@@ -378,6 +378,9 @@ internal object SettingsAddonHost {
             C.TYPE_PAGE -> {
                 val target = row.getString(C.TARGET) ?: return
                 intent(loader, target, title.orEmpty())?.let { call(preference, "setIntent", it) }
+                row.getStringArray(C.ICONS)?.let { packages -> pageIcon(context, packages)?.let {
+                    runCatching { call(preference, "setIcon", it) }.onFailure { e -> HookLog.w(TAG, "Page icon not set", e) }
+                } }
             }
             C.TYPE_LINK -> {
                 @Suppress("DEPRECATION")
@@ -593,6 +596,25 @@ internal object SettingsAddonHost {
 
     private fun hasIntSetter(type: Class<*>, name: String) =
         type.methods.any { it.name == name && it.parameterTypes.size == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType }
+
+    /**
+     * The app icon a 기능 entry shows in the app (first installed package), or the ONextBox icon for entries the app
+     * draws a glyph for. Drawn at a fixed size so stock rows don't stretch full-size adaptive icons.
+     */
+    private fun pageIcon(context: Context, packages: Array<String>): android.graphics.drawable.Drawable? {
+        val pm = context.packageManager
+        val icon = packages.firstNotNullOfOrNull { name ->
+            runCatching {
+                if (name == C.MODULE_ICON) pm.getApplicationIcon(C.AUTHORITY.removeSuffix(".settingsaddon"))
+                else pm.getApplicationIcon(name)
+            }.getOrNull()
+        } ?: return null
+        val size = (36 * context.resources.displayMetrics.density).toInt()
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        icon.setBounds(0, 0, size, size)
+        icon.draw(android.graphics.Canvas(bitmap))
+        return android.graphics.drawable.BitmapDrawable(context.resources, bitmap)
+    }
 
     /** Reset icon from the ONextBox APK, tinted like secondary text (the app's history icon). */
     private fun resetIcon(context: Context): android.graphics.drawable.Drawable? = moduleIcon(context,

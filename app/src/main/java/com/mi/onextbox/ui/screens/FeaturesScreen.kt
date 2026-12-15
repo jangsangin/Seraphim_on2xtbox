@@ -986,14 +986,7 @@ private fun FeatureMainPage(
     onLaunchOriginChanged: (FeaturePageMode, FeatureLaunchOrigin) -> Unit,
     onOpen: (FeaturePageMode, FeatureLaunchOrigin?) -> Unit,
 ) {
-    val entries = remember(version) {
-        val main = colorOs17FeatureMainEntries()
-        if (version == SystemAdaptationVersion.OxygenOs15) main.filter { it.pageMode in oxygen15AppPages }
-        else if (version == SystemAdaptationVersion.ColorOs16) {
-            val allowed = ColorOs16FeaturePolicy.categories[FeaturePageMode.Main].orEmpty()
-            (main + colorOs17ToolsMainEntries()).filter { it.pageMode in allowed }
-        } else main
-    }
+    val entries = remember(version) { featureMainEntries(version) }
 
 
     if (newStyleEnabled) {
@@ -1019,13 +1012,53 @@ private fun FeatureMainPage(
     }
 }
 
+private fun featureMainEntries(version: SystemAdaptationVersion): List<FeatureMainEntry> {
+    val main = colorOs17FeatureMainEntries()
+    return if (version == SystemAdaptationVersion.OxygenOs15) main.filter { it.pageMode in oxygen15AppPages }
+    else if (version == SystemAdaptationVersion.ColorOs16) {
+        val allowed = ColorOs16FeaturePolicy.categories[FeaturePageMode.Main].orEmpty()
+        (main + colorOs17ToolsMainEntries()).filter { it.pageMode in allowed }
+    } else main
+}
+
+private fun featureAuxiliaryPages(version: SystemAdaptationVersion): List<FeaturePageMode> =
+    listOf(FeaturePageMode.Coui, FeaturePageMode.Tools, FeaturePageMode.More).filter {
+        version == SystemAdaptationVersion.ColorOs17 || version == SystemAdaptationVersion.ColorOs16 && ColorOs16FeaturePolicy.isPageAvailable(it)
+    }
+
+/** One row of the app's feature navigation, as the Settings add-on lists it (same pages, words and icons). */
+internal data class FeatureNavEntry(
+    val page: FeaturePageMode,
+    @param:StringRes val title: Int,
+    @param:StringRes val summary: Int = 0,
+    val iconPackages: List<String> = emptyList(),
+)
+
+/** The app's 기능 grid, in order, then the COUI / 도구 / 더보기 rows under it. */
+internal fun featureNavMain(version: SystemAdaptationVersion): Pair<List<FeatureNavEntry>, List<FeaturePageMode>> =
+    featureMainEntries(version).map { FeatureNavEntry(it.pageMode, it.titleRes, 0, it.iconPackages) } to featureAuxiliaryPages(version)
+
+/** Pages whose app screen is only a list of further pages; null for pages that hold options. */
+internal fun featureNavChildren(mode: FeaturePageMode, version: SystemAdaptationVersion): List<FeatureNavEntry>? {
+    val oxygen15 = version == SystemAdaptationVersion.OxygenOs15
+    fun List<FeatureCategoryLink>.nav() = map { FeatureNavEntry(it.page, it.title, it.summary) }
+    fun List<FeatureMainEntry>.navMain() = map { FeatureNavEntry(it.pageMode, it.titleRes, 0, it.iconPackages) }
+    return when (mode) {
+        FeaturePageMode.Desktop -> desktopCategoryLinks(oxygen15).nav()
+        FeaturePageMode.SystemUi -> systemUiCategoryLinks(oxygen15).nav()
+        FeaturePageMode.SystemUiStatusBar -> statusBarCategoryLinks(oxygen15).nav()
+        FeaturePageMode.Settings -> settingsCategoryLinks(oxygen15).nav()
+        FeaturePageMode.Camera -> mediaCategoryLinks(com.mi.onextbox.lsp.MediaUnlockCatalog.App.Camera).nav()
+        FeaturePageMode.Gallery -> mediaCategoryLinks(com.mi.onextbox.lsp.MediaUnlockCatalog.App.Gallery).nav()
+        FeaturePageMode.Tools -> colorOs17ToolsMainEntries().navMain()
+        FeaturePageMode.More -> moreMainEntries().navMain()
+        else -> null
+    }
+}
+
 @Composable
 private fun FeatureAuxiliaryEntries(version: SystemAdaptationVersion, onOpen: (FeaturePageMode) -> Unit) {
-    val pages = remember(version) {
-        listOf(FeaturePageMode.Coui, FeaturePageMode.Tools, FeaturePageMode.More).filter {
-            version == SystemAdaptationVersion.ColorOs17 || version == SystemAdaptationVersion.ColorOs16 && ColorOs16FeaturePolicy.isPageAvailable(it)
-        }
-    }
+    val pages = remember(version) { featureAuxiliaryPages(version) }
     if (pages.isEmpty()) return
     SettingsGroup {
         pages.forEachIndexed { index, page ->
@@ -1052,17 +1085,19 @@ internal fun ToolsMainPage(onOpen: (FeaturePageMode) -> Unit) {
 
 @Composable
 internal fun MoreMainPage(onOpen: (FeaturePageMode) -> Unit) {
-    val entries = remember { listOf(FeatureMainEntry(
-        titleRes = R.string.feature_google_messages_title,
-        iconPackages = listOf("com.google.android.apps.messaging"),
-        pageMode = FeaturePageMode.GoogleMessages,
-    ), FeatureMainEntry(
-        titleRes = R.string.global_localization_title,
-        iconPackages = listOf("com.android.settings"),
-        pageMode = FeaturePageMode.GlobalLocalization,
-    )) }
+    val entries = remember { moreMainEntries() }
     ClassicMainEntryList(entries = entries, onOpen = onOpen)
 }
+
+private fun moreMainEntries(): List<FeatureMainEntry> = listOf(FeatureMainEntry(
+    titleRes = R.string.feature_google_messages_title,
+    iconPackages = listOf("com.google.android.apps.messaging"),
+    pageMode = FeaturePageMode.GoogleMessages,
+), FeatureMainEntry(
+    titleRes = R.string.global_localization_title,
+    iconPackages = listOf("com.android.settings"),
+    pageMode = FeaturePageMode.GlobalLocalization,
+))
 
 @Composable
 private fun ClassicMainEntryList(

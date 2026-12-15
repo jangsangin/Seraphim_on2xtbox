@@ -27,6 +27,9 @@ import com.mi.onextbox.ui.screens.enabledFeatureEntries
 import com.mi.onextbox.ui.screens.featureRestartPackages
 import com.mi.onextbox.ui.screens.LauncherFeatureItems
 import com.mi.onextbox.ui.screens.featurePageTitle
+import com.mi.onextbox.ui.screens.FeatureNavEntry
+import com.mi.onextbox.ui.screens.featureNavChildren
+import com.mi.onextbox.ui.screens.featureNavMain
 import com.mi.onextbox.ui.screens.folderTileSizeLabel
 import com.mi.onextbox.ui.screens.oxygen15DesktopIconTitles
 import com.mi.onextbox.ui.screens.railIconLabel
@@ -47,7 +50,7 @@ internal sealed interface SettingsAddonRow {
                       val special: Pair<Int, String>? = null, val enabled: Boolean = true,
                       val step: Int = 1, val divisor: Int = 1, val trim: Boolean = false, val reset: Int? = null,
                       val labels: List<String>? = null) : SettingsAddonRow
-    data class Page(val target: String, val title: String, val summary: String) : SettingsAddonRow
+    data class Page(val target: String, val title: String, val summary: String, val icons: List<String> = emptyList()) : SettingsAddonRow
     data class Link(val title: String, val summary: String, val intent: Intent) : SettingsAddonRow
     data class Action(val key: String, val title: String, val summary: String, val confirm: String? = null) : SettingsAddonRow
     data class Info(val title: String, val summary: String) : SettingsAddonRow
@@ -187,6 +190,7 @@ internal object SettingsAddonPages {
             is SettingsAddonRow.Page -> {
                 putString(C.TYPE, C.TYPE_PAGE); putString(C.TARGET, row.target); putString(C.TITLE, row.title)
                 putString(C.SUMMARY, row.summary)
+                if (row.icons.isNotEmpty()) putStringArray(C.ICONS, row.icons.toTypedArray())
             }
             is SettingsAddonRow.Link -> {
                 putString(C.TYPE, C.TYPE_LINK); putString(C.TITLE, row.title); putString(C.SUMMARY, row.summary)
@@ -224,34 +228,44 @@ internal object SettingsAddonPages {
      * Section per target app (시스템 UI, 시스템 런처, 안드로이드 시스템 …), and under it each app feature page that
      * has something turned on. A page opens with all of its options, not only the ones that are on.
      */
+    /**
+     * Same as the app's 기능 screen: its grid entries in order (with the same app icons) as a list, then the
+     * COUI / 도구 / 더보기 rows. Each opens the same page the app opens.
+     */
     private fun main(context: Context): List<SettingsAddonRow> {
-        val groups = sortedMapOf<FeaturePageMode, MutableList<SettingsAddonRow>>(compareBy { it.ordinal })
-        // Every feature page of the app, not only the ones with something turned on.
-        val active = activePages(context)
-        val version = FeatureCatalogPreference.current(context).adaptation
-        val all = (version?.let { enabledFeatureEntries(it) }.orEmpty()).groupBy { it.page }.toSortedMap(compareBy { it.ordinal })
-        all.forEach { (mode, entries) ->
-            val on = active[mode].orEmpty()
-            groups.getOrPut(EnabledFeatureCatalog.group(mode)) { mutableListOf() } += SettingsAddonRow.Page(
-                C.PAGE_ENABLED_PREFIX + mode.name, featurePageTitle(context, mode),
-                if (on.isNotEmpty()) pageSummary(context, on)
-                else context.getString(R.string.enabled_features_group_count, entries.distinctBy { it.title }.size))
+        val version = FeatureCatalogPreference.current(context).adaptation ?: SystemAdaptationVersion.ColorOs17
+        val (entries, auxiliary) = featureNavMain(version)
+        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(context.getString(R.string.tab_features)))
+        rows += entries.map { navRow(context, it) }
+        if (auxiliary.isNotEmpty()) {
+            rows += SettingsAddonRow.Category("")
+            rows += auxiliary.map { SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + it.name, featurePageTitle(context, it), "") }
         }
-        // NotiPanel runs inside the app and is not in the feature inventory.
-        groups.getOrPut(FeaturePageMode.NotiPanel) { mutableListOf() } += SettingsAddonRow.Page(
-            C.PAGE_ENABLED_PREFIX + FeaturePageMode.NotiPanel.name, title(context, C.PAGE_NOTI_PANEL),
-            context.getString(if (Prefs.enabled(context)) R.string.np_state_on else R.string.np_state_off))
-        val rows = mutableListOf<SettingsAddonRow>()
-        if (groups.isEmpty()) {
-            rows += SettingsAddonRow.Category(context.getString(R.string.enabled_features_title))
-            rows += SettingsAddonRow.Info(context.getString(R.string.enabled_features_empty), "")
-        }
-        groups.forEach { (group, pages) ->
-            rows += SettingsAddonRow.Category(featurePageTitle(context, group))
-            rows += pages
-        }
-        AppLogStore.i(TAG, "Add-on main: ${groups.map { (group, pages) -> "${group.name}=${pages.size}" }}")
+        AppLogStore.i(TAG, "Add-on main: ${entries.size} pages + ${auxiliary.map { it.name }}")
         return rows + mainModule(context)
+    }
+
+    private fun navRow(context: Context, entry: FeatureNavEntry): SettingsAddonRow.Page {
+        // The app titles the installer entry by what is installed; featurePageTitle does the same.
+        val title = if (entry.page == FeaturePageMode.AppInstaller) featurePageTitle(context, entry.page) else context.getString(entry.title)
+        return SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + entry.page.name, title,
+            if (entry.summary == 0) "" else context.getString(entry.summary),
+            entry.iconPackages.ifEmpty { if (entry.summary == 0) listOf(C.MODULE_ICON) else emptyList() })
+    }
+
+    /** Rows in an app page that open a further page (the arrow rows), by the page they sit on. */
+    private fun subPages(context: Context, mode: FeaturePageMode): List<FeaturePageMode> = when (mode) {
+        FeaturePageMode.Coui -> if (FeatureCatalogPreference.current(context).adaptation == SystemAdaptationVersion.ColorOs17)
+            listOf(FeaturePageMode.SoftLightGlass) else emptyList()
+        FeaturePageMode.SoftLightGlass -> listOf(FeaturePageMode.LiquidGlass)
+        FeaturePageMode.AndroidSystem -> listOf(FeaturePageMode.SideKey)
+        FeaturePageMode.SystemUiFluidCloud -> listOf(FeaturePageMode.SystemUiFluidCloudMediaBlacklist)
+        FeaturePageMode.SystemUiStatusBarLayout -> listOf(FeaturePageMode.SystemUiIconOrder)
+        FeaturePageMode.SystemUiNotificationCenter -> listOf(FeaturePageMode.NotificationRemoval)
+        FeaturePageMode.DesktopRecent -> listOf(FeaturePageMode.DesktopHiddenApps)
+        FeaturePageMode.GlobalLocalization -> listOf(FeaturePageMode.GlobalNetwork, FeaturePageMode.GlobalSpoofing)
+        FeaturePageMode.Esim -> listOf(FeaturePageMode.EsimDiagnostics)
+        else -> emptyList()
     }
 
     /** Names of the turned-on features, like the stock summaries under a jump row. */
@@ -270,7 +284,10 @@ internal object SettingsAddonPages {
 
     /** All options of one app feature page; pages with add-on editors use them for their extra settings. */
     private fun featurePage(context: Context, mode: FeaturePageMode): List<SettingsAddonRow> {
-        val rows = when (mode) {
+        val version = FeatureCatalogPreference.current(context).adaptation ?: SystemAdaptationVersion.ColorOs17
+        // Pages that are only a list of further pages in the app (시스템 런처, 시스템 UI, 설정 …) are the same list here.
+        featureNavChildren(mode, version)?.let { children -> return children.map { navRow(context, it) } }
+        val options = when (mode) {
             FeaturePageMode.SystemUiControlCenter -> pageOptions(context, mode, skip = setOf(R.string.control_centre_grid_title)) +
                 qsCorners(context) + percentage(context, QS_PCT) + controlCentre(context)
             FeaturePageMode.SystemUiVolume -> pageOptions(context, mode) + percentage(context, SIDE_PCT)
@@ -296,7 +313,11 @@ internal object SettingsAddonPages {
             FeaturePageMode.NotiPanel -> return notiPanel(context)
             else -> pageOptions(context, mode)
         }
-        return rows + systemCustomization(context, mode) + SettingsAddonRow.Info("", context.getString(R.string.settings_addon_enabled_notice))
+        val links = subPages(context, mode).map { SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + it.name, featurePageTitle(context, it), "") }
+        val rows = options + systemCustomization(context, mode) + links
+        // A page whose editor lives only in the app (lists, pickers) opens the app instead of showing nothing.
+        val open = if (rows.none { it !is SettingsAddonRow.Category }) mainModule(context).drop(1) else emptyList()
+        return rows + open + SettingsAddonRow.Info("", context.getString(R.string.settings_addon_enabled_notice))
     }
 
     /** Every option of the page from the app's feature inventory, on or off, with its current state. */
