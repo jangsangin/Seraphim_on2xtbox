@@ -183,7 +183,7 @@ internal object SettingsAddonHost {
                 C.TYPE_SWITCH -> create(switchClasses, loader, context)
                 C.TYPE_CHOICE -> create(choiceClasses, loader, context)
                 C.TYPE_SLIDER -> create(infoClasses, loader, context)
-                C.TYPE_PAGE, C.TYPE_LINK, C.TYPE_ACTION -> create(jumpClasses, loader, context)
+                C.TYPE_PAGE, C.TYPE_LINK, C.TYPE_ACTION, C.TYPE_INPUT, C.TYPE_COLOR -> create(jumpClasses, loader, context)
                 C.TYPE_INFO -> create(infoClasses, loader, context)
                 else -> null
             } ?: continue
@@ -269,11 +269,99 @@ internal object SettingsAddonHost {
     private fun confirmScope(fragment: Any, loader: ClassLoader, state: PageState) {
         val scope = state.scope ?: return
         val context = call(fragment, "getContext") as? Context ?: return
-        AlertDialog.Builder(context)
-            .setTitle(scope.getString(C.SCOPE_TITLE)).setMessage(scope.getString(C.SCOPE_MESSAGE))
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(scope.getString(C.SCOPE_LABEL)) { _: DialogInterface, _: Int -> action(fragment, loader, context, scope.getString(C.SCOPE)!!) }
+        // Same dialog as the app: message with the scope apps, a "기기 전체 재부팅" box, 취소 / 다시 시작.
+        val reboot = scope.getString(C.SCOPE_REBOOT_LABEL)?.let { label -> stockCheck(context, loader, label) }
+        val frame = reboot?.first
+        StockDialog(context, loader).title(scope.getString(C.SCOPE_TITLE)).message(scope.getString(C.SCOPE_MESSAGE)).view(frame)
+            .negative(context.getString(android.R.string.cancel), null)
+            .positive(scope.getString(C.SCOPE_LABEL).orEmpty()) {
+                val key = if (reboot?.second?.invoke() == true) scope.getString(C.SCOPE_REBOOT) else scope.getString(C.SCOPE)
+                key?.let { action(fragment, loader, context, it) }
+            }
             .show()
+    }
+
+    /** Settings' COUIEditText (the stock rounded input), else a plain EditText. */
+    private fun stockEditText(context: Context, loader: ClassLoader): android.widget.EditText =
+        ModernReflect.findClassIfExists("com.coui.appcompat.edittext.COUIEditText", loader)
+            ?.let { runCatching { it.getConstructor(Context::class.java).newInstance(context) as android.widget.EditText }.getOrNull() }
+            ?: android.widget.EditText(context)
+
+    /**
+     * A stock COUI check box with its label, padded like the app's "기기 전체 재부팅" row. Returns the view and a
+     * reader for its state.
+     */
+    private fun stockCheck(context: Context, loader: ClassLoader, label: String): Pair<View, () -> Boolean> {
+        val density = context.resources.displayMetrics.density
+        val box = ModernReflect.findClassIfExists("com.coui.appcompat.checkbox.COUICheckBox", loader)
+            ?.let { runCatching { it.getConstructor(Context::class.java).newInstance(context) as View }.getOrNull() }
+        val row = android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding((24 * density).toInt(), (8 * density).toInt(), (24 * density).toInt(), (8 * density).toInt())
+        }
+        if (box == null) {
+            val plain = android.widget.CheckBox(context).apply { text = label }
+            row.addView(plain)
+            return row to { plain.isChecked }
+        }
+        val text = android.widget.TextView(context).apply {
+            this.text = label
+            setPadding((12 * density).toInt(), 0, 0, 0)
+            val colors = context.obtainStyledAttributes(intArrayOf(android.R.attr.textColorSecondary))
+            try { colors.getColorStateList(0)?.let(::setTextColor) } finally { colors.recycle() }
+        }
+        row.addView(box)
+        row.addView(text)
+        fun checked(): Boolean = (box as? android.widget.CompoundButton)?.isChecked
+            ?: runCatching { box.javaClass.getMethod("getState").invoke(box) as Int != 0 }.getOrDefault(false)
+        fun toggle() {
+            if (box is android.widget.CompoundButton) box.toggle()
+            else runCatching { box.javaClass.getMethod("setState", Int::class.javaPrimitiveType).invoke(box, if (checked()) 0 else 2) }
+        }
+        row.setOnClickListener { toggle() }
+        if (box !is android.widget.CompoundButton) box.setOnClickListener { toggle() }
+        return row to ::checked
+    }
+
+    /**
+     * Dialogs in the Settings process use the stock COUI dialog (the app's look: rounded glass panel at the bottom,
+     * pill buttons). Settings' own COUIAlertDialogBuilder is built by reflection; the plain Android dialog is only a
+     * fallback, since in Settings' theme it showed as a bare white box without buttons.
+     */
+    private class StockDialog(private val context: Context, loader: ClassLoader) {
+        private val builder: Any
+        private val stock: Boolean
+        init {
+            val type = listOf("com.coui.appcompat.dialog.COUIAlertDialogBuilder", "androidx.appcompat.app.AlertDialog\$Builder")
+                .firstNotNullOfOrNull { ModernReflect.findClassIfExists(it, loader) }
+            val style = listOf("COUIAlertDialog_Bottom", "COUIAlertDialog_BottomAssignment", "COUIAlertDialog_Center")
+                .map { context.resources.getIdentifier(it, "style", context.packageName) }.firstOrNull { it != 0 }
+            val created = type?.let { t ->
+                runCatching { if (style != null) t.getConstructor(Context::class.java, Int::class.javaPrimitiveType).newInstance(context, style) else null }
+                    .getOrNull() ?: runCatching { t.getConstructor(Context::class.java).newInstance(context) }.getOrNull()
+            }
+            stock = created != null
+            builder = created ?: AlertDialog.Builder(context)
+            HookLog.i(TAG, "Add-on dialog: ${builder.javaClass.name} style=$style")
+        }
+        private fun invoke(name: String, vararg args: Any?): StockDialog {
+            val method = builder.javaClass.methods.firstOrNull { m -> m.name == name && m.parameterTypes.size == args.size &&
+                m.parameterTypes.zip(args).all { (p, a) -> a == null || p.isInstance(a) || (p == CharSequence::class.java && a is String) } }
+            runCatching { method?.invoke(builder, *args) }.onFailure { HookLog.w(TAG, "Dialog $name failed", it) }
+            return this
+        }
+        fun title(text: String?) = invoke("setTitle", text as CharSequence?)
+        fun message(text: String?) = invoke("setMessage", text as CharSequence?)
+        fun view(view: View?) = if (view == null) this else invoke("setView", view)
+        fun positive(label: String, run: () -> Unit) =
+            invoke("setPositiveButton", label as CharSequence, DialogInterface.OnClickListener { _, _ -> run() })
+        fun negative(label: String, run: (() -> Unit)?) =
+            invoke("setNegativeButton", label as CharSequence, DialogInterface.OnClickListener { _, _ -> run?.invoke() })
+        fun singleChoice(labels: Array<String>, checked: Int, pick: (DialogInterface, Int) -> Unit) =
+            invoke("setSingleChoiceItems", labels.map { it as CharSequence }.toTypedArray(), checked,
+                DialogInterface.OnClickListener { dialog, which -> pick(dialog, which) })
+        fun show() { invoke("show") }
     }
 
     /** Fallback when the title bar takes no menu: the same button as the first row of the page. */
@@ -343,6 +431,10 @@ internal object SettingsAddonHost {
         val title = row.getString(C.TITLE)
         title?.takeIf { it.isNotEmpty() }?.let { call(preference, "setTitle", it) }
         row.getString(C.SUMMARY)?.takeIf { it.isNotEmpty() }?.let { call(preference, "setSummary", it) }
+        // Page rows (app icons in the 기능 list) and app-picker switches carry the app's icon.
+        row.getStringArray(C.ICONS)?.let { packages -> pageIcon(context, packages)?.let {
+            runCatching { call(preference, "setIcon", it) }.onFailure { e -> HookLog.w(TAG, "Row icon not set", e) }
+        } }
         when (row.getString(C.TYPE)) {
             C.TYPE_SWITCH -> {
                 call(preference, "setChecked", row.getBoolean(C.VALUE))
@@ -379,9 +471,26 @@ internal object SettingsAddonHost {
             C.TYPE_PAGE -> {
                 val target = row.getString(C.TARGET) ?: return
                 intent(loader, target, title.orEmpty())?.let { call(preference, "setIntent", it) }
-                row.getStringArray(C.ICONS)?.let { packages -> pageIcon(context, packages)?.let {
-                    runCatching { call(preference, "setIcon", it) }.onFailure { e -> HookLog.w(TAG, "Page icon not set", e) }
-                } }
+            }
+            C.TYPE_INPUT -> onClick(preference, loader) {
+                val field = stockEditText(context, loader).apply {
+                    setText(row.getString(C.VALUE).orEmpty())
+                    hint = row.getString(C.HINT)
+                    setSingleLine()
+                    setSelection(text.length)
+                }
+                val pad = (24 * context.resources.displayMetrics.density).toInt()
+                val frame = android.widget.FrameLayout(context).apply { setPadding(pad, pad / 2, pad, 0); addView(field) }
+                StockDialog(context, loader).title(title).view(frame)
+                    .negative(context.getString(android.R.string.cancel), null)
+                    .positive(context.getString(android.R.string.ok)) {
+                        change(fragment, loader, context, row.getString(C.KEY)!!, field.text.toString())
+                    }
+                    .show()
+            }
+            C.TYPE_COLOR -> {
+                colorSwatch(context, row.getString(C.VALUE))?.let { runCatching { call(preference, "setIcon", it) } }
+                onClick(preference, loader) { pickColor(fragment, loader, context, row, title) }
             }
             C.TYPE_LINK -> {
                 @Suppress("DEPRECATION")
@@ -390,14 +499,52 @@ internal object SettingsAddonHost {
             C.TYPE_ACTION -> onClick(preference, loader) {
                 val run = { action(fragment, loader, context, row.getString(C.KEY)!!) }
                 val confirm = row.getString(C.CONFIRM)
-                if (confirm == null) run() else AlertDialog.Builder(context)
-                    .setTitle(title).setMessage(confirm)
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(android.R.string.ok) { _: DialogInterface, _: Int -> run() }
+                if (confirm == null) run() else StockDialog(context, loader).title(title).message(confirm)
+                    .negative(context.getString(android.R.string.cancel), null)
+                    .positive(context.getString(android.R.string.ok)) { run() }
                     .show()
             }
             C.TYPE_INFO -> call(preference, "setSelectable", false)
         }
+    }
+
+    /** Round swatch of a #AARRGGBB colour, sized like a row icon; null when the row uses the default colour. */
+    private fun colorSwatch(context: Context, value: String?): android.graphics.drawable.Drawable? {
+        val color = value?.takeIf { it.isNotEmpty() }?.let { runCatching { android.graphics.Color.parseColor(it) }.getOrNull() } ?: return null
+        val size = (24 * context.resources.displayMetrics.density).toInt()
+        return android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(color)
+            setStroke((context.resources.displayMetrics.density).toInt().coerceAtLeast(1), 0x33000000)
+            setSize(size, size)
+        }
+    }
+
+    /** The app's colour choices as a stock list dialog; "직접 입력" asks for a hex value. */
+    private fun pickColor(fragment: Any, loader: ClassLoader, context: Context, row: Bundle, title: String?) {
+        val labels = row.getStringArray(C.LABELS) ?: return
+        val values = row.getStringArray(C.VALUES) ?: return
+        val key = row.getString(C.KEY) ?: return
+        StockDialog(context, loader).title(title)
+            .singleChoice(labels, values.indexOf(row.getString(C.VALUE).orEmpty())) { dialog, which ->
+                dialog.dismiss()
+                val value = values[which]
+                if (value != C.COLOR_CUSTOM) { change(fragment, loader, context, key, value); return@singleChoice }
+                val field = stockEditText(context, loader).apply {
+                    setText(row.getString(C.VALUE).orEmpty().ifEmpty { "#FF" })
+                    hint = "#AARRGGBB"
+                    setSingleLine()
+                    setSelection(text.length)
+                }
+                val pad = (24 * context.resources.displayMetrics.density).toInt()
+                val frame = android.widget.FrameLayout(context).apply { setPadding(pad, pad / 2, pad, 0); addView(field) }
+                StockDialog(context, loader).title(labels[which]).view(frame)
+                    .negative(context.getString(android.R.string.cancel), null)
+                    .positive(context.getString(android.R.string.ok)) { change(fragment, loader, context, key, field.text.toString().trim()) }
+                    .show()
+            }
+            .negative(context.getString(android.R.string.cancel), null)
+            .show()
     }
 
     /** COUIMenuPreference shows the chosen label as its "assignment"; plain ListPreference uses the summary. */

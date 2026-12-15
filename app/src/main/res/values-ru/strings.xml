@@ -2607,6 +2607,7 @@
     <string name="settings_addon_features">Функции</string>
     <string name="settings_addon_module">Модуль</string>
     <string name="settings_addon_open_app">Открыть приложение ONextBox</string>
+    <string name="settings_addon_color_custom">Свой цвет</string>
     <string name="settings_addon_open_app_summary">Остальные функции и настройки модуля</string>
     <string name="settings_addon_noti_panel_open_app">Сохранено. Откройте приложение ONextBox один раз, чтобы запустить NotiPanel</string>
     <string name="settings_addon_enabled_notice">Переключайте параметры здесь; параметры со своими редакторами открываются в приложении ONextBox. Для применения нажмите кнопку перезапуска вверху справа</string>

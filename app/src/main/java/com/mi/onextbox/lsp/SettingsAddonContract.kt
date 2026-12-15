@@ -77,5 +77,14 @@ internal object SettingsAddonContract {
     const val TYPE_LINK = "link"
     const val TYPE_ACTION = "action"
     const val TYPE_INFO = "info"
-    val types = setOf(TYPE_CATEGORY, TYPE_SWITCH, TYPE_CHOICE, TYPE_SLIDER, TYPE_PAGE, TYPE_LINK, TYPE_ACTION, TYPE_INFO)
+    /** A text row: tapping opens a stock dialog with a text field (VALUE = current text, HINT = placeholder). */
+    const val TYPE_INPUT = "input"
+    /** A colour row: swatch icon; tapping lists LABELS/VALUES (#AARRGGBB, "" = default, COLOR_CUSTOM = type a hex). */
+    const val TYPE_COLOR = "color"
+    const val HINT = "hint"
+    /** Label of the "reboot the whole device" box in the scope dialog; ticking it runs SCOPE_REBOOT instead. */
+    const val SCOPE_REBOOT_LABEL = "scope_reboot_label"
+    const val SCOPE_REBOOT = "scope_reboot"
+    const val COLOR_CUSTOM = "custom"
+    val types = setOf(TYPE_CATEGORY, TYPE_SWITCH, TYPE_CHOICE, TYPE_SLIDER, TYPE_PAGE, TYPE_LINK, TYPE_ACTION, TYPE_INFO, TYPE_INPUT, TYPE_COLOR)
 }

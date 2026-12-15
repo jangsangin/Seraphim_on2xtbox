@@ -19,6 +19,10 @@ import com.mi.onextbox.notipanel.PermissionFixer
 import com.mi.onextbox.notipanel.Prefs
 import com.mi.onextbox.ui.common.FeatureCatalogPreference
 import com.mi.onextbox.ui.common.restartScopePackages
+import com.mi.onextbox.ui.common.AssistantScreenOption
+import com.mi.onextbox.ui.common.applyAssistantScreenOption
+import com.mi.onextbox.ui.common.queryAssistantScreenOption
+import com.mi.onextbox.ui.screens.ColorOs16FeaturePolicy
 import com.mi.onextbox.ui.screens.EnabledFeatureActions
 import com.mi.onextbox.ui.screens.EnabledFeatureCatalog
 import com.mi.onextbox.ui.screens.FeaturePageMode
@@ -43,7 +47,13 @@ import kotlinx.coroutines.runBlocking
 /** One row of an add-on page; SettingsAddonHost maps each type to a stock COUI preference. */
 internal sealed interface SettingsAddonRow {
     data class Category(val title: String) : SettingsAddonRow
-    data class Switch(val key: String, val title: String, val summary: String, val checked: Boolean, val enabled: Boolean = true) : SettingsAddonRow
+    data class Switch(val key: String, val title: String, val summary: String, val checked: Boolean, val enabled: Boolean = true,
+                      val icons: List<String> = emptyList()) : SettingsAddonRow
+    /** Text field in a stock COUI dialog. */
+    data class Input(val key: String, val title: String, val summary: String, val value: String, val hint: String = "") : SettingsAddonRow
+    /** Colour with a swatch; picks from [choices] (label to #AARRGGBB, "" = default, C.COLOR_CUSTOM = type one). */
+    data class Color(val key: String, val title: String, val summary: String, val value: String,
+                     val choices: List<Pair<String, String>>) : SettingsAddonRow
     data class Choice(val key: String, val title: String, val summary: String, val labels: List<String>, val values: List<String>, val selected: String) : SettingsAddonRow
     data class Slider(val key: String, val title: String, val summary: String, val min: Int, val max: Int, val value: Int,
                       val unit: String = "", val default: Int = value, val format: String? = null,
@@ -97,6 +107,13 @@ internal object SettingsAddonPages {
     private const val APPEARANCE = "appearance."
     private const val SB_LAYOUT = "sblayout."
     private const val MONET = "systemui.monet"
+    private const val APPS = "apps."
+    private const val APPS_ENABLED = "appsenabled."
+    private const val NOTI_REMOVE = "notiremove."
+    private const val CARRIER_ENABLED = "carrier.enabled"
+    private const val CARRIER_NAME = "carrier.name."
+    private const val ACTION_CARRIER_RESET = "carrier.reset"
+    private const val ASSISTANT = "launcher.assistant_screen"
     private const val DENSITY = "density.enabled"
     private const val DENSITY_DPI = "density.dpi"
     private const val DENSITY_KEEP = "density.keep"
@@ -126,6 +143,7 @@ internal object SettingsAddonPages {
     private const val NP_MODE = "np.mode"
     private const val NP_SHOW = "np.show"
     private const val ACTION_SCOPE = "scope:"
+    private const val ACTION_SCOPE_REBOOT = "scopereboot:"
     private const val ACTION_NP_TEST = "np.test"
     private const val ACTION_NP_FIX = "np.fix"
 
@@ -172,6 +190,8 @@ internal object SettingsAddonPages {
             scopeMode(page)?.let { mode -> scope(context, mode)?.let { message ->
                 // The page's scope (restart) button, like the refresh button on the app's feature pages.
                 putString(C.SCOPE, ACTION_SCOPE + mode.name)
+                putString(C.SCOPE_REBOOT, ACTION_SCOPE_REBOOT + mode.name)
+                putString(C.SCOPE_REBOOT_LABEL, context.getString(R.string.feature_restart_system_option))
                 putString(C.SCOPE_TITLE, context.getString(R.string.feature_restart_scope_confirm_title))
                 putString(C.SCOPE_LABEL, context.getString(R.string.feature_restart_scope_confirm_action))
                 putString(C.SCOPE_MESSAGE, message)
@@ -185,6 +205,17 @@ internal object SettingsAddonPages {
             is SettingsAddonRow.Switch -> {
                 putString(C.TYPE, C.TYPE_SWITCH); putString(C.KEY, row.key); putString(C.TITLE, row.title)
                 putString(C.SUMMARY, row.summary); putBoolean(C.VALUE, row.checked); putBoolean(C.ENABLED, row.enabled)
+                if (row.icons.isNotEmpty()) putStringArray(C.ICONS, row.icons.toTypedArray())
+            }
+            is SettingsAddonRow.Input -> {
+                putString(C.TYPE, C.TYPE_INPUT); putString(C.KEY, row.key); putString(C.TITLE, row.title)
+                putString(C.SUMMARY, row.summary); putString(C.VALUE, row.value); putString(C.HINT, row.hint)
+            }
+            is SettingsAddonRow.Color -> {
+                putString(C.TYPE, C.TYPE_COLOR); putString(C.KEY, row.key); putString(C.TITLE, row.title)
+                putString(C.SUMMARY, row.summary); putString(C.VALUE, row.value)
+                putStringArray(C.LABELS, row.choices.map { it.first }.toTypedArray())
+                putStringArray(C.VALUES, row.choices.map { it.second }.toTypedArray())
             }
             is SettingsAddonRow.Choice -> {
                 putString(C.TYPE, C.TYPE_CHOICE); putString(C.KEY, row.key); putString(C.TITLE, row.title)
@@ -338,7 +369,7 @@ internal object SettingsAddonPages {
             }
             FeaturePageMode.SystemUiStatusBarNetwork -> page(context, mode) {
                 section(R.string.carrier_name_group)
-                entry(R.string.carrier_name_title, R.string.carrier_name_summary)
+                carrierName(this)
                 section(R.string.feature_large_network_type_title)
                 if (entry(R.string.feature_large_network_type_title, R.string.feature_large_network_type_summary)) {
                     entry(R.string.feature_large_network_position_title)
@@ -494,6 +525,26 @@ internal object SettingsAddonPages {
                     section(R.string.side_key_group)
                     sub(FeaturePageMode.SideKey, R.string.side_key_title, R.string.side_key_entry_summary)
                 }
+            }
+            FeaturePageMode.DesktopHiddenApps -> appPicker(context, HIDDEN_APPS)
+            FeaturePageMode.SystemUiFluidCloudMediaBlacklist -> appPicker(context, FLUID_APPS)
+            FeaturePageMode.NotificationRemoval -> page(context, mode) {
+                listOf(LspConfig.NotificationRemovalFeature.Overlay to R.string.notification_removal_overlay,
+                    LspConfig.NotificationRemovalFeature.Vpn to R.string.notification_removal_vpn,
+                    LspConfig.NotificationRemovalFeature.DeveloperMode to R.string.notification_removal_developer,
+                    LspConfig.NotificationRemovalFeature.ExtremeRefreshRate to R.string.notification_removal_extreme_refresh_rate,
+                    LspConfig.NotificationRemovalFeature.ChargingCompleted to R.string.notification_removal_charging,
+                    LspConfig.NotificationRemovalFeature.Flashlight to R.string.notification_removal_flashlight,
+                    LspConfig.NotificationRemovalFeature.HighBatteryConsumption to R.string.notification_removal_consumption,
+                    LspConfig.NotificationRemovalFeature.HighPerformance to R.string.notification_removal_performance,
+                    LspConfig.NotificationRemovalFeature.DoNotDisturb to R.string.notification_removal_dnd,
+                    LspConfig.NotificationRemovalFeature.HotspotPowerConsumption to R.string.notification_removal_hotspot,
+                    LspConfig.NotificationRemovalFeature.MuteNotifications to R.string.notification_removal_mute,
+                    LspConfig.NotificationRemovalFeature.GtMode to R.string.notification_removal_gt,
+                ).filter { !oxygen15 || ColorOs16FeaturePolicy.isFeatureAvailable(SystemAdaptationVersion.OxygenOs15, mode, it.second) }
+                    .forEach { (feature, title) ->
+                        switch(NOTI_REMOVE + feature.name, title, LspConfig.isNotificationRemovalEnabled(context, feature))
+                    }
             }
             FeaturePageMode.SystemUiControlCenter -> page(context, mode) {
                 section(R.string.qs_tile_corner_group)
@@ -731,8 +782,12 @@ internal object SettingsAddonPages {
         val e = pageEntries(context, mode)
         val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(s(R.string.feature_group_minus_one)))
         // The -1 screen choice is written by the app's root actions; the row opens the app like the other app-only editors.
-        rows += e.row(context, R.string.event_page_tool_title, R.string.event_page_tool_summary)
-            ?: SettingsAddonRow.Link(s(R.string.event_page_tool_title), s(R.string.event_page_tool_summary), appIntent(context))
+        // AssistantScreenRow: the app applies it with root; the same call runs here.
+        val options = listOf(AssistantScreenOption.Shelf to R.string.event_shelf_option,
+            AssistantScreenOption.Disabled to R.string.event_disable_option, AssistantScreenOption.Default to R.string.event_default_option)
+        val current = runCatching { runBlocking { queryAssistantScreenOption() } }.getOrDefault(AssistantScreenOption.Default)
+        rows += SettingsAddonRow.Choice(ASSISTANT, s(R.string.event_page_tool_title), s(R.string.event_page_tool_summary),
+            options.map { s(it.second) }, options.map { it.first.name }, current.name)
         if (oxygen15) return rows
         rows += SettingsAddonRow.Category(s(R.string.launcher_group_pages))
         rows += launcherFeatures(context, LauncherFeatureItems.pages)
@@ -752,6 +807,73 @@ internal object SettingsAddonPages {
             val start = all.indexOfFirst { it is SettingsAddonRow.Category && it.title == context.getString(definition.title) }
             if (start < 0) emptyList() else all.drop(start + 1).takeWhile { it !is SettingsAddonRow.Category }
         }
+    }
+
+    private const val HIDDEN_APPS = "hidden"
+    private const val FLUID_APPS = "fluid"
+
+    /**
+     * PackageSelectionPage (숨긴 앱, 플루이드 미디어 앱): the feature switch, then every app as a switch with its icon,
+     * chosen apps first, like the app's list.
+     */
+    private fun appPicker(context: Context, list: String): List<SettingsAddonRow> {
+        fun s(id: Int) = context.getString(id)
+        val hidden = list == HIDDEN_APPS
+        val selected = if (hidden) HideRecentAppsSettings.packages(context) else FluidCloudMediaSettings.packages(context)
+        val enabled = if (hidden) HideRecentAppsSettings.enabled(context) else FluidCloudMediaSettings.isEnabled(context)
+        val apps = runCatching { com.mi.onextbox.ui.screens.ManageableAppCatalog.load(context, java.util.Locale.getDefault()) }
+            .onFailure { AppLogStore.w(TAG, "Add-on app list failed: ${it.message}") }.getOrDefault(emptyList())
+        val labels = apps.associate { it.packageName to it.label }
+        val order = (selected + apps.map { it.packageName }).distinct()
+            .sortedWith(compareBy<String>({ it !in selected }, { (labels[it] ?: it).lowercase() }))
+        val rows = mutableListOf<SettingsAddonRow>(
+            SettingsAddonRow.Switch(APPS_ENABLED + list, s(if (hidden) R.string.hide_recent_apps_title else R.string.fluid_media_blacklist_title),
+                s(if (hidden) R.string.hide_recent_apps_summary else R.string.fluid_media_blacklist_summary), enabled),
+            SettingsAddonRow.Category(context.getString(R.string.fluid_media_selected_count, selected.size)))
+        rows += order.map { pkg ->
+            SettingsAddonRow.Switch("$APPS$list.$pkg", labels[pkg] ?: pkg, pkg, pkg in selected, icons = listOf(pkg))
+        }
+        return rows
+    }
+
+    private fun setApp(context: Context, key: String, on: Boolean): SettingsAddonResult {
+        val (list, pkg) = key.removePrefix(APPS).split('.', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] }
+            ?: return SettingsAddonResult(false)
+        return when (list) {
+            HIDDEN_APPS -> ok(refresh = true) {
+                val now = HideRecentAppsSettings.packages(context)
+                HideRecentAppsSettings.setPackages(context, if (on) now + pkg else now - pkg)
+            }
+            FLUID_APPS -> ok(refresh = true) {
+                val now = FluidCloudMediaSettings.packages(context)
+                FluidCloudMediaSettings.setPackages(context, if (on) now + pkg else now - pkg)
+            }
+            else -> SettingsAddonResult(false)
+        }
+    }
+
+    /** CarrierNameSettingsGroup: switch, a text row per SIM (stock text dialog) and the reset row. */
+    private fun carrierName(builder: PageBuilder) = with(builder) {
+        val state = CarrierNameSettings.state(context)
+        used += R.string.carrier_name_title
+        rows += SettingsAddonRow.Switch(CARRIER_ENABLED, s(R.string.carrier_name_title), s(R.string.carrier_name_summary), state.enabled)
+        if (!state.enabled) return@with
+        listOf(0 to R.string.carrier_name_sim1, 1 to R.string.carrier_name_sim2).forEach { (slot, title) ->
+            rows += SettingsAddonRow.Input(CARRIER_NAME + slot, s(title), state.name(slot).ifEmpty { s(R.string.carrier_name_original) },
+                state.name(slot), s(R.string.carrier_name_original))
+        }
+        rows += SettingsAddonRow.Action(ACTION_CARRIER_RESET, s(R.string.carrier_name_reset), "")
+    }
+
+    /** SettingsColorPicker: system default, common colours, or a typed #AARRGGBB. */
+    private fun colorRow(context: Context, key: String, title: Int, color: Long?): SettingsAddonRow.Color {
+        val value = color?.let { String.format("#%08X", it) }.orEmpty()
+        val presets = listOf("#FFFFFFFF", "#FF000000", "#FF3478F6", "#FFFF453A", "#FF30D158", "#FFFFD60A", "#FFBF5AF2")
+        val choices = listOf(context.getString(R.string.custom_system_default) to "") + presets.map { it to it } +
+            (context.getString(R.string.settings_addon_color_custom) to C.COLOR_CUSTOM)
+        return SettingsAddonRow.Color(key, context.getString(title),
+            if (color == null) context.getString(R.string.feature_slider_current_default)
+            else context.getString(R.string.feature_slider_current_value, value), value, choices)
     }
 
     /** Rows in an app page that open a further page (the arrow rows), by the page they sit on. */
@@ -928,9 +1050,8 @@ internal object SettingsAddonPages {
             SettingsAddonRow.Slider(prefix + "size", context.getString(R.string.qs_slider_percentage_size), "",
                 QsSliderPercentageRules.MIN_SIZE_SP, QsSliderPercentageRules.MAX_SIZE_SP, state.sizeSp, " sp",
                 QsSliderPercentageRules.DEFAULT_SIZE_SP, currentValue(context)),
-            // The colour picker has no stock Settings counterpart; it stays in the app.
-            SettingsAddonRow.Link(context.getString(R.string.qs_slider_percentage_color),
-                state.color?.let { String.format("#%08X", it) } ?: context.getString(R.string.settings_addon_open_app), appIntent(context)),
+            // SettingsColorPicker → stock single-choice dialog with a typed-hex option.
+            colorRow(context, prefix + "color", R.string.qs_slider_percentage_color, state.color),
             SettingsAddonRow.Slider(prefix + "offset", context.getString(R.string.qs_slider_percentage_offset), "",
                 0, 100, state.offset, "%", QsSliderPercentageRules.DEFAULT_OFFSET, currentValue(context)),
         )
@@ -1317,6 +1438,16 @@ internal object SettingsAddonPages {
         if (id == 0) null else Math.round(resources.getDimension(id) / resources.displayMetrics.density)
     }.getOrNull()
 
+    private fun setPercentageColor(context: Context, key: String, value: String): SettingsAddonResult {
+        val color = if (value.isEmpty()) null
+            else runCatching { android.graphics.Color.parseColor(value).toLong() and 0xFFFFFFFFL }.getOrNull() ?: return SettingsAddonResult(false)
+        return if (key.startsWith(SIDE_PCT)) ok(refresh = true) {
+            SideVolumePercentageSettings.save(context, SideVolumePercentageSettings.COLOR, SideVolumePercentageSettings.state(context).copy(color = color))
+        } else ok(refresh = true) {
+            QsSliderPercentageSettings.save(context, QsSliderPercentageSettings.COLOR, QsSliderPercentageSettings.state(context).copy(color = color))
+        }
+    }
+
     private fun setPercentage(context: Context, key: String, value: Int): SettingsAddonResult {
         val side = key.startsWith(SIDE_PCT)
         val field = key.substringAfter('.')
@@ -1491,6 +1622,23 @@ internal object SettingsAddonPages {
                 if (dpi < 0) com.mi.onextbox.boot.DisplayDensity.restore(context) else com.mi.onextbox.boot.DisplayDensity.set(context, dpi)
             }
             key == DENSITY_KEEP -> ok { com.mi.onextbox.boot.DisplayDensity.keep(context, value as Boolean) }
+            key.startsWith(APPS_ENABLED) -> when (key.removePrefix(APPS_ENABLED)) {
+                HIDDEN_APPS -> ok(refresh = true) { HideRecentAppsSettings.setEnabled(context, value as Boolean) }
+                FLUID_APPS -> ok(refresh = true) { FluidCloudMediaSettings.setEnabled(context, value as Boolean) }
+                else -> SettingsAddonResult(false)
+            }
+            key.startsWith(APPS) -> setApp(context, key, value as Boolean)
+            key.startsWith(NOTI_REMOVE) -> LspConfig.NotificationRemovalFeature.entries.firstOrNull { NOTI_REMOVE + it.name == key }
+                ?.let { feature -> ok { LspConfig.setNotificationRemovalEnabled(context, feature, value as Boolean) } } ?: SettingsAddonResult(false)
+            key == CARRIER_ENABLED -> ok(refresh = true) { CarrierNameSettings.setEnabled(context, value as Boolean) }
+            key.startsWith(CARRIER_NAME) -> ok(refresh = true) {
+                CarrierNameSettings.setName(context, key.removePrefix(CARRIER_NAME).toInt(), value as String)
+            }
+            key == ASSISTANT -> AssistantScreenOption.entries.firstOrNull { it.name == value }?.let { option ->
+                val result = runBlocking { applyAssistantScreenOption(option) }
+                SettingsAddonResult(result.success, if (result.success) null else result.detail, refresh = true)
+            } ?: SettingsAddonResult(false)
+            (key.startsWith(QS_PCT) || key.startsWith(SIDE_PCT)) && key.endsWith(".color") -> setPercentageColor(context, key, value as String)
             key.startsWith(APPEARANCE) -> {
                 val option = SystemUiAppearance.entries.firstOrNull { APPEARANCE + it.name == key } ?: return SettingsAddonResult(false)
                 val v = when (value) { is Boolean -> if (value) 1 else 0; is Int -> value; else -> return SettingsAddonResult(false) }
@@ -1626,6 +1774,11 @@ internal object SettingsAddonPages {
 
     fun action(context: Context, key: String): SettingsAddonResult {
         AppLogStore.i(TAG, "action $key")
+        if (key.startsWith(ACTION_SCOPE_REBOOT)) {
+            // The app's "기기 전체 재부팅" box: reboot instead of restarting the scope apps.
+            val mode = FeaturePageMode.entries.firstOrNull { it.name == key.removePrefix(ACTION_SCOPE_REBOOT) } ?: return SettingsAddonResult(false)
+            return restart(context, scopePackages(context, mode).orEmpty(), reboot = true)
+        }
         if (key.startsWith(ACTION_SCOPE)) {
             val mode = FeaturePageMode.entries.firstOrNull { it.name == key.removePrefix(ACTION_SCOPE) } ?: return SettingsAddonResult(false)
             val packages = scopePackages(context, mode) ?: return SettingsAddonResult(false,
@@ -1633,6 +1786,7 @@ internal object SettingsAddonPages {
             return restart(context, packages, reboot = mode == FeaturePageMode.CorePatch || FeatureRestartPlan(packages).requiresDeviceReboot)
         }
         return when (key) {
+            ACTION_CARRIER_RESET -> ok(refresh = true) { CarrierNameSettings.resetNames(context) }
             ACTION_NP_TEST -> {
                 val service = OverlayService.instance
                 if (service == null) SettingsAddonResult(false, context.getString(R.string.np_toast_enable_first))

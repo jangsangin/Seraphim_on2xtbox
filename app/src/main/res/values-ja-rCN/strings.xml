@@ -2600,6 +2600,7 @@
     <string name="settings_addon_features">機能</string>
     <string name="settings_addon_module">モジュール</string>
     <string name="settings_addon_open_app">ONextBox アプリを開く</string>
+    <string name="settings_addon_color_custom">カスタム</string>
     <string name="settings_addon_open_app_summary">その他の機能とモジュール設定</string>
     <string name="settings_addon_noti_panel_open_app">保存しました。NotiPanel を開始するには ONextBox アプリを一度開いてください</string>
     <string name="settings_addon_enabled_notice">ここで直接オン・オフできます。専用の設定画面があるオプションは ONextBox アプリで開きます。反映するには右上の再起動ボタンを押してください</string>
