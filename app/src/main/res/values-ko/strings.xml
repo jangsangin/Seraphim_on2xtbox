@@ -2598,7 +2598,7 @@
     <string name="settings_oneplus_direct_account_summary">OnePlus 멤버십(Red Cable Club)이 계정 카드와 이동 경로를 변경하지 못하게 합니다.</string>
     <!-- Settings add-on -->
     <string name="setting_settings_home_entry_addon">설정 앱 안에서 열기 (애드온)</string>
-    <string name="setting_settings_home_entry_addon_summary">설정 첫 화면 항목을 누르면 ONextBox 화면이 시스템 설정 앱 안에서 순정 스위치로 열립니다. 지금은 제어 센터, 코어패치, 아이콘 배지, 노티패널만 있습니다</string>
+    <string name="setting_settings_home_entry_addon_summary">설정 첫 화면 항목을 누르면 지금 켜 둔 기능만 시스템 설정 앱 안에서 기능 페이지별 목록으로 열립니다</string>
     <string name="settings_addon_features">기능</string>
     <string name="settings_addon_module">모듈</string>
     <string name="settings_addon_open_app">ONextBox 앱 열기</string>

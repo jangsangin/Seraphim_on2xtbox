@@ -2596,7 +2596,7 @@
     <string name="settings_oneplus_direct_account_summary">Ngăn OnePlus Membership (Red Cable Club) thay thế thẻ tài khoản và chuyển hướng khi nhấn vào thẻ.</string>
     <!-- Settings add-on -->
     <string name="setting_settings_home_entry_addon">Mở trong Cài đặt (tiện ích)</string>
-    <string name="setting_settings_home_entry_addon_summary">Mục trong Cài đặt hệ thống mở các trang ONextBox ngay trong ứng dụng Cài đặt với công tắc gốc. Hiện có Trung tâm điều khiển, CorePatch, huy hiệu biểu tượng và NotiPanel</string>
+    <string name="setting_settings_home_entry_addon_summary">Mục trong Cài đặt hệ thống chỉ mở các tính năng bạn đã bật, liệt kê theo trang tính năng ngay trong ứng dụng Cài đặt</string>
     <string name="settings_addon_features">Tính năng</string>
     <string name="settings_addon_module">Mô-đun</string>
     <string name="settings_addon_open_app">Mở ứng dụng ONextBox</string>

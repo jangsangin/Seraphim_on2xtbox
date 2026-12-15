@@ -2596,7 +2596,7 @@
     <string name="settings_oneplus_direct_account_summary">阻止一加會員（Red Cable Club）攔截帳號卡片與跳轉</string>
     <!-- Settings add-on -->
     <string name="setting_settings_home_entry_addon">設定アプリ内で開く（アドオン）</string>
-    <string name="setting_settings_home_entry_addon_summary">システム設定トップの項目から、ONextBox の画面を設定アプリ内で標準スイッチで開きます。現在はコントロールセンター、CorePatch、アイコンバッジ、NotiPanel のみです</string>
+    <string name="setting_settings_home_entry_addon_summary">システム設定トップの項目から、オンにしている機能だけを機能ページごとの一覧で設定アプリ内に表示します</string>
     <string name="settings_addon_features">機能</string>
     <string name="settings_addon_module">モジュール</string>
     <string name="settings_addon_open_app">ONextBox アプリを開く</string>

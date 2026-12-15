@@ -175,25 +175,17 @@ internal object SettingsAddonPages {
     private fun activePages(context: Context): Map<FeaturePageMode, List<EnabledFeatureCatalog.Entry>> =
         runBlocking { EnabledFeatureCatalog.read(context) }.groupBy { it.page }.toSortedMap(compareBy { it.ordinal })
 
+    /** Only what 리노 has turned on, one page per app feature page (그대로 앱의 페이지 구분). */
     private fun main(context: Context): List<SettingsAddonRow> {
-        val active = activePages(context)
-        val modes = (pilotModes.keys + active.keys).distinct().sortedBy { it.ordinal }
-        val pages = modes.map { mode ->
-            val count = active[mode].orEmpty().size
-            val pilot = pilotModes[mode]
-            val summary = if (count > 0) context.getString(R.string.enabled_features_group_count, count)
-                else pilotSummary(context, pilot)
-            SettingsAddonRow.Page(pilot ?: (C.PAGE_ENABLED_PREFIX + mode.name), pilot?.let { title(context, it) } ?: featurePageTitle(context, mode), summary)
-        }
-        return listOf(SettingsAddonRow.Category(context.getString(R.string.settings_addon_features))) + pages + mainModule(context)
-    }
-
-    private fun pilotSummary(context: Context, page: String?): String = when (page) {
-        C.PAGE_CONTROL_CENTRE -> context.getString(R.string.control_centre_grid_title)
-        C.PAGE_CORE_PATCH -> "CorePatch N"
-        C.PAGE_BADGES -> context.getString(R.string.launcher_all_number_badge)
-        C.PAGE_NOTI_PANEL -> context.getString(R.string.np_set_enable)
-        else -> ""
+        val pages = activePages(context).map { (mode, entries) ->
+            SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + mode.name, featurePageTitle(context, mode),
+                context.getString(R.string.enabled_features_group_count, entries.size))
+        }.toMutableList<SettingsAddonRow>()
+        // NotiPanel runs inside the app and is not in the feature inventory; list it while it is on.
+        if (Prefs.enabled(context)) pages += SettingsAddonRow.Page(C.PAGE_NOTI_PANEL, title(context, C.PAGE_NOTI_PANEL),
+            context.getString(R.string.np_set_enable))
+        if (pages.isEmpty()) pages += SettingsAddonRow.Info(context.getString(R.string.enabled_features_empty), "")
+        return listOf(SettingsAddonRow.Category(context.getString(R.string.enabled_features_title))) + pages + mainModule(context)
     }
 
     /** Other turned-on features of the same app page, below the dedicated rows. */
@@ -226,6 +218,7 @@ internal object SettingsAddonPages {
     private fun entryRow(context: Context, actions: EnabledFeatureActions, entry: EnabledFeatureCatalog.Entry): SettingsAddonRow {
         val title = context.getString(entry.title)
         val detail = runCatching { EnabledFeatureCatalog.detail(context, entry.title) }.getOrDefault("")
+        directKey(entry.title)?.let { key -> return SettingsAddonRow.Switch(key, title, detail, true) }
         return if (actions.supports(entry.title)) {
             SettingsAddonRow.Switch(ENABLED + context.resources.getResourceEntryName(entry.title), title, detail, true)
         } else {
@@ -233,6 +226,13 @@ internal object SettingsAddonPages {
             SettingsAddonRow.Link(title, detail.ifBlank { context.getString(R.string.settings_addon_open_app) },
                 Intent.makeMainActivity(ComponentName(context.packageName, "${context.packageName}.MainActivity")))
         }
+    }
+
+    /** Features with their own add-on writers (control centre grid, CorePatch, icon badges). */
+    private fun directKey(title: Int): String? = when {
+        title == R.string.control_centre_grid_title -> CC_ENABLED
+        else -> CorePatchSettings.Option.entries.firstOrNull { it.title == title }?.let { CORE + it.key }
+            ?: LauncherFeatureItems.badges.firstOrNull { it.title == title }?.let { BADGE + it.feature.name }
     }
 
     private fun setEnabledFeature(context: Context, key: String, value: Boolean): SettingsAddonResult {
@@ -375,7 +375,7 @@ internal object SettingsAddonPages {
     fun set(context: Context, key: String, value: Any?): SettingsAddonResult {
         AppLogStore.i(TAG, "set $key=$value")
         return when {
-            key == CC_ENABLED -> ok { ControlCentreGridSettings.set(context, value as Boolean) }
+            key == CC_ENABLED -> ok(refresh = true) { ControlCentreGridSettings.set(context, value as Boolean) }
             key == CC_TILE_NAMES -> ok { ControlCentreGridSettings.setTileNames(context, value as Boolean) }
             key == CC_FOLDER_SIZE -> ok { ControlCentreGridSettings.setFolderTileSize(context, value as String) }
             key == CC_LOCK_ACTIONS -> ok { ControlCentreGridSettings.setLockScreenActions(context, value as Boolean) }
@@ -390,11 +390,11 @@ internal object SettingsAddonPages {
             key.startsWith(CORE) -> {
                 val option = CorePatchSettings.Option.entries.firstOrNull { CORE + it.key == key }
                     ?: return SettingsAddonResult(false)
-                ok { CorePatchSettings.set(context, option, value as Boolean) }
+                ok(refresh = true) { CorePatchSettings.set(context, option, value as Boolean) }
             }
             key.startsWith(BADGE) -> {
                 val item = badgeItems(context).firstOrNull { BADGE + it.feature.name == key } ?: return SettingsAddonResult(false)
-                ok { LspConfig.setLauncherFeatureEnabled(context, item.feature, value as Boolean) }
+                ok(refresh = true) { LspConfig.setLauncherFeatureEnabled(context, item.feature, value as Boolean) }
             }
             key.startsWith(ENABLED) -> setEnabledFeature(context, key, value as Boolean)
             key == NP_ENABLED -> setNotiPanelEnabled(context, value as Boolean)
