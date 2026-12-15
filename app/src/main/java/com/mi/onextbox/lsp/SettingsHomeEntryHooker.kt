@@ -20,12 +20,15 @@ internal object SettingsHomeEntryHooker {
     private const val ORDERS_KEY = "onextbox_home_entry_original_orders"
     private const val POSITION_META = "onextbox_entry_position"
     private const val STYLE_META = "onextbox_entry_icon_style"
+    private const val ADDON_META = "onextbox_entry_addon"
     private const val STATE_KEY = "settings:home-entry"
     private const val ROW_CLASS = "com.oplus.settings.widget.preference.SettingsSimpleJumpPreference"
     private const val CATEGORY_CLASS = "com.oplus.settings.feature.homepage.HomepageTopCategory"
     private val fragments = WeakHashMap<Any, ClassLoader>()
 
     fun hook(loader: ClassLoader) {
+        runCatching { SettingsAddonHost.hook(loader) }
+            .onFailure { HookLog.w(TAG, "Settings add-on registration failed", it) }
         HotReloadLifecycle.register(STATE_KEY,
             capture = { fragments.entries.map { (fragment, hostLoader) -> arrayOf(fragment, hostLoader) }.toTypedArray() },
             detach = { fragments.keys.toList().forEach(::remove) },
@@ -97,7 +100,8 @@ internal object SettingsHomeEntryHooker {
         if (existing != null) {
             val extras = call(existing, "getExtras") as Bundle
             if (extras.getInt(POSITION_META, -1) == options.position.value &&
-                extras.getInt(STYLE_META, -1) == options.iconStyle.value) {
+                extras.getInt(STYLE_META, -1) == options.iconStyle.value &&
+                extras.getBoolean(ADDON_META) == SettingsHomeEntrySettings.addonXposed()) {
                 SettingsHomeGroupSpacing.apply(fragment)
                 return
             }
@@ -137,7 +141,10 @@ internal object SettingsHomeEntryHooker {
         call(row, "setLayoutResource", layout)
         call(row, "setJumpImageVisible", true)
         // The host Preference launches this explicit intent; no module callback is retained.
-        call(row, "setIntent", Intent.makeMainActivity(ComponentName(MODULE, "$MODULE.MainActivity")))
+        // Add-on mode opens ONextBox pages inside Settings; without a usable host it keeps opening the app.
+        val addon = SettingsHomeEntrySettings.addonXposed()
+        call(row, "setIntent", (if (addon) SettingsAddonHost.intent(loader, SettingsAddonContract.PAGE_MAIN, "ONextBox") else null)
+            ?: Intent.makeMainActivity(ComponentName(MODULE, "$MODULE.MainActivity")))
         val group = ModernReflect.newInstance(ModernReflect.findClass(CATEGORY_CLASS, loader), themed, null)
         call(group, "setKey", GROUP_KEY)
         call(group, "setPersistent", false)
@@ -148,6 +155,7 @@ internal object SettingsHomeEntryHooker {
             putBundle(ORDERS_KEY, orders)
             putInt(POSITION_META, options.position.value)
             putInt(STYLE_META, options.iconStyle.value)
+            putBoolean(ADDON_META, addon)
         }
         SettingsHomeEntryPlacement.attach(
             attachGroup = {

@@ -242,7 +242,7 @@ class NotiPanelContractTest {
         assertTrue(root.contains("subclass(RootRoute.FeatureNotiPanel::class)"))
         assertTrue(root.contains("entry<RootRoute.FeatureNotiPanel>"))
         val features = file("main/java/com/mi/onextbox/ui/screens/FeaturesScreen.kt").readText()
-        assertTrue(features.contains("FeaturePageMode.NotiPanel -> stringResource(R.string.np_app_name)"))
+        assertTrue(features.contains("FeaturePageMode.NotiPanel -> R.string.np_app_name"))
         assertTrue(features.contains("FeaturePageMode.NotiPanel -> NotiPanelPage()"))
         assertTrue(features.contains("pageMode = FeaturePageMode.NotiPanel,"))
         assertTrue("no scope restart for an app-side feature", features.contains("FeaturePageMode.NotiPanel -> emptyList()"))

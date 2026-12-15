@@ -105,7 +105,7 @@ internal fun ControlCentreGridRow() {
     }
 }
 
-private fun railIconLabel(icon: String): Int = when (icon) {
+internal fun railIconLabel(icon: String): Int = when (icon) {
     "heart" -> R.string.control_centre_grid_page_rail_icon_heart
     "music" -> R.string.control_centre_grid_page_rail_icon_music
     "signal" -> R.string.control_centre_grid_page_rail_icon_signal
@@ -114,7 +114,7 @@ private fun railIconLabel(icon: String): Int = when (icon) {
     else -> R.string.control_centre_grid_page_rail_icon_dot
 }
 
-private fun folderTileSizeLabel(size: String): Int = when (size) {
+internal fun folderTileSizeLabel(size: String): Int = when (size) {
     "2x1" -> R.string.control_centre_grid_folder_tile_size_2x1
     "2x2" -> R.string.control_centre_grid_folder_tile_size_2x2
     "4x1" -> R.string.control_centre_grid_folder_tile_size_4x1

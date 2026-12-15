@@ -214,6 +214,12 @@
             android:exported="true"
             android:permission="android.permission.DUMP" />
 
+        <!-- Rows and writes for ONextBox pages drawn inside the native Settings app (caller-checked). -->
+        <provider
+            android:name=".lsp.SettingsAddonProvider"
+            android:authorities="${applicationId}.settingsaddon"
+            android:exported="true" />
+
         <provider
             android:name=".lsp.NativeFiveGaProvider"
             android:authorities="${applicationId}.native5ga"

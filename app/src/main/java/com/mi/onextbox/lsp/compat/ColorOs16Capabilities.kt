@@ -184,6 +184,7 @@ internal object ColorOs16Capabilities {
         "settings_disable_adaptive_refresh_rate",
         "settings_force_app_auto_start",
         "settings_force_google_entry",
+        "settings_home_entry_addon",
         "settings_home_entry_icon_style",
         "settings_home_entry_position",
         "settings_home_hide_account",

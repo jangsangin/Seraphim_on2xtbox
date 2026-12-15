@@ -2594,4 +2594,15 @@
     <string name="setting_feature_catalog_version">Chọn phiên bản</string>
     <string name="settings_oneplus_direct_account">Ngăn chuyển hướng đến OnePlus Membership</string>
     <string name="settings_oneplus_direct_account_summary">Ngăn OnePlus Membership (Red Cable Club) thay thế thẻ tài khoản và chuyển hướng khi nhấn vào thẻ.</string>
+    <!-- Settings add-on -->
+    <string name="setting_settings_home_entry_addon">Mở trong Cài đặt (tiện ích)</string>
+    <string name="setting_settings_home_entry_addon_summary">Mục trong Cài đặt hệ thống hiện mọi trang tính năng của ONextBox, nhóm theo ứng dụng đích; mở một trang để xem mọi tùy chọn</string>
+    <string name="settings_addon_features">Tính năng</string>
+    <string name="settings_addon_module">Mô-đun</string>
+    <string name="settings_addon_open_app">Mở ứng dụng ONextBox</string>
+    <string name="settings_addon_color_custom">Tùy chỉnh</string>
+    <string name="settings_addon_filter">Bộ lọc</string>
+    <string name="settings_addon_open_app_summary">Các tính năng và cài đặt mô-đun khác</string>
+    <string name="settings_addon_noti_panel_open_app">Đã lưu. Hãy mở ứng dụng ONextBox một lần để khởi động NotiPanel</string>
+    <string name="settings_addon_enabled_notice">Bật tắt trực tiếp tại đây; tùy chọn có trang cài đặt riêng sẽ mở ứng dụng ONextBox. Nhấn nút khởi động lại ở góc trên bên phải để áp dụng</string>
 </resources>

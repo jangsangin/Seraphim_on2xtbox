@@ -750,7 +750,7 @@ internal fun StatusBarIconOrderPage() {
                     val next = value.order.toMutableList().apply { add(target, removeAt(index)) }
                     editor.save(StatusBarLayoutSettings.ORDER, value.copy(order = next)) { StatusBarLayoutSettings.saveOrder(context, next) }
                 }
-                StatusBarOrderRow("${index + 1}. ${stringResource(slotTitle(slot))}", editable && index > 0, editable && index < value.order.lastIndex,
+                StatusBarOrderRow("${index + 1}. ${stringResource(statusBarSlotTitle(slot))}", editable && index > 0, editable && index < value.order.lastIndex,
                     { move(index - 1) }, { move(index + 1) }, above, below)
             }
             if (slot == "mobile") {
@@ -780,7 +780,7 @@ internal fun StatusBarIconOrderPage() {
     }
 }
 
-private fun slotTitle(slot: String) = when (slot) {
+internal fun statusBarSlotTitle(slot: String) = when (slot) {
     "mobile" -> R.string.statusbar_icon_mobile
     "wifi" -> R.string.statusbar_icon_wifi
     "bluetooth" -> R.string.statusbar_icon_bluetooth
