@@ -78,6 +78,9 @@ internal object SettingsAddonPages {
     private const val NAV_LENGTH = "nav.length"
     private const val SPEED = "speed."
     private const val BACK = "back."
+    private const val POWER = "power."
+    private const val WALLPAPER_MOTION = "wallpaper.motion"
+    private const val AOSP_VOLUME = "aospvolume.scale"
     private const val SB_MARGIN = "sbmargin."
     private const val ACCOUNT_PERCENT = "settings.account_percent"
     private const val AOD_DARK = "aod.dark"
@@ -265,6 +268,9 @@ internal object SettingsAddonPages {
             FeaturePageMode.SystemUiStatusBarSpeed -> pageOptions(context, mode) + networkSpeed(context)
             FeaturePageMode.Aod -> pageOptions(context, mode) + aodBrightness(context)
             FeaturePageMode.SystemUiBackGesture -> backGesture(context)
+            FeaturePageMode.Wallpapers -> pageOptions(context, mode) + wallpaperMotion(context)
+            FeaturePageMode.SystemUiNative -> pageOptions(context, mode) + aospVolume(context)
+            FeaturePageMode.SystemUiStatusBarPower -> pageOptions(context, mode, skip = setOf(R.string.power_indicator_title)) + powerIndicator(context)
             FeaturePageMode.SystemUiStatusBarLayout -> pageOptions(context, mode) + statusBarMargins(context)
             FeaturePageMode.SettingsAppearance -> pageOptions(context, mode) + accountSize(context)
             FeaturePageMode.SystemUiBackGestureArea -> backGestureArea(context)
@@ -459,6 +465,78 @@ internal object SettingsAddonPages {
             ImmersiveNavigationRules.MAX_OPACITY_PERCENT, null,
             ImmersiveNavigationRules.MAX_OPACITY_PERCENT to default("${ImmersiveNavigationRules.MAX_OPACITY_PERCENT}%"))
         return rows
+    }
+
+    /** PowerIndicatorSettingsGroup: every row of the app group, in the same order. */
+    private fun powerIndicator(context: Context): List<SettingsAddonRow> {
+        val state = PowerIndicatorSettings.state(context)
+        fun s(id: Int) = context.getString(id)
+        fun choice(key: String, title: Int, summary: String, options: List<Pair<Int, String>>, selected: Int) =
+            SettingsAddonRow.Choice(POWER + key, s(title), summary, options.map { it.second }, options.map { it.first.toString() }, selected.toString())
+        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(s(R.string.power_indicator_title)),
+            SettingsAddonRow.Switch(POWER + "enabled", s(R.string.power_indicator_title), s(R.string.power_indicator_summary), state.enabled))
+        if (!state.enabled) return rows
+        rows += SettingsAddonRow.Slider(POWER + "interval", s(R.string.power_indicator_interval), "", 500, 10000, state.interval, " s", 2000,
+            step = 500, divisor = 1000)
+        rows += choice("decimals", R.string.power_indicator_precision, "", listOf(0 to "0 W", 1 to "0.0 W", 2 to "0.00 W"), state.decimals)
+        rows += choice("scale", R.string.power_indicator_scale, s(R.string.power_indicator_scale_notice), listOf(
+            0 to s(R.string.power_indicator_scale_original), 1 to s(R.string.power_indicator_scale_double), 2 to s(R.string.power_indicator_scale_half)),
+            state.scale)
+        rows += choice("source", R.string.power_indicator_source, s(R.string.power_indicator_source_notice), listOf(
+            PowerIndicatorSettings.SOURCE_ANDROID_UA to s(R.string.power_indicator_source_api),
+            PowerIndicatorSettings.SOURCE_ANDROID_MA to s(R.string.power_indicator_source_api_ma),
+            PowerIndicatorSettings.SOURCE_SYSFS_MA to s(R.string.power_indicator_source_ma),
+            PowerIndicatorSettings.SOURCE_SYSFS_UA to s(R.string.power_indicator_source_ua)), state.source)
+        rows += SettingsAddonRow.Switch(POWER + "hide_charging", s(R.string.power_indicator_hide_charging),
+            s(R.string.power_indicator_charging_notice), state.hideCharging)
+        rows += SettingsAddonRow.Switch(POWER + "only_charging", s(R.string.power_indicator_only_charging), "", state.onlyCharging)
+        rows += SettingsAddonRow.Slider(POWER + "font", s(R.string.power_indicator_font), "", 8, 16, state.fontSize, " sp", 10)
+        rows += SettingsAddonRow.Switch(POWER + "follow_font_weight", s(R.string.power_indicator_follow_font_weight), "", state.followFontWeight)
+        rows += SettingsAddonRow.Switch(POWER + "hide_discharge_sign", s(R.string.power_indicator_hide_discharge_sign), "", state.hideDischargeSign)
+        rows += SettingsAddonRow.Switch(POWER + "show_temperature", s(R.string.power_indicator_temperature),
+            s(R.string.power_indicator_temperature_summary), state.showTemperature)
+        if (state.showTemperature) rows += choice("temperature_unit", R.string.power_indicator_temperature_unit, "", listOf(
+            0 to s(R.string.power_indicator_temperature_celsius), 1 to s(R.string.power_indicator_temperature_fahrenheit)), state.temperatureUnit)
+        return rows
+    }
+
+    /** WallpaperMotionGroup: tilt sensitivity 50–200 %, step 5, reset 100. */
+    private fun wallpaperMotion(context: Context): List<SettingsAddonRow> {
+        if (!WallpaperMotionSettings.enabled(context)) return emptyList()
+        return listOf(SettingsAddonRow.Category(context.getString(R.string.wallpaper_motion_title)),
+            SettingsAddonRow.Slider(WALLPAPER_MOTION, context.getString(R.string.wallpaper_motion_amount), "", 50, 200,
+                WallpaperMotionSettings.amount(context), "%", 100, step = 5))
+    }
+
+    /** AospVolumeSettingsRow: panel scale 50–150 %, step 5, reset 100. */
+    private fun aospVolume(context: Context): List<SettingsAddonRow> {
+        if (!AospVolumeSettings.enabled(context)) return emptyList()
+        return listOf(SettingsAddonRow.Category(context.getString(R.string.feature_aosp_volume_title)),
+            SettingsAddonRow.Slider(AOSP_VOLUME, context.getString(R.string.feature_aosp_volume_scale), "", 50, 150,
+                AospVolumeSettings.scale(context), "", 100, context.getString(R.string.feature_aosp_volume_scale_value), step = 5))
+    }
+
+    private fun setPower(context: Context, field: String, value: Any?): SettingsAddonResult {
+        val state = PowerIndicatorSettings.state(context)
+        val b = value as? Boolean
+        val i = (value as? Int) ?: (value as? String)?.toIntOrNull()
+        val next = when (field) {
+            "enabled" -> state.copy(enabled = b ?: return SettingsAddonResult(false))
+            "interval" -> state.copy(interval = i ?: return SettingsAddonResult(false))
+            "decimals" -> state.copy(decimals = i ?: return SettingsAddonResult(false))
+            "scale" -> state.copy(scale = i ?: return SettingsAddonResult(false))
+            "source" -> state.copy(source = i ?: return SettingsAddonResult(false))
+            // The two charging switches exclude each other, as on the app page.
+            "hide_charging" -> (b ?: return SettingsAddonResult(false)).let { state.copy(hideCharging = it, onlyCharging = if (it) false else state.onlyCharging) }
+            "only_charging" -> (b ?: return SettingsAddonResult(false)).let { state.copy(onlyCharging = it, hideCharging = if (it) false else state.hideCharging) }
+            "font" -> state.copy(fontSize = i ?: return SettingsAddonResult(false))
+            "follow_font_weight" -> state.copy(followFontWeight = b ?: return SettingsAddonResult(false))
+            "hide_discharge_sign" -> state.copy(hideDischargeSign = b ?: return SettingsAddonResult(false))
+            "show_temperature" -> state.copy(showTemperature = b ?: return SettingsAddonResult(false))
+            "temperature_unit" -> state.copy(temperatureUnit = i ?: return SettingsAddonResult(false))
+            else -> return SettingsAddonResult(false)
+        }
+        return ok(refresh = b != null || value is String) { PowerIndicatorSettings.save(context, next) }
     }
 
     /** StatusBarLayoutSettingsGroup margins: -16..40 dp each side, reset 0. */
@@ -740,6 +818,9 @@ internal object SettingsAddonPages {
                 ok { StatusBarLayoutSettings.save(context, next) }
             }
             key == ACCOUNT_PERCENT -> ok { SettingsAppearanceSettings.setPercent(context, value as Int) }
+            key.startsWith(POWER) -> setPower(context, key.removePrefix(POWER), value)
+            key == WALLPAPER_MOTION -> ok { WallpaperMotionSettings.save(context, WallpaperMotionSettings.enabled(context), value as Int) }
+            key == AOSP_VOLUME -> ok { AospVolumeSettings.setScale(context, value as Int) }
             key.startsWith(BACK) -> {
                 val pref = key.removePrefix(BACK)
                 when (value) {
