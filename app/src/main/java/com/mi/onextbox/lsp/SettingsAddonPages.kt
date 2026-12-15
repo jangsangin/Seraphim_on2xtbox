@@ -429,6 +429,54 @@ internal object SettingsAddonPages {
                     entry(R.string.fluid_recents_title, R.string.fluid_recents_summary)
                 }
             }
+            FeaturePageMode.SettingsAppearance -> page(context, mode) {
+                section(R.string.settings_home_cleanup_group)
+                entry(R.string.settings_home_hide_account_title, R.string.settings_home_hide_account_summary)
+                entryIfListed(R.string.settings_oneplus_direct_account, R.string.settings_oneplus_direct_account_summary)
+                entry(R.string.settings_home_hide_guide_title, R.string.settings_home_hide_guide_summary)
+                entry(R.string.settings_home_hide_update_title, R.string.settings_home_hide_update_summary)
+                section(R.string.settings_account_size_group)
+                if (entry(R.string.settings_account_size_title, R.string.settings_account_size_summary)) add(accountSize(context))
+                if (!oxygen15) {
+                    section(R.string.feature_group_settings_interface)
+                    entry(R.string.feature_settings_title_collapsed_title, R.string.feature_settings_title_collapsed_summary)
+                    entry(R.string.settings_title_lock_title, R.string.settings_title_lock_summary)
+                }
+                section(R.string.display_enhancement_group)
+                entry(R.string.display_enhancement_sr_thermal_title)
+                entry(R.string.display_enhancement_color_thermal_title)
+                if (!oxygen15) {
+                    section(R.string.feature_group_screen_refresh_rate)
+                    entry(R.string.feature_settings_unlock_refresh_rate_title, R.string.feature_settings_unlock_refresh_rate_summary)
+                    entry(R.string.feature_refresh_165_unlock_title, R.string.feature_refresh_165_unlock_summary)
+                    entry(R.string.feature_settings_force_global_extreme_refresh_rate_title, R.string.feature_settings_force_global_extreme_refresh_rate_summary)
+                    entry(R.string.feature_settings_disable_adaptive_refresh_rate_title, R.string.feature_settings_disable_adaptive_refresh_rate_summary)
+                }
+            }
+            FeaturePageMode.SettingsApps -> page(context, mode) {
+                section(R.string.feature_group_app_management)
+                entry(R.string.feature_settings_app_info_card_title, R.string.feature_settings_app_info_card_summary)
+                entry(R.string.feature_settings_restore_app_open_button_title, R.string.feature_settings_restore_app_open_button_summary)
+            }
+            FeaturePageMode.SettingsPermissions -> page(context, mode) {
+                section(R.string.feature_group_developer_options)
+                entry(R.string.feature_permission_monitor_title, R.string.feature_permission_monitor_summary)
+                section(R.string.feature_group_special_permissions)
+                entry(R.string.feature_settings_skip_special_permission_risk_confirm_title, R.string.feature_settings_skip_special_permission_risk_confirm_summary)
+            }
+            FeaturePageMode.SettingsAboutDevice -> page(context, mode) {
+                section(R.string.feature_group_about_device)
+                entry(R.string.feature_settings_c15_about_layout_title, R.string.feature_settings_c15_about_layout_summary)
+            }
+            FeaturePageMode.SettingsRegion -> page(context, mode) {
+                entry(R.string.feature_settings_force_google_title, R.string.feature_settings_force_google_summary)
+                entry(R.string.feature_settings_international_title, R.string.feature_settings_international_summary)
+                entry(R.string.feature_settings_force_app_auto_start_title, R.string.feature_settings_force_app_auto_start_summary)
+                entry(R.string.feature_settings_international_wallet_title, R.string.feature_settings_international_wallet_summary)
+                entry(R.string.feature_settings_restore_domestic_about_device_title, R.string.feature_settings_restore_domestic_about_device_summary)
+                entry(R.string.feature_settings_restore_smart_lock_title, R.string.feature_settings_restore_smart_lock_summary)
+                entry(R.string.feature_settings_restore_domestic_auxiliary_functions_title, R.string.feature_settings_restore_domestic_auxiliary_functions_summary)
+            }
             FeaturePageMode.SystemUiControlCenter -> page(context, mode) {
                 section(R.string.qs_tile_corner_group)
                 if (entry(R.string.qs_tile_corner_title, R.string.qs_tile_corner_summary))
@@ -738,7 +786,8 @@ internal object SettingsAddonPages {
         if (entries.isEmpty()) return emptyList()
         val configured = runBlocking { EnabledFeatureCatalog.configured(context, entries.mapTo(mutableSetOf()) { it.title }) }
         val actions = EnabledFeatureActions()
-        return listOf(SettingsAddonRow.Category(featurePageTitle(context, mode))) + entries.map { entry ->
+        // The app titles the page in the bar only; the list starts with the rows, like here.
+        return entries.map { entry ->
             val on = EnabledFeatureCatalog.isActive(entry.title, configured)
             entryRow(context, actions, entry, on, on || EnabledFeatureCatalog.dependenciesActive(entry.title, configured))
         }
