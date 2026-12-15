@@ -42,7 +42,7 @@ internal sealed interface SettingsAddonRow {
     data class Slider(val key: String, val title: String, val summary: String, val min: Int, val max: Int, val value: Int,
                       val unit: String = "", val default: Int = value, val format: String? = null,
                       val special: Pair<Int, String>? = null, val enabled: Boolean = true,
-                      val step: Int = 1, val divisor: Int = 1) : SettingsAddonRow
+                      val step: Int = 1, val divisor: Int = 1, val trim: Boolean = false, val reset: Int? = null) : SettingsAddonRow
     data class Page(val target: String, val title: String, val summary: String) : SettingsAddonRow
     data class Link(val title: String, val summary: String, val intent: Intent) : SettingsAddonRow
     data class Action(val key: String, val title: String, val summary: String, val confirm: String? = null) : SettingsAddonRow
@@ -77,6 +77,9 @@ internal object SettingsAddonPages {
     private const val GRID_ROWS = "grid.rows"
     private const val NAV_LENGTH = "nav.length"
     private const val SPEED = "speed."
+    private const val AOD_DARK = "aod.dark"
+    private const val AOD_BRIGHT = "aod.bright"
+    private const val AOD_MULTIPLIER = "aod.multiplier"
     private const val NAV_OPACITY = "nav.opacity"
     private const val NAV_GEOMETRY = "nav.geometry."
     private const val CC_ENABLED = "cc.enabled"
@@ -158,7 +161,8 @@ internal object SettingsAddonPages {
                 putString(C.TYPE, C.TYPE_SLIDER); putString(C.KEY, row.key); putString(C.TITLE, row.title)
                 putString(C.SUMMARY, row.summary); putInt(C.MIN, row.min); putInt(C.MAX, row.max); putInt(C.VALUE, row.value)
                 putString(C.UNIT, row.unit); putInt(C.DEFAULT, row.default); putBoolean(C.ENABLED, row.enabled)
-                putInt(C.STEP, row.step); putInt(C.DIVISOR, row.divisor)
+                putInt(C.STEP, row.step); putInt(C.DIVISOR, row.divisor); putBoolean(C.TRIM, row.trim)
+                row.reset?.let { putInt(C.RESET, it) }
                 row.format?.let { putString(C.FORMAT, it) }
                 row.special?.let { (value, label) -> putInt(C.SPECIAL_VALUE, value); putString(C.SPECIAL_LABEL, label) }
             }
@@ -248,6 +252,7 @@ internal object SettingsAddonPages {
             FeaturePageMode.DesktopLayout -> pageOptions(context, mode) + launcherGrid(context)
             FeaturePageMode.SystemUiNavigationBar -> pageOptions(context, mode) + navigationHandle(context)
             FeaturePageMode.SystemUiStatusBarSpeed -> pageOptions(context, mode) + networkSpeed(context)
+            FeaturePageMode.Aod -> pageOptions(context, mode) + aodBrightness(context)
             FeaturePageMode.CorePatch -> corePatch(context)
             FeaturePageMode.DesktopIcons -> badges(context) + pageOptions(context, mode, skip = LauncherFeatureItems.badges.map { it.title }.toSet())
             FeaturePageMode.NotiPanel -> return notiPanel(context)
@@ -441,6 +446,28 @@ internal object SettingsAddonPages {
         return rows
     }
 
+    /** AodFeaturesPage: start brightness (dark/bright, 0–255) and running multiplier (1–3 ×0.1); reset = system. */
+    private fun aodBrightness(context: Context): List<SettingsAddonRow> {
+        if (!LspConfig.isAodEnhanceEnabled(context)) return emptyList()
+        val defaultLabel = context.getString(R.string.feature_slider_current_default)
+        val current = currentValue(context)
+        fun brightness(key: String, title: Int, value: Int, preview: Int) = SettingsAddonRow.Slider(key, context.getString(title), "",
+            0, 255, if (value == FeatureSliderRules.SYSTEM_DEFAULT) preview else value, "", preview, current,
+            if (value == FeatureSliderRules.SYSTEM_DEFAULT) preview to defaultLabel else null, reset = FeatureSliderRules.SYSTEM_DEFAULT)
+        val multiplier = FeatureSliderRules.normalizeMultiplier(LspConfig.getAodRunningBrightnessMultiplier(context))
+        val tenths = if (multiplier == FeatureSliderRules.SYSTEM_DEFAULT_MULTIPLIER) 10 else Math.round(multiplier * 10)
+        return listOf(
+            SettingsAddonRow.Category(context.getString(R.string.feature_aod_enhance_toggle_title)),
+            brightness(AOD_DARK, R.string.feature_aod_dark_brightness_label, LspConfig.getAodInitDarkBrightness(context),
+                FeatureSliderRules.DARK_BRIGHTNESS_PREVIEW),
+            brightness(AOD_BRIGHT, R.string.feature_aod_bright_brightness_label, LspConfig.getAodInitBrightBrightness(context),
+                FeatureSliderRules.BRIGHT_BRIGHTNESS_PREVIEW),
+            // 1.0× is the system value itself, so it always reads as "system default".
+            SettingsAddonRow.Slider(AOD_MULTIPLIER, context.getString(R.string.feature_aod_multiplier_label), "", 10, 30, tenths, "",
+                10, current, 10 to defaultLabel, divisor = 10, trim = true),
+        )
+    }
+
     /** NetworkSpeedSettingsGroup sliders, each shown while its switch is on. */
     private fun networkSpeed(context: Context): List<SettingsAddonRow> {
         val state = NetworkSpeedSettings.state(context)
@@ -621,6 +648,11 @@ internal object SettingsAddonPages {
                 // The reset icon restores the SystemUI value, stored as "system default" like the app's reset.
                 val next = (value as Int).takeIf { it != systemDimenDp(context, field.resource) } ?: ImmersiveNavigationRules.SYSTEM_DEFAULT
                 ok(refresh = true) { ModernXposedPreferenceSync.setIntAndSync(context, field.key, field.normalize(next)) }
+            }
+            key == AOD_DARK -> ok(refresh = true) { LspConfig.setAodInitDarkBrightness(context, value as Int) }
+            key == AOD_BRIGHT -> ok(refresh = true) { LspConfig.setAodInitBrightBrightness(context, value as Int) }
+            key == AOD_MULTIPLIER -> ok(refresh = true) {
+                LspConfig.setAodRunningBrightnessMultiplier(context, FeatureSliderRules.multiplierFromSlider((value as Int) / 10f))
             }
             key.startsWith(SPEED) -> {
                 val state = NetworkSpeedSettings.state(context)
