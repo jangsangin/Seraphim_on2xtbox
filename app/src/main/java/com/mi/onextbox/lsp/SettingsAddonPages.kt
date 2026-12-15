@@ -40,7 +40,8 @@ internal sealed interface SettingsAddonRow {
     data class Switch(val key: String, val title: String, val summary: String, val checked: Boolean, val enabled: Boolean = true) : SettingsAddonRow
     data class Choice(val key: String, val title: String, val summary: String, val labels: List<String>, val values: List<String>, val selected: String) : SettingsAddonRow
     data class Slider(val key: String, val title: String, val summary: String, val min: Int, val max: Int, val value: Int,
-                      val unit: String = "", val default: Int = value) : SettingsAddonRow
+                      val unit: String = "", val default: Int = value, val format: String? = null,
+                      val special: Pair<Int, String>? = null, val enabled: Boolean = true) : SettingsAddonRow
     data class Page(val target: String, val title: String, val summary: String) : SettingsAddonRow
     data class Link(val title: String, val summary: String, val intent: Intent) : SettingsAddonRow
     data class Action(val key: String, val title: String, val summary: String, val confirm: String? = null) : SettingsAddonRow
@@ -67,6 +68,9 @@ internal object SettingsAddonPages {
     private const val BADGE = "badge."
     private const val NP = "np."
     private const val ENABLED = "enabled."
+    private const val QS_CORNER = "qscorner."
+    private const val QS_PCT = "qspct."
+    private const val SIDE_PCT = "sidepct."
     private const val CC_ENABLED = "cc.enabled"
     private const val CC_TILE_NAMES = "cc.tile_names"
     private const val CC_FOLDER_SIZE = "cc.folder_size"
@@ -145,7 +149,9 @@ internal object SettingsAddonPages {
             is SettingsAddonRow.Slider -> {
                 putString(C.TYPE, C.TYPE_SLIDER); putString(C.KEY, row.key); putString(C.TITLE, row.title)
                 putString(C.SUMMARY, row.summary); putInt(C.MIN, row.min); putInt(C.MAX, row.max); putInt(C.VALUE, row.value)
-                putString(C.UNIT, row.unit); putInt(C.DEFAULT, row.default)
+                putString(C.UNIT, row.unit); putInt(C.DEFAULT, row.default); putBoolean(C.ENABLED, row.enabled)
+                row.format?.let { putString(C.FORMAT, it) }
+                row.special?.let { (value, label) -> putInt(C.SPECIAL_VALUE, value); putString(C.SPECIAL_LABEL, label) }
             }
             is SettingsAddonRow.Page -> {
                 putString(C.TYPE, C.TYPE_PAGE); putString(C.TARGET, row.target); putString(C.TITLE, row.title)
@@ -226,7 +232,9 @@ internal object SettingsAddonPages {
     /** All options of one app feature page; pages with add-on editors use them for their extra settings. */
     private fun featurePage(context: Context, mode: FeaturePageMode): List<SettingsAddonRow> {
         val rows = when (mode) {
-            FeaturePageMode.SystemUiControlCenter -> pageOptions(context, mode, skip = setOf(R.string.control_centre_grid_title)) + controlCentre(context)
+            FeaturePageMode.SystemUiControlCenter -> pageOptions(context, mode, skip = setOf(R.string.control_centre_grid_title)) +
+                qsCorners(context) + percentage(context, QS_PCT) + controlCentre(context)
+            FeaturePageMode.SystemUiVolume -> pageOptions(context, mode) + percentage(context, SIDE_PCT)
             FeaturePageMode.CorePatch -> corePatch(context)
             FeaturePageMode.DesktopIcons -> badges(context) + pageOptions(context, mode, skip = LauncherFeatureItems.badges.map { it.title }.toSet())
             FeaturePageMode.NotiPanel -> return notiPanel(context)
@@ -303,6 +311,58 @@ internal object SettingsAddonPages {
             }
         }
         return rows
+    }
+
+    // ---------- editors of the app's sub pages (same headings, ranges and reset values) ----------
+
+    private fun currentValue(context: Context) = context.getString(R.string.feature_slider_current_value, "%1\$s")
+
+    /** QsTileCornerSettingsPage: one slider per tile size and device card, -1 = system value. */
+    private fun qsCorners(context: Context): List<SettingsAddonRow> {
+        val state = QsTileCornerSettings.state(context)
+        if (!state.enabled) return emptyList()
+        fun slider(target: QsTileCornerSettings.Target) = SettingsAddonRow.Slider(QS_CORNER + target.key,
+            when (target) {
+                is QsTileCornerSettings.Size -> context.getString(R.string.qs_tile_corner_size_radius, target.label)
+                is QsTileCornerSettings.DeviceCard -> context.getString(target.title, target.size.label)
+            }, "", QsTileCornerRules.SYSTEM_DEFAULT, QsTileCornerRules.MAX_PERCENT, state.radius(target), "%",
+            QsTileCornerRules.SYSTEM_DEFAULT, currentValue(context),
+            QsTileCornerRules.SYSTEM_DEFAULT to context.getString(R.string.feature_slider_current_default))
+        val oxygen = FeatureCatalogPreference.current(context).adaptation == SystemAdaptationVersion.OxygenOs15
+        val sizes = if (oxygen) listOf(QsTileCornerSettings.Size.OneXOne, QsTileCornerSettings.Size.TwoXOne) else QsTileCornerSettings.Size.entries
+        return listOf(SettingsAddonRow.Category(context.getString(R.string.qs_tile_corner_radius))) + sizes.map(::slider) +
+            if (oxygen) emptyList() else listOf(SettingsAddonRow.Category(context.getString(R.string.qs_corner_device_space))) +
+                QsTileCornerSettings.DeviceCard.entries.map(::slider)
+    }
+
+    /** QsSliderPercentageSettingsPage for the control centre ([QS_PCT]) or the side volume bar ([SIDE_PCT]). */
+    private fun percentage(context: Context, prefix: String): List<SettingsAddonRow> {
+        val side = prefix == SIDE_PCT
+        val state = if (side) SideVolumePercentageSettings.state(context) else QsSliderPercentageSettings.state(context)
+        if (!state.enabled) return emptyList()
+        return listOf(
+            SettingsAddonRow.Category(context.getString(if (side) R.string.side_volume_percentage_title else R.string.qs_slider_percentage_title)),
+            SettingsAddonRow.Slider(prefix + "size", context.getString(R.string.qs_slider_percentage_size), "",
+                QsSliderPercentageRules.MIN_SIZE_SP, QsSliderPercentageRules.MAX_SIZE_SP, state.sizeSp, " sp",
+                QsSliderPercentageRules.DEFAULT_SIZE_SP, currentValue(context)),
+            // The colour picker has no stock Settings counterpart; it stays in the app.
+            SettingsAddonRow.Link(context.getString(R.string.qs_slider_percentage_color),
+                state.color?.let { String.format("#%08X", it) } ?: context.getString(R.string.settings_addon_open_app), appIntent(context)),
+            SettingsAddonRow.Slider(prefix + "offset", context.getString(R.string.qs_slider_percentage_offset), "",
+                0, 100, state.offset, "%", QsSliderPercentageRules.DEFAULT_OFFSET, currentValue(context)),
+        )
+    }
+
+    private fun setPercentage(context: Context, key: String, value: Int): SettingsAddonResult {
+        val side = key.startsWith(SIDE_PCT)
+        val field = key.substringAfter('.')
+        val state = if (side) SideVolumePercentageSettings.state(context) else QsSliderPercentageSettings.state(context)
+        val (prefKey, next) = when (field) {
+            "size" -> (if (side) SideVolumePercentageSettings.SIZE else QsSliderPercentageSettings.SIZE) to state.copy(sizeSp = value)
+            "offset" -> (if (side) SideVolumePercentageSettings.OFFSET else QsSliderPercentageSettings.OFFSET) to state.copy(offset = value)
+            else -> return SettingsAddonResult(false)
+        }
+        return ok { if (side) SideVolumePercentageSettings.save(context, prefKey, next) else QsSliderPercentageSettings.save(context, prefKey, next) }
     }
 
     private fun corePatch(context: Context): List<SettingsAddonRow> {
@@ -421,6 +481,12 @@ internal object SettingsAddonPages {
                 ok(refresh = true) { LspConfig.setLauncherFeatureEnabled(context, item.feature, value as Boolean) }
             }
             key.startsWith(ENABLED) -> setEnabledFeature(context, key, value as Boolean)
+            key.startsWith(QS_CORNER) -> {
+                val target = (QsTileCornerSettings.Size.entries + QsTileCornerSettings.DeviceCard.entries)
+                    .firstOrNull { QS_CORNER + it.key == key } ?: return SettingsAddonResult(false)
+                ok { QsTileCornerSettings.setRadius(context, target, value as Int) }
+            }
+            key.startsWith(QS_PCT) || key.startsWith(SIDE_PCT) -> setPercentage(context, key, value as Int)
             key == NP_ENABLED -> setNotiPanelEnabled(context, value as Boolean)
             key == NP_MODE -> ok(refresh = true) { Prefs.get(context).edit().putBoolean(Prefs.KEY_BUTTON_MODE, value == "button").apply() }
             key == NP_SHOW -> ok { Prefs.get(context).edit().putBoolean(Prefs.KEY_SHOW_NOTI_ONLY, value == "noti_only").apply() }

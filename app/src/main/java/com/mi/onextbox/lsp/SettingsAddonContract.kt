@@ -48,6 +48,10 @@ internal object SettingsAddonContract {
     /** Slider extras: unit shown after the value, and the value the reset icon restores. */
     const val UNIT = "unit"
     const val DEFAULT = "default"
+    /** Optional: "%1$s" template around value+unit, and one value shown as a fixed label (e.g. -1 = 시스템 기본값). */
+    const val FORMAT = "format"
+    const val SPECIAL_VALUE = "special_value"
+    const val SPECIAL_LABEL = "special_label"
     /** Page scope (restart) button: action key, dialog title, button label, dialog message. */
     const val SCOPE = "scope"
     const val SCOPE_TITLE = "scope_title"

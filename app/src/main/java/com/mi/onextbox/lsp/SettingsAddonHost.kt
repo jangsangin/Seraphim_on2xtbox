@@ -60,8 +60,10 @@ internal object SettingsAddonHost {
     private const val SLIDER_BOX = "onextbox_addon_slider"
 
     /** One slider row: heading in the title, "value+unit" and the reset icon in the summary, the bar below. */
-    private class SliderSpec(var value: Int, val min: Int, val max: Int, val default: Int, val unit: String, val commit: (Int) -> Unit) {
-        fun text() = "$value$unit"
+    private class SliderSpec(var value: Int, val min: Int, val max: Int, val default: Int, val unit: String,
+                             val format: String?, val special: Pair<Int, String>?, val enabled: Boolean, val commit: (Int) -> Unit) {
+        fun text() = special?.takeIf { it.first == value }?.second
+            ?: format?.let { runCatching { String.format(it, "$value$unit") }.getOrNull() } ?: "$value$unit"
     }
     private val sliders = WeakHashMap<Any, SliderSpec>()
     private val sliderViews = WeakHashMap<View, Boolean>()
@@ -353,8 +355,11 @@ internal object SettingsAddonHost {
             C.TYPE_SLIDER -> {
                 val key = row.getString(C.KEY)!!
                 val value = row.getInt(C.VALUE)
+                val special = row.getString(C.SPECIAL_LABEL)?.let { row.getInt(C.SPECIAL_VALUE) to it }
                 sliders[preference] = SliderSpec(value, row.getInt(C.MIN), row.getInt(C.MAX), row.getInt(C.DEFAULT, value),
-                    row.getString(C.UNIT).orEmpty()) { change(fragment, loader, context, key, it) }
+                    row.getString(C.UNIT).orEmpty(), row.getString(C.FORMAT), special, row.getBoolean(C.ENABLED, true)) {
+                    change(fragment, loader, context, key, it)
+                }
                 call(preference, "setSummary", sliders[preference]!!.text())
                 call(preference, "setSelectable", false)
             }
@@ -490,6 +495,8 @@ internal object SettingsAddonHost {
         val offset = if (hasIntSetter(bar.javaClass, "setMin")) { call(bar, "setMin", spec.min); 0 } else spec.min
         call(bar, "setMax", spec.max - offset)
         setProgress(bar, spec)
+        bar.isEnabled = spec.enabled
+        summary.isEnabled = spec.enabled
         val setter = bar.javaClass.methods.first { it.name == "setOnSeekBarChangeListener" && it.parameterCount == 1 }
         val listener = Proxy.newProxyInstance(setter.parameterTypes[0].classLoader, arrayOf(setter.parameterTypes[0])) { proxy, method, args ->
             when (method.name) {
