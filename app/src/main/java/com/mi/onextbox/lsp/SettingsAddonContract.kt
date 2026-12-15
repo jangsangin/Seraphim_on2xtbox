@@ -28,6 +28,7 @@ internal object SettingsAddonContract {
     // Bundle keys
     const val ROWS = "rows"
     const val TITLE = "title"
+    const val COMPACT = "compact"
     const val TYPE = "type"
     const val KEY = "key"
     const val SUMMARY = "summary"
