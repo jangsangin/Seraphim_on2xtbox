@@ -2607,6 +2607,5 @@
     <string name="settings_addon_restart_launcher">Khởi động lại trình khởi chạy</string>
     <string name="settings_addon_restart_launcher_summary">Khởi động lại trình khởi chạy hệ thống và trình quản lý thông báo để áp dụng thay đổi huy hiệu</string>
     <string name="settings_addon_noti_panel_open_app">Đã lưu. Hãy mở ứng dụng ONextBox một lần để khởi động NotiPanel</string>
-    <string name="settings_addon_enabled_summary">Mọi tính năng bạn đã bật trong ONextBox</string>
     <string name="settings_addon_enabled_notice">Có thể tắt tại đây; tính năng có trang cài đặt riêng sẽ mở ứng dụng ONextBox. Khởi động lại ứng dụng liên quan hoặc thiết bị để áp dụng</string>
 </resources>

@@ -21,6 +21,7 @@ import com.mi.onextbox.ui.common.FeatureCatalogPreference
 import com.mi.onextbox.ui.common.restartScopePackages
 import com.mi.onextbox.ui.screens.EnabledFeatureActions
 import com.mi.onextbox.ui.screens.EnabledFeatureCatalog
+import com.mi.onextbox.ui.screens.FeaturePageMode
 import com.mi.onextbox.ui.screens.LauncherFeatureItems
 import com.mi.onextbox.ui.screens.featurePageTitle
 import com.mi.onextbox.ui.screens.folderTileSizeLabel
@@ -96,8 +97,7 @@ internal object SettingsAddonPages {
     )
     private val npSliders = (sidebarSliders + blurSliders).associateBy { it.key }
 
-    fun title(context: Context, page: String): String = context.getString(when (page) {
-        C.PAGE_ENABLED -> R.string.enabled_features_title
+    fun title(context: Context, page: String): String = enabledGroup(page)?.let { featurePageTitle(context, it) } ?: context.getString(when (page) {
         C.PAGE_CONTROL_CENTRE -> R.string.feature_group_control_center
         C.PAGE_CORE_PATCH -> R.string.corepatch_title
         C.PAGE_BADGES -> R.string.launcher_group_badges
@@ -107,12 +107,11 @@ internal object SettingsAddonPages {
 
     fun rows(context: Context, page: String): List<SettingsAddonRow>? = when (page) {
         C.PAGE_MAIN -> main(context)
-        C.PAGE_ENABLED -> enabledFeatures(context)
         C.PAGE_CONTROL_CENTRE -> controlCentre(context)
         C.PAGE_CORE_PATCH -> corePatch(context)
         C.PAGE_BADGES -> badges(context)
         C.PAGE_NOTI_PANEL -> notiPanel(context)
-        else -> null
+        else -> enabledGroup(page)?.let { enabledFeatures(context, it) }
     }
 
     fun pageBundle(context: Context, page: String): Bundle? {
@@ -157,29 +156,44 @@ internal object SettingsAddonPages {
 
     // ---------- pages ----------
 
-    private fun main(context: Context): List<SettingsAddonRow> = listOf(
+    private fun enabledGroup(page: String): FeaturePageMode? = page.takeIf { it.startsWith(C.PAGE_ENABLED_PREFIX) }
+        ?.removePrefix(C.PAGE_ENABLED_PREFIX)?.let { name -> FeaturePageMode.entries.firstOrNull { it.name == name } }
+
+    private fun activeGroups(context: Context): Map<FeaturePageMode, List<EnabledFeatureCatalog.Entry>> =
+        runBlocking { EnabledFeatureCatalog.read(context) }.sortedBy { it.page.ordinal }
+            .groupBy { EnabledFeatureCatalog.group(it.page) }.toSortedMap(compareBy { it.ordinal })
+
+    private fun main(context: Context): List<SettingsAddonRow> = mainPilot(context) +
+        listOf(SettingsAddonRow.Category(context.getString(R.string.enabled_features_title))) +
+        activeGroups(context).map { (group, entries) ->
+            SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + group.name, featurePageTitle(context, group),
+                context.getString(R.string.enabled_features_group_count, entries.size))
+        }.ifEmpty { listOf(SettingsAddonRow.Info(context.getString(R.string.enabled_features_empty), "")) } +
+        mainModule(context)
+
+    private fun mainPilot(context: Context): List<SettingsAddonRow> = listOf(
         SettingsAddonRow.Category(context.getString(R.string.settings_addon_features)),
-        SettingsAddonRow.Page(C.PAGE_ENABLED, title(context, C.PAGE_ENABLED), context.getString(R.string.settings_addon_enabled_summary)),
         SettingsAddonRow.Page(C.PAGE_CONTROL_CENTRE, title(context, C.PAGE_CONTROL_CENTRE), context.getString(R.string.control_centre_grid_title)),
         SettingsAddonRow.Page(C.PAGE_CORE_PATCH, title(context, C.PAGE_CORE_PATCH), "CorePatch N"),
         SettingsAddonRow.Page(C.PAGE_BADGES, title(context, C.PAGE_BADGES), context.getString(R.string.launcher_all_number_badge)),
         SettingsAddonRow.Page(C.PAGE_NOTI_PANEL, title(context, C.PAGE_NOTI_PANEL), context.getString(R.string.np_set_enable)),
+    )
+
+    private fun mainModule(context: Context): List<SettingsAddonRow> = listOf(
         SettingsAddonRow.Category(context.getString(R.string.settings_addon_module)),
         SettingsAddonRow.Link(context.getString(R.string.settings_addon_open_app), context.getString(R.string.settings_addon_open_app_summary),
             Intent.makeMainActivity(ComponentName(context.packageName, "${context.packageName}.MainActivity"))),
     )
 
     /** Features 리노 has turned on (the app's "enabled features" inventory), grouped like the app page. */
-    private fun enabledFeatures(context: Context): List<SettingsAddonRow> {
-        val active = runBlocking { EnabledFeatureCatalog.read(context) }
-        if (active.isEmpty()) return listOf(SettingsAddonRow.Info(context.getString(R.string.enabled_features_empty), ""))
+    private fun enabledFeatures(context: Context, group: FeaturePageMode): List<SettingsAddonRow> {
+        val entries = activeGroups(context)[group].orEmpty()
+        if (entries.isEmpty()) return listOf(SettingsAddonRow.Info(context.getString(R.string.enabled_features_empty), ""))
         val actions = EnabledFeatureActions()
         val rows = mutableListOf<SettingsAddonRow>(
-            SettingsAddonRow.Info(context.getString(R.string.enabled_features_count, active.size), context.getString(R.string.settings_addon_enabled_notice)),
+            SettingsAddonRow.Category(featurePageTitle(context, group)),
         )
-        active.sortedBy { it.page.ordinal }.groupBy { EnabledFeatureCatalog.group(it.page) }
-            .toSortedMap(compareBy { it.ordinal }).forEach { (group, entries) ->
-                rows += SettingsAddonRow.Category(featurePageTitle(context, group))
+        run {
                 entries.forEach { entry ->
                     val title = context.getString(entry.title)
                     val detail = runCatching { EnabledFeatureCatalog.detail(context, entry.title) }.getOrDefault("")
@@ -191,7 +205,8 @@ internal object SettingsAddonPages {
                             Intent.makeMainActivity(ComponentName(context.packageName, "${context.packageName}.MainActivity")))
                     }
                 }
-            }
+        }
+        rows += SettingsAddonRow.Info("", context.getString(R.string.settings_addon_enabled_notice))
         return rows
     }
 

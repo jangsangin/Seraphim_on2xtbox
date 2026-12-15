@@ -2609,6 +2609,5 @@
     <string name="settings_addon_restart_launcher">런처 다시 시작</string>
     <string name="settings_addon_restart_launcher_summary">배지 변경을 적용하려고 시스템 런처와 알림 관리자를 다시 시작합니다</string>
     <string name="settings_addon_noti_panel_open_app">저장했어요. 노티패널을 시작하려면 ONextBox 앱을 한 번 열어 주세요</string>
-    <string name="settings_addon_enabled_summary">ONextBox에서 켜 둔 기능 모아 보기</string>
     <string name="settings_addon_enabled_notice">여기서 끌 수 있어요. 따로 설정 화면이 있는 기능은 ONextBox 앱에서 열려요. 적용하려면 해당 앱을 다시 시작하거나 재부팅하세요</string>
 </resources>

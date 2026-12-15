@@ -143,7 +143,7 @@ internal object SettingsAddonHost {
                 C.TYPE_CATEGORY -> create(categoryClasses, loader, context)
                 C.TYPE_SWITCH -> create(switchClasses, loader, context)
                 C.TYPE_CHOICE -> create(choiceClasses, loader, context)
-                C.TYPE_SLIDER -> create(sliderClasses, loader, context, needs = listOf("setMax", "setValue"))
+                C.TYPE_SLIDER -> createSlider(loader, context)
                 C.TYPE_PAGE, C.TYPE_LINK, C.TYPE_ACTION -> create(jumpClasses, loader, context)
                 C.TYPE_INFO -> create(infoClasses, loader, context)
                 else -> null
@@ -247,12 +247,17 @@ internal object SettingsAddonHost {
                 }
             }
             C.TYPE_SLIDER -> {
-                runCatching { call(preference, "setMin", row.getInt(C.MIN)) }
-                call(preference, "setMax", row.getInt(C.MAX))
-                call(preference, "setValue", row.getInt(C.VALUE))
+                val min = row.getInt(C.MIN)
+                // Without setMin the bar runs from 0, so shift the range and add min back on change.
+                val offset = if (hasIntSetter(preference.javaClass, "setMin")) { call(preference, "setMin", min); 0 } else min
+                call(preference, "setMax", row.getInt(C.MAX) - offset)
+                val setter = if (hasIntSetter(preference.javaClass, "setValue")) "setValue" else "setProgress"
+                call(preference, setter, row.getInt(C.VALUE) - offset)
                 runCatching { call(preference, "setShowSeekBarValue", true) }
                 runCatching { call(preference, "setUpdatesContinuously", false) }
-                onChange(preference, loader) { value -> change(fragment, loader, context, row.getString(C.KEY)!!, value) }
+                onChange(preference, loader) { value ->
+                    change(fragment, loader, context, row.getString(C.KEY)!!, (value as? Int)?.plus(offset) ?: value)
+                }
             }
             C.TYPE_PAGE -> {
                 val target = row.getString(C.TARGET) ?: return
@@ -336,6 +341,44 @@ internal object SettingsAddonHost {
             }
         }
         call(preference, "setOnPreferenceClickListener", listener)
+    }
+
+    @Volatile private var sliderClass: Class<*>? = null
+
+    private fun hasIntSetter(type: Class<*>, name: String) =
+        type.methods.any { it.name == name && it.parameterTypes.size == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType }
+
+    /**
+     * Stock COUI seek bar row (the thick blue bar inside the card). The class name differs between COUI
+     * versions, so known names come first, then any COUI *SeekBarPreference found in Settings' own APK.
+     * Every candidate and why it was skipped goes to the LSPosed log.
+     */
+    private fun createSlider(loader: ClassLoader, context: Context): Any? {
+        sliderClass?.let { type -> return runCatching { ModernReflect.newInstance(type, context) }.getOrNull() }
+        val discovered = runCatching {
+            @Suppress("DEPRECATION")
+            dalvik.system.DexFile(context.applicationInfo.sourceDir).entries().toList()
+                .filter { it.endsWith("SeekBarPreference") && !it.contains("Vertical") }
+        }.onFailure { HookLog.w(TAG, "Could not list Settings seek bar classes", it) }.getOrDefault(emptyList())
+        HookLog.i(TAG, "Settings seek bar preference classes: $discovered")
+        val ordered = (sliderClasses.dropLast(1) + discovered.filter { it.startsWith("com.coui") || it.startsWith("com.oplus") } +
+            sliderClasses.last()).distinct()
+        for (name in ordered) {
+            val type = ModernReflect.findClassIfExists(name, loader) ?: continue
+            val missing = listOf("setMax").filterNot { hasIntSetter(type, it) } +
+                (if (hasIntSetter(type, "setValue") || hasIntSetter(type, "setProgress")) emptyList() else listOf("setValue/setProgress"))
+            if (missing.isNotEmpty()) {
+                val setters = type.methods.map { it.name }.filter { it.startsWith("set") }.distinct().sorted()
+                HookLog.w(TAG, "Seek bar $name lacks $missing; setters=$setters")
+                continue
+            }
+            val created = runCatching { ModernReflect.newInstance(type, context) }
+                .onFailure { HookLog.w(TAG, "Seek bar $name could not be created", it) }.getOrNull() ?: continue
+            sliderClass = type
+            HookLog.i(TAG, "Seek bar preference: $name")
+            return created
+        }
+        return null
     }
 
     private fun create(candidates: List<String>, loader: ClassLoader, context: Context, needs: List<String> = emptyList()): Any? {

@@ -2609,6 +2609,5 @@
     <string name="settings_addon_restart_launcher">ランチャーを再起動</string>
     <string name="settings_addon_restart_launcher_summary">バッジの変更を適用するためにシステムランチャーと通知マネージャーを再起動します</string>
     <string name="settings_addon_noti_panel_open_app">保存しました。NotiPanel を開始するには ONextBox アプリを一度開いてください</string>
-    <string name="settings_addon_enabled_summary">ONextBox でオンにしている機能の一覧</string>
     <string name="settings_addon_enabled_notice">ここでオフにできます。専用の設定画面がある機能は ONextBox アプリで開きます。反映には対象アプリの再起動か端末の再起動が必要です</string>
 </resources>

@@ -2608,6 +2608,5 @@
     <string name="settings_addon_restart_launcher">重新啟動桌面</string>
     <string name="settings_addon_restart_launcher_summary">重新啟動系統桌面和通知管理以套用標記變更</string>
     <string name="settings_addon_noti_panel_open_app">已儲存。請開啟一次 ONextBox 應用程式以啟動 NotiPanel</string>
-    <string name="settings_addon_enabled_summary">在 ONextBox 中已開啟的全部功能</string>
     <string name="settings_addon_enabled_notice">可在此關閉；有獨立設定頁的功能會開啟 ONextBox 應用程式。需重新啟動對應應用程式或裝置後生效</string>
 </resources>

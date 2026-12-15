@@ -2614,6 +2614,5 @@
     <string name="settings_addon_restart_launcher">Перезапустить лаунчер</string>
     <string name="settings_addon_restart_launcher_summary">Перезапускает системный лаунчер и менеджер уведомлений, чтобы применить изменения значков</string>
     <string name="settings_addon_noti_panel_open_app">Сохранено. Откройте приложение ONextBox один раз, чтобы запустить NotiPanel</string>
-    <string name="settings_addon_enabled_summary">Все функции, включённые в ONextBox</string>
     <string name="settings_addon_enabled_notice">Здесь их можно выключить; функции со своими настройками открываются в приложении ONextBox. Для применения перезапустите нужное приложение или устройство</string>
 </resources>
