@@ -52,6 +52,9 @@ internal object SettingsAddonContract {
     const val FORMAT = "format"
     const val SPECIAL_VALUE = "special_value"
     const val SPECIAL_LABEL = "special_label"
+    /** Optional: value step (e.g. 500 ms) and display divisor (1000 shows ms as seconds). */
+    const val STEP = "step"
+    const val DIVISOR = "divisor"
     /** Page scope (restart) button: action key, dialog title, button label, dialog message. */
     const val SCOPE = "scope"
     const val SCOPE_TITLE = "scope_title"

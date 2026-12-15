@@ -41,7 +41,8 @@ internal sealed interface SettingsAddonRow {
     data class Choice(val key: String, val title: String, val summary: String, val labels: List<String>, val values: List<String>, val selected: String) : SettingsAddonRow
     data class Slider(val key: String, val title: String, val summary: String, val min: Int, val max: Int, val value: Int,
                       val unit: String = "", val default: Int = value, val format: String? = null,
-                      val special: Pair<Int, String>? = null, val enabled: Boolean = true) : SettingsAddonRow
+                      val special: Pair<Int, String>? = null, val enabled: Boolean = true,
+                      val step: Int = 1, val divisor: Int = 1) : SettingsAddonRow
     data class Page(val target: String, val title: String, val summary: String) : SettingsAddonRow
     data class Link(val title: String, val summary: String, val intent: Intent) : SettingsAddonRow
     data class Action(val key: String, val title: String, val summary: String, val confirm: String? = null) : SettingsAddonRow
@@ -75,6 +76,7 @@ internal object SettingsAddonPages {
     private const val GRID_COLUMNS = "grid.columns"
     private const val GRID_ROWS = "grid.rows"
     private const val NAV_LENGTH = "nav.length"
+    private const val SPEED = "speed."
     private const val NAV_OPACITY = "nav.opacity"
     private const val NAV_GEOMETRY = "nav.geometry."
     private const val CC_ENABLED = "cc.enabled"
@@ -156,6 +158,7 @@ internal object SettingsAddonPages {
                 putString(C.TYPE, C.TYPE_SLIDER); putString(C.KEY, row.key); putString(C.TITLE, row.title)
                 putString(C.SUMMARY, row.summary); putInt(C.MIN, row.min); putInt(C.MAX, row.max); putInt(C.VALUE, row.value)
                 putString(C.UNIT, row.unit); putInt(C.DEFAULT, row.default); putBoolean(C.ENABLED, row.enabled)
+                putInt(C.STEP, row.step); putInt(C.DIVISOR, row.divisor)
                 row.format?.let { putString(C.FORMAT, it) }
                 row.special?.let { (value, label) -> putInt(C.SPECIAL_VALUE, value); putString(C.SPECIAL_LABEL, label) }
             }
@@ -244,6 +247,7 @@ internal object SettingsAddonPages {
             FeaturePageMode.DesktopRecent -> pageOptions(context, mode) + recentRadius(context)
             FeaturePageMode.DesktopLayout -> pageOptions(context, mode) + launcherGrid(context)
             FeaturePageMode.SystemUiNavigationBar -> pageOptions(context, mode) + navigationHandle(context)
+            FeaturePageMode.SystemUiStatusBarSpeed -> pageOptions(context, mode) + networkSpeed(context)
             FeaturePageMode.CorePatch -> corePatch(context)
             FeaturePageMode.DesktopIcons -> badges(context) + pageOptions(context, mode, skip = LauncherFeatureItems.badges.map { it.title }.toSet())
             FeaturePageMode.NotiPanel -> return notiPanel(context)
@@ -437,6 +441,20 @@ internal object SettingsAddonPages {
         return rows
     }
 
+    /** NetworkSpeedSettingsGroup sliders, each shown while its switch is on. */
+    private fun networkSpeed(context: Context): List<SettingsAddonRow> {
+        val state = NetworkSpeedSettings.state(context)
+        val rows = mutableListOf<SettingsAddonRow>()
+        if (state.customRefresh) rows += SettingsAddonRow.Slider(SPEED + "interval", context.getString(R.string.network_speed_interval), "",
+            500, 10000, state.intervalMs, " s", 1000, step = 500, divisor = 1000)
+        if (state.hideLowSpeed) rows += SettingsAddonRow.Slider(SPEED + "threshold", context.getString(R.string.network_speed_low_speed_threshold), "",
+            NetworkSpeedSettings.MIN_THRESHOLD_KBPS, NetworkSpeedSettings.MAX_THRESHOLD_KBPS, state.lowSpeedThresholdKbps, " KB/s",
+            NetworkSpeedSettings.DEFAULT_THRESHOLD_KBPS)
+        if (state.customFontSize) rows += SettingsAddonRow.Slider(SPEED + "font", context.getString(R.string.network_speed_font_size), "",
+            2, 14, state.fontSizeDp, " dp", 9)
+        return if (rows.isEmpty()) rows else listOf(SettingsAddonRow.Category(context.getString(R.string.network_speed_title))) + rows
+    }
+
     private fun systemHandleLengthDp(context: Context): Int? = runCatching {
         val resources = context.packageManager.getResourcesForApplication(SYSTEMUI)
         val landscape = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -603,6 +621,17 @@ internal object SettingsAddonPages {
                 // The reset icon restores the SystemUI value, stored as "system default" like the app's reset.
                 val next = (value as Int).takeIf { it != systemDimenDp(context, field.resource) } ?: ImmersiveNavigationRules.SYSTEM_DEFAULT
                 ok(refresh = true) { ModernXposedPreferenceSync.setIntAndSync(context, field.key, field.normalize(next)) }
+            }
+            key.startsWith(SPEED) -> {
+                val state = NetworkSpeedSettings.state(context)
+                val v = value as Int
+                val next = when (key.removePrefix(SPEED)) {
+                    "interval" -> state.copy(intervalMs = v)
+                    "threshold" -> state.copy(lowSpeedThresholdKbps = v)
+                    "font" -> state.copy(fontSizeDp = v)
+                    else -> return SettingsAddonResult(false)
+                }
+                ok { NetworkSpeedSettings.save(context, next) }
             }
             key == GRID_COLUMNS || key == GRID_ROWS -> ok {
                 val state = LauncherGridSettings.state(context)
