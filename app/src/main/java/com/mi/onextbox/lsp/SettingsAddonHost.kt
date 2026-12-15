@@ -61,12 +61,18 @@ internal object SettingsAddonHost {
 
     /** One slider row: heading in the title, "value+unit" and the reset icon in the summary, the bar below. */
     private class SliderSpec(var value: Int, val min: Int, val max: Int, val default: Int, val unit: String,
-                             val format: String?, val special: Pair<Int, String>?, val enabled: Boolean, val commit: (Int) -> Unit) {
-        fun text() = special?.takeIf { it.first == value }?.second
+                             val format: String?, val special: Pair<Int, String>?, val enabled: Boolean,
+                             val step: Int, val divisor: Int, val trim: Boolean, val reset: Int?, val commit: (Int) -> Unit) {
+        /** The special label shows the stored "system" value until the bar is moved, like the app. */
+        var moved = false
+        /** Number as the app prints it: "1.5 s" for milliseconds shown in seconds (divisor 1000). */
+        private fun number(): String = if (divisor > 1) (value / divisor.toFloat()).toString()
+            .let { if (trim) it.removeSuffix(".0") else it } else value.toString()
+        fun text() = special?.takeIf { it.first == value && !moved }?.second
             ?: format?.let { template ->
                 // App templates take either the text ("현재 값: %1$s") or the bare number ("%1$d열", "%1$ddp").
-                runCatching { if (Regex("%(1\\$)?d").containsMatchIn(template)) String.format(template, value) else String.format(template, "$value$unit") }.getOrNull()
-            } ?: "$value$unit"
+                runCatching { if (Regex("%(1\\$)?d").containsMatchIn(template)) String.format(template, value) else String.format(template, number() + unit) }.getOrNull()
+            } ?: (number() + unit)
     }
     private val sliders = WeakHashMap<Any, SliderSpec>()
     private val sliderViews = WeakHashMap<View, Boolean>()
@@ -360,7 +366,9 @@ internal object SettingsAddonHost {
                 val value = row.getInt(C.VALUE)
                 val special = row.getString(C.SPECIAL_LABEL)?.let { row.getInt(C.SPECIAL_VALUE) to it }
                 sliders[preference] = SliderSpec(value, row.getInt(C.MIN), row.getInt(C.MAX), row.getInt(C.DEFAULT, value),
-                    row.getString(C.UNIT).orEmpty(), row.getString(C.FORMAT), special, row.getBoolean(C.ENABLED, true)) {
+                    row.getString(C.UNIT).orEmpty(), row.getString(C.FORMAT), special, row.getBoolean(C.ENABLED, true),
+                    row.getInt(C.STEP, 1).coerceAtLeast(1), row.getInt(C.DIVISOR, 1), row.getBoolean(C.TRIM),
+                    if (row.containsKey(C.RESET)) row.getInt(C.RESET) else null) {
                     change(fragment, loader, context, key, it)
                 }
                 call(preference, "setSummary", sliders[preference]!!.text())
@@ -490,13 +498,14 @@ internal object SettingsAddonHost {
         }
         summary.setOnClickListener {
             spec.value = spec.default
+            spec.moved = false
             setProgress(bar, spec)
             summary.text = spec.text()
-            spec.commit(spec.value)
+            spec.commit(spec.reset ?: spec.value)
         }
-        // Without setMin the bar runs from 0, so the range is shifted by min.
-        val offset = if (hasIntSetter(bar.javaClass, "setMin")) { call(bar, "setMin", spec.min); 0 } else spec.min
-        call(bar, "setMax", spec.max - offset)
+        // The bar runs over step indices from 0 (a recycled bar may carry another row's min).
+        if (hasIntSetter(bar.javaClass, "setMin")) call(bar, "setMin", 0)
+        call(bar, "setMax", (spec.max - spec.min) / spec.step)
         setProgress(bar, spec)
         bar.isEnabled = spec.enabled
         summary.isEnabled = spec.enabled
@@ -505,7 +514,8 @@ internal object SettingsAddonHost {
             when (method.name) {
                 "onProgressChanged" -> {
                     if (args?.getOrNull(2) == true) {
-                        spec.value = ((args[1] as Int) + offset).coerceIn(spec.min, spec.max)
+                        spec.value = (spec.min + (args[1] as Int) * spec.step).coerceIn(spec.min, spec.max)
+                        spec.moved = true
                         summary.text = spec.text()
                     }
                     null
@@ -522,8 +532,7 @@ internal object SettingsAddonHost {
     }
 
     private fun setProgress(bar: View, spec: SliderSpec) {
-        val offset = if (hasIntSetter(bar.javaClass, "setMin")) 0 else spec.min
-        call(bar, "setProgress", spec.value - offset)
+        call(bar, "setProgress", (spec.value - spec.min) / spec.step)
     }
 
     /** Puts the row's summary and a new seek bar in one vertical box in the summary's place. */

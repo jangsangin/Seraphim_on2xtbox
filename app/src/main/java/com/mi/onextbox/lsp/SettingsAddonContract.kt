@@ -52,6 +52,12 @@ internal object SettingsAddonContract {
     const val FORMAT = "format"
     const val SPECIAL_VALUE = "special_value"
     const val SPECIAL_LABEL = "special_label"
+    /** Optional: value step (e.g. 500 ms) and display divisor (1000 shows ms as seconds). */
+    const val STEP = "step"
+    const val DIVISOR = "divisor"
+    /** Optional: drop ".0" from divided numbers ("2" not "2.0"), and the value the reset icon stores (e.g. -1). */
+    const val TRIM = "trim"
+    const val RESET = "reset"
     /** Page scope (restart) button: action key, dialog title, button label, dialog message. */
     const val SCOPE = "scope"
     const val SCOPE_TITLE = "scope_title"

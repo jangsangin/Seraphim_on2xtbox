@@ -41,7 +41,8 @@ internal sealed interface SettingsAddonRow {
     data class Choice(val key: String, val title: String, val summary: String, val labels: List<String>, val values: List<String>, val selected: String) : SettingsAddonRow
     data class Slider(val key: String, val title: String, val summary: String, val min: Int, val max: Int, val value: Int,
                       val unit: String = "", val default: Int = value, val format: String? = null,
-                      val special: Pair<Int, String>? = null, val enabled: Boolean = true) : SettingsAddonRow
+                      val special: Pair<Int, String>? = null, val enabled: Boolean = true,
+                      val step: Int = 1, val divisor: Int = 1, val trim: Boolean = false, val reset: Int? = null) : SettingsAddonRow
     data class Page(val target: String, val title: String, val summary: String) : SettingsAddonRow
     data class Link(val title: String, val summary: String, val intent: Intent) : SettingsAddonRow
     data class Action(val key: String, val title: String, val summary: String, val confirm: String? = null) : SettingsAddonRow
@@ -74,6 +75,14 @@ internal object SettingsAddonPages {
     private const val RECENT_RADIUS = "recent.radius"
     private const val GRID_COLUMNS = "grid.columns"
     private const val GRID_ROWS = "grid.rows"
+    private const val NAV_LENGTH = "nav.length"
+    private const val SPEED = "speed."
+    private const val BACK = "back."
+    private const val AOD_DARK = "aod.dark"
+    private const val AOD_BRIGHT = "aod.bright"
+    private const val AOD_MULTIPLIER = "aod.multiplier"
+    private const val NAV_OPACITY = "nav.opacity"
+    private const val NAV_GEOMETRY = "nav.geometry."
     private const val CC_ENABLED = "cc.enabled"
     private const val CC_TILE_NAMES = "cc.tile_names"
     private const val CC_FOLDER_SIZE = "cc.folder_size"
@@ -153,6 +162,8 @@ internal object SettingsAddonPages {
                 putString(C.TYPE, C.TYPE_SLIDER); putString(C.KEY, row.key); putString(C.TITLE, row.title)
                 putString(C.SUMMARY, row.summary); putInt(C.MIN, row.min); putInt(C.MAX, row.max); putInt(C.VALUE, row.value)
                 putString(C.UNIT, row.unit); putInt(C.DEFAULT, row.default); putBoolean(C.ENABLED, row.enabled)
+                putInt(C.STEP, row.step); putInt(C.DIVISOR, row.divisor); putBoolean(C.TRIM, row.trim)
+                row.reset?.let { putInt(C.RESET, it) }
                 row.format?.let { putString(C.FORMAT, it) }
                 row.special?.let { (value, label) -> putInt(C.SPECIAL_VALUE, value); putString(C.SPECIAL_LABEL, label) }
             }
@@ -248,6 +259,11 @@ internal object SettingsAddonPages {
             FeaturePageMode.SystemUiVolume -> pageOptions(context, mode) + percentage(context, SIDE_PCT)
             FeaturePageMode.DesktopRecent -> pageOptions(context, mode) + recentRadius(context)
             FeaturePageMode.DesktopLayout -> pageOptions(context, mode) + launcherGrid(context)
+            FeaturePageMode.SystemUiNavigationBar -> pageOptions(context, mode) + navigationHandle(context)
+            FeaturePageMode.SystemUiStatusBarSpeed -> pageOptions(context, mode) + networkSpeed(context)
+            FeaturePageMode.Aod -> pageOptions(context, mode) + aodBrightness(context)
+            FeaturePageMode.SystemUiBackGesture -> backGesture(context)
+            FeaturePageMode.SystemUiBackGestureArea -> backGestureArea(context)
             FeaturePageMode.CorePatch -> corePatch(context)
             FeaturePageMode.DesktopIcons -> badges(context) + pageOptions(context, mode, skip = LauncherFeatureItems.badges.map { it.title }.toSet())
             FeaturePageMode.NotiPanel -> return notiPanel(context)
@@ -406,6 +422,132 @@ internal object SettingsAddonPages {
         )
     }
 
+    /** NavigationBarFeaturesPage: handle length, thickness/bottom/radius and opacity; system values read from SystemUI. */
+    private fun navigationHandle(context: Context): List<SettingsAddonRow> {
+        if (!LspConfig.isNavigationHandleCustomLengthEnabled(context)) return emptyList()
+        fun default(text: String) = context.getString(R.string.feature_slider_default_with_value, text)
+        val systemLength = systemHandleLengthDp(context)
+        val length = LspConfig.getNavigationHandleLengthDp(context)
+        val shownLength = if (length == ImmersiveNavigationRules.SYSTEM_DEFAULT || length == systemLength)
+            systemLength ?: ImmersiveNavigationRules.DEFAULT_LENGTH_DP else length
+        val rows = mutableListOf<SettingsAddonRow>(
+            SettingsAddonRow.Category(context.getString(R.string.feature_navigation_handle_length_title)),
+            SettingsAddonRow.Slider(NAV_LENGTH, context.getString(R.string.feature_navigation_handle_length_label), "",
+                ImmersiveNavigationRules.MIN_LENGTH_DP, ImmersiveNavigationRules.MAX_LENGTH_DP, shownLength, "dp",
+                systemLength ?: ImmersiveNavigationRules.DEFAULT_LENGTH_DP, null,
+                systemLength?.let { it to default("${it}dp") }),
+        )
+        ImmersiveNavigationRules.Geometry.entries.forEach { field ->
+            val system = systemDimenDp(context, field.resource)
+            val value = field.normalize(LspPreferenceStore.readInt(context, field.key, ImmersiveNavigationRules.SYSTEM_DEFAULT))
+            val shown = (if (value >= 0) value else system ?: field.range.first).coerceIn(field.range)
+            rows += SettingsAddonRow.Slider(NAV_GEOMETRY + field.key, context.getString(when (field) {
+                ImmersiveNavigationRules.Geometry.Height -> R.string.nav_geometry_thickness
+                ImmersiveNavigationRules.Geometry.Bottom -> R.string.nav_geometry_bottom
+                ImmersiveNavigationRules.Geometry.Radius -> R.string.nav_geometry_radius
+            }), "", field.range.first, field.range.last, shown, "dp", system ?: field.range.first, null,
+                if (value < 0 && system != null) system to default("${system}dp") else null)
+        }
+        val opacity = ImmersiveNavigationRules.opacityPreferenceFromSlider(LspConfig.getNavigationHandleOpacity(context))
+        val shownOpacity = if (opacity == ImmersiveNavigationRules.SYSTEM_DEFAULT) ImmersiveNavigationRules.MAX_OPACITY_PERCENT else opacity
+        rows += SettingsAddonRow.Slider(NAV_OPACITY, context.getString(R.string.feature_navigation_handle_opacity_label), "",
+            ImmersiveNavigationRules.MIN_OPACITY_PERCENT, ImmersiveNavigationRules.MAX_OPACITY_PERCENT, shownOpacity, "%",
+            ImmersiveNavigationRules.MAX_OPACITY_PERCENT, null,
+            ImmersiveNavigationRules.MAX_OPACITY_PERCENT to default("${ImmersiveNavigationRules.MAX_OPACITY_PERCENT}%"))
+        return rows
+    }
+
+    /** BackGestureFeaturesPage (main part): indicator, feedback and animation choices, then the area page. */
+    private fun backGesture(context: Context): List<SettingsAddonRow> {
+        val state = BackGestureSettings.state(context)
+        val styles = FeatureCatalogPreference.current(context).adaptation != SystemAdaptationVersion.OxygenOs15
+        fun s(id: Int) = context.getString(id)
+        fun choice(key: String, title: Int, labels: List<String>, selected: Int) =
+            SettingsAddonRow.Choice(BACK + key, s(title), "", labels, labels.indices.map { it.toString() }, selected.toString())
+        val rows = mutableListOf<SettingsAddonRow>()
+        if (styles) rows += listOf(SettingsAddonRow.Category(s(R.string.back_gesture_indicator_group)),
+            choice(BackGestureSettings.STYLE, R.string.back_gesture_style, listOf("AOSP", "ColorOS"), state.selectedStyle))
+        rows += listOf(SettingsAddonRow.Category(s(R.string.back_gesture_feedback_group)),
+            choice(BackGestureSettings.HAPTICS, R.string.back_gesture_haptics, listOf("AOSP", "ColorOS"), state.selectedHaptics),
+            SettingsAddonRow.Switch(BACK + BackGestureSettings.RELEASE, s(R.string.back_gesture_release), s(R.string.back_gesture_release_summary), state.release))
+        if (styles) rows += listOf(SettingsAddonRow.Category(s(R.string.back_gesture_animation_group)),
+            choice(BackGestureSettings.PREDICTIVE, R.string.back_gesture_predictive_style, listOf("ColorOS", "AOSP"), state.predictive))
+        rows += listOf(SettingsAddonRow.Category(s(R.string.back_gesture_area_group)),
+            SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + FeaturePageMode.SystemUiBackGestureArea.name, s(R.string.back_gesture_area),
+                s(R.string.back_gesture_area_summary)))
+        return rows
+    }
+
+    /** BackGestureFeaturesPage (area page): custom area switch, then height/position per side (reset 100 / 50). */
+    private fun backGestureArea(context: Context): List<SettingsAddonRow> {
+        val state = BackGestureSettings.state(context)
+        fun s(id: Int) = context.getString(id)
+        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Switch(BACK + BackGestureSettings.AREA,
+            s(R.string.back_gesture_area_custom), s(R.string.back_gesture_area_custom_summary), state.area))
+        if (state.area) listOf(true, false).forEach { left ->
+            rows += SettingsAddonRow.Category(s(if (left) R.string.back_gesture_left else R.string.back_gesture_right))
+            rows += SettingsAddonRow.Slider(BACK + if (left) BackGestureSettings.LEFT_HEIGHT else BackGestureSettings.RIGHT_HEIGHT,
+                s(R.string.back_gesture_area_height), "", 0, 100, if (left) state.leftHeight else state.rightHeight, "%", 100)
+            rows += SettingsAddonRow.Slider(BACK + if (left) BackGestureSettings.LEFT_POSITION else BackGestureSettings.RIGHT_POSITION,
+                s(R.string.back_gesture_area_position), "", 0, 100, if (left) state.leftPosition else state.rightPosition, "%", 50)
+        }
+        return rows
+    }
+
+    /** AodFeaturesPage: start brightness (dark/bright, 0–255) and running multiplier (1–3 ×0.1); reset = system. */
+    private fun aodBrightness(context: Context): List<SettingsAddonRow> {
+        if (!LspConfig.isAodEnhanceEnabled(context)) return emptyList()
+        val defaultLabel = context.getString(R.string.feature_slider_current_default)
+        val current = currentValue(context)
+        fun brightness(key: String, title: Int, value: Int, preview: Int) = SettingsAddonRow.Slider(key, context.getString(title), "",
+            0, 255, if (value == FeatureSliderRules.SYSTEM_DEFAULT) preview else value, "", preview, current,
+            if (value == FeatureSliderRules.SYSTEM_DEFAULT) preview to defaultLabel else null, reset = FeatureSliderRules.SYSTEM_DEFAULT)
+        val multiplier = FeatureSliderRules.normalizeMultiplier(LspConfig.getAodRunningBrightnessMultiplier(context))
+        val tenths = if (multiplier == FeatureSliderRules.SYSTEM_DEFAULT_MULTIPLIER) 10 else Math.round(multiplier * 10)
+        return listOf(
+            SettingsAddonRow.Category(context.getString(R.string.feature_aod_enhance_toggle_title)),
+            brightness(AOD_DARK, R.string.feature_aod_dark_brightness_label, LspConfig.getAodInitDarkBrightness(context),
+                FeatureSliderRules.DARK_BRIGHTNESS_PREVIEW),
+            brightness(AOD_BRIGHT, R.string.feature_aod_bright_brightness_label, LspConfig.getAodInitBrightBrightness(context),
+                FeatureSliderRules.BRIGHT_BRIGHTNESS_PREVIEW),
+            // 1.0× is the system value itself, so it always reads as "system default".
+            SettingsAddonRow.Slider(AOD_MULTIPLIER, context.getString(R.string.feature_aod_multiplier_label), "", 10, 30, tenths, "",
+                10, current, 10 to defaultLabel, divisor = 10, trim = true),
+        )
+    }
+
+    /** NetworkSpeedSettingsGroup sliders, each shown while its switch is on. */
+    private fun networkSpeed(context: Context): List<SettingsAddonRow> {
+        val state = NetworkSpeedSettings.state(context)
+        val rows = mutableListOf<SettingsAddonRow>()
+        if (state.customRefresh) rows += SettingsAddonRow.Slider(SPEED + "interval", context.getString(R.string.network_speed_interval), "",
+            500, 10000, state.intervalMs, " s", 1000, step = 500, divisor = 1000)
+        if (state.hideLowSpeed) rows += SettingsAddonRow.Slider(SPEED + "threshold", context.getString(R.string.network_speed_low_speed_threshold), "",
+            NetworkSpeedSettings.MIN_THRESHOLD_KBPS, NetworkSpeedSettings.MAX_THRESHOLD_KBPS, state.lowSpeedThresholdKbps, " KB/s",
+            NetworkSpeedSettings.DEFAULT_THRESHOLD_KBPS)
+        if (state.customFontSize) rows += SettingsAddonRow.Slider(SPEED + "font", context.getString(R.string.network_speed_font_size), "",
+            2, 14, state.fontSizeDp, " dp", 9)
+        return if (rows.isEmpty()) rows else listOf(SettingsAddonRow.Category(context.getString(R.string.network_speed_title))) + rows
+    }
+
+    private fun systemHandleLengthDp(context: Context): Int? = runCatching {
+        val resources = context.packageManager.getResourcesForApplication(SYSTEMUI)
+        val landscape = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        @Suppress("DiscouragedApi")
+        val id = resources.getIdentifier(if (landscape) "navigation_gesture_view_landscape_width" else "navigation_gesture_view_width", "dimen", "oplus")
+            .takeIf { it != 0 } ?: resources.getIdentifier("navigation_home_handle_width", "dimen", SYSTEMUI)
+        val density = resources.displayMetrics.density
+        if (id == 0 || density <= 0f) null
+        else (resources.getDimension(id) / density).takeIf { it.isFinite() && it > 0f }?.let { Math.round(it) }
+    }.getOrNull()
+
+    private fun systemDimenDp(context: Context, name: String): Int? = runCatching {
+        val resources = context.packageManager.getResourcesForApplication(SYSTEMUI)
+        @Suppress("DiscouragedApi")
+        val id = resources.getIdentifier(name, "dimen", SYSTEMUI)
+        if (id == 0) null else Math.round(resources.getDimension(id) / resources.displayMetrics.density)
+    }.getOrNull()
+
     private fun setPercentage(context: Context, key: String, value: Int): SettingsAddonResult {
         val side = key.startsWith(SIDE_PCT)
         val field = key.substringAfter('.')
@@ -542,6 +684,44 @@ internal object SettingsAddonPages {
             key.startsWith(QS_PCT) || key.startsWith(SIDE_PCT) -> setPercentage(context, key, value as Int)
             key == RECENT_RADIUS -> ok {
                 LspConfig.setRecentTaskRadiusDp(context, FeatureSliderRules.radiusFromSlider(value as Int, systemRecentTaskRadiusDp(context)))
+            }
+            key == NAV_LENGTH -> ok(refresh = true) {
+                LspConfig.setNavigationHandleLengthDp(context, ImmersiveNavigationRules.lengthPreferenceFromSlider(value as Int, systemHandleLengthDp(context)))
+            }
+            key == NAV_OPACITY -> ok(refresh = true) {
+                LspConfig.setNavigationHandleOpacity(context, ImmersiveNavigationRules.opacityPreferenceFromSlider(value as Int))
+            }
+            key.startsWith(NAV_GEOMETRY) -> {
+                val field = ImmersiveNavigationRules.Geometry.entries.firstOrNull { NAV_GEOMETRY + it.key == key } ?: return SettingsAddonResult(false)
+                // The reset icon restores the SystemUI value, stored as "system default" like the app's reset.
+                val next = (value as Int).takeIf { it != systemDimenDp(context, field.resource) } ?: ImmersiveNavigationRules.SYSTEM_DEFAULT
+                ok(refresh = true) { ModernXposedPreferenceSync.setIntAndSync(context, field.key, field.normalize(next)) }
+            }
+            key == AOD_DARK -> ok(refresh = true) { LspConfig.setAodInitDarkBrightness(context, value as Int) }
+            key == AOD_BRIGHT -> ok(refresh = true) { LspConfig.setAodInitBrightBrightness(context, value as Int) }
+            key == AOD_MULTIPLIER -> ok(refresh = true) {
+                LspConfig.setAodRunningBrightnessMultiplier(context, FeatureSliderRules.multiplierFromSlider((value as Int) / 10f))
+            }
+            key.startsWith(BACK) -> {
+                val pref = key.removePrefix(BACK)
+                when (value) {
+                    is Boolean -> ok(refresh = true) { BackGestureSettings.set(context, pref, value) }
+                    is Int -> ok { BackGestureSettings.set(context, pref, value) }
+                    is String -> value.toIntOrNull()?.let { index -> ok(refresh = true) { BackGestureSettings.set(context, pref, index) } }
+                        ?: SettingsAddonResult(false)
+                    else -> SettingsAddonResult(false)
+                }
+            }
+            key.startsWith(SPEED) -> {
+                val state = NetworkSpeedSettings.state(context)
+                val v = value as Int
+                val next = when (key.removePrefix(SPEED)) {
+                    "interval" -> state.copy(intervalMs = v)
+                    "threshold" -> state.copy(lowSpeedThresholdKbps = v)
+                    "font" -> state.copy(fontSizeDp = v)
+                    else -> return SettingsAddonResult(false)
+                }
+                ok { NetworkSpeedSettings.save(context, next) }
             }
             key == GRID_COLUMNS || key == GRID_ROWS -> ok {
                 val state = LauncherGridSettings.state(context)
