@@ -77,6 +77,9 @@ internal object SettingsAddonHost {
     }
     private val sliders = WeakHashMap<Any, SliderSpec>()
     private val sliderViews = WeakHashMap<View, Boolean>()
+    /** Card breaks marked compact (main list, before COUI), and the full height each shrunk row had. */
+    private val gapCategories = WeakHashMap<Any, Boolean>()
+    private val gapViews = WeakHashMap<View, Int>()
     @Volatile private var menuHooks = false
 
     private val pages = WeakHashMap<Any, PageState>()
@@ -192,6 +195,7 @@ internal object SettingsAddonHost {
             if (type == C.TYPE_CATEGORY) {
                 // A heading-less card break: a blank title collapses the category and the cards touch, so keep a gap.
                 call(preference, "setTitle", row.getString(C.TITLE).orEmpty().ifEmpty { " " })
+                if (row.getBoolean(C.COMPACT)) gapCategories[preference] = true
                 add(screen, preference, order++)
                 parent = preference
                 continue
@@ -623,6 +627,7 @@ internal object SettingsAddonHost {
                 val result = chain.proceed()
                 val holder = chain.args.getOrNull(0)
                 val item = holder?.let { runCatching { it.javaClass.getField("itemView").get(it) as? View }.getOrNull() }
+                if (item != null) runCatching { fitGap(item, chain.thisObject?.let { gapCategories[it] } == true) }
                 if (item != null) {
                     val spec = chain.thisObject?.let { sliders[it] }
                     if (spec != null) runCatching { showSlider(item, spec, loader) }
@@ -632,6 +637,27 @@ internal object SettingsAddonHost {
                 result
             })
         }.onFailure { HookLog.w(TAG, "Add-on slider rows unavailable", it) }
+    }
+
+    /**
+     * A blank-titled category row keeps a whole heading's height. On the main list (노티패널 → COUI) that gap read
+     * as too wide, so a compact break is halved once its height is known; a recycled row gets its height back.
+     */
+    private fun fitGap(item: View, gap: Boolean) {
+        val lp = item.layoutParams ?: return
+        if (!gap) {
+            if (gapViews.remove(item) != null) { lp.height = ViewGroup.LayoutParams.WRAP_CONTENT; item.layoutParams = lp }
+            return
+        }
+        val full = gapViews[item]
+        if (full != null) { lp.height = full / 2; item.layoutParams = lp; return }
+        item.post {
+            val height = item.height
+            if (height <= 0 || gapViews.containsKey(item)) return@post
+            gapViews[item] = height
+            lp.height = height / 2
+            item.layoutParams = lp
+        }
     }
 
     private fun showSlider(item: View, spec: SliderSpec, loader: ClassLoader) {

@@ -59,7 +59,8 @@ import com.mi.onextbox.notifications.NotificationPermissionKind
 
 /** One row of an add-on page; SettingsAddonHost maps each type to a stock COUI preference. */
 internal sealed interface SettingsAddonRow {
-    data class Category(val title: String) : SettingsAddonRow
+    /** [compact]: a heading-less break drawn at half height (the main list's gap before COUI/도구/더보기). */
+    data class Category(val title: String, val compact: Boolean = false) : SettingsAddonRow
     data class Switch(val key: String, val title: String, val summary: String, val checked: Boolean, val enabled: Boolean = true,
                       val icons: List<String> = emptyList()) : SettingsAddonRow
     /** Text field in a stock COUI dialog. */
@@ -247,7 +248,10 @@ internal object SettingsAddonPages {
 
     fun toBundle(row: SettingsAddonRow): Bundle = Bundle().apply {
         when (row) {
-            is SettingsAddonRow.Category -> { putString(C.TYPE, C.TYPE_CATEGORY); putString(C.TITLE, row.title) }
+            is SettingsAddonRow.Category -> {
+                putString(C.TYPE, C.TYPE_CATEGORY); putString(C.TITLE, row.title)
+                if (row.compact) putBoolean(C.COMPACT, true)
+            }
             is SettingsAddonRow.Switch -> {
                 putString(C.TYPE, C.TYPE_SWITCH); putString(C.KEY, row.key); putString(C.TITLE, row.title)
                 putString(C.SUMMARY, row.summary); putBoolean(C.VALUE, row.checked); putBoolean(C.ENABLED, row.enabled)
@@ -332,7 +336,7 @@ internal object SettingsAddonPages {
         val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(context.getString(R.string.tab_features)))
         rows += entries.map { navRow(context, it) }
         if (auxiliary.isNotEmpty()) {
-            rows += SettingsAddonRow.Category("")
+            rows += SettingsAddonRow.Category("", compact = true)
             rows += auxiliary.map { SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + it.name, featurePageTitle(context, it), "") }
         }
         AppLogStore.i(TAG, "Add-on main: ${entries.size} pages + ${auxiliary.map { it.name }}")
