@@ -190,7 +190,8 @@ internal object SettingsAddonHost {
             call(preference, "setPersistent", false)
             row.getString(C.KEY)?.let { call(preference, "setKey", "onextbox_addon_$it") }
             if (type == C.TYPE_CATEGORY) {
-                call(preference, "setTitle", row.getString(C.TITLE))
+                // A heading-less card break: a blank title collapses the category and the cards touch, so keep a gap.
+                call(preference, "setTitle", row.getString(C.TITLE).orEmpty().ifEmpty { " " })
                 add(screen, preference, order++)
                 parent = preference
                 continue
@@ -608,7 +609,8 @@ internal object SettingsAddonHost {
                 if (name == C.MODULE_ICON) pm.getApplicationIcon(C.AUTHORITY.removeSuffix(".settingsaddon"))
                 else pm.getApplicationIcon(name)
             }.getOrNull()
-        } ?: return null
+        } ?: if (packages.any { it != C.MODULE_ICON }) pm.defaultActivityIcon else return null
+        // Not installed: the app shows the system's default app icon for these entries, so do the same.
         val size = (36 * context.resources.displayMetrics.density).toInt()
         val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
         icon.setBounds(0, 0, size, size)
