@@ -107,10 +107,10 @@ internal object SettingsAddonPages {
 
     fun rows(context: Context, page: String): List<SettingsAddonRow>? = when (page) {
         C.PAGE_MAIN -> main(context)
-        C.PAGE_CONTROL_CENTRE -> controlCentre(context)
-        C.PAGE_CORE_PATCH -> corePatch(context)
-        C.PAGE_BADGES -> badges(context)
-        C.PAGE_NOTI_PANEL -> notiPanel(context)
+        C.PAGE_CONTROL_CENTRE -> controlCentre(context) + pilotExtras(context, page)
+        C.PAGE_CORE_PATCH -> corePatch(context) + pilotExtras(context, page)
+        C.PAGE_BADGES -> badges(context) + pilotExtras(context, page)
+        C.PAGE_NOTI_PANEL -> notiPanel(context) + pilotExtras(context, page)
         else -> enabledGroup(page)?.let { enabledFeatures(context, it) }
     }
 
@@ -159,25 +159,53 @@ internal object SettingsAddonPages {
     private fun enabledGroup(page: String): FeaturePageMode? = page.takeIf { it.startsWith(C.PAGE_ENABLED_PREFIX) }
         ?.removePrefix(C.PAGE_ENABLED_PREFIX)?.let { name -> FeaturePageMode.entries.firstOrNull { it.name == name } }
 
-    private fun activeGroups(context: Context): Map<FeaturePageMode, List<EnabledFeatureCatalog.Entry>> =
-        runBlocking { EnabledFeatureCatalog.read(context) }.sortedBy { it.page.ordinal }
-            .groupBy { EnabledFeatureCatalog.group(it.page) }.toSortedMap(compareBy { it.ordinal })
-
-    private fun main(context: Context): List<SettingsAddonRow> = mainPilot(context) +
-        listOf(SettingsAddonRow.Category(context.getString(R.string.enabled_features_title))) +
-        activeGroups(context).map { (group, entries) ->
-            SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + group.name, featurePageTitle(context, group),
-                context.getString(R.string.enabled_features_group_count, entries.size))
-        }.ifEmpty { listOf(SettingsAddonRow.Info(context.getString(R.string.enabled_features_empty), "")) } +
-        mainModule(context)
-
-    private fun mainPilot(context: Context): List<SettingsAddonRow> = listOf(
-        SettingsAddonRow.Category(context.getString(R.string.settings_addon_features)),
-        SettingsAddonRow.Page(C.PAGE_CONTROL_CENTRE, title(context, C.PAGE_CONTROL_CENTRE), context.getString(R.string.control_centre_grid_title)),
-        SettingsAddonRow.Page(C.PAGE_CORE_PATCH, title(context, C.PAGE_CORE_PATCH), "CorePatch N"),
-        SettingsAddonRow.Page(C.PAGE_BADGES, title(context, C.PAGE_BADGES), context.getString(R.string.launcher_all_number_badge)),
-        SettingsAddonRow.Page(C.PAGE_NOTI_PANEL, title(context, C.PAGE_NOTI_PANEL), context.getString(R.string.np_set_enable)),
+    /** Dedicated add-on pages and the app feature page each one stands for. */
+    private val pilotModes = linkedMapOf(
+        FeaturePageMode.SystemUiControlCenter to C.PAGE_CONTROL_CENTRE,
+        FeaturePageMode.CorePatch to C.PAGE_CORE_PATCH,
+        FeaturePageMode.DesktopIcons to C.PAGE_BADGES,
+        FeaturePageMode.NotiPanel to C.PAGE_NOTI_PANEL,
     )
+
+    /** Catalog entries the dedicated pages already show as their own rows. */
+    private fun covered(): Set<Int> = setOf(R.string.control_centre_grid_title) +
+        CorePatchSettings.Option.entries.map { it.title } + LauncherFeatureItems.badges.map { it.title }
+
+    /** Features 리노 has turned on, by app feature page (the same split as the app's pages). */
+    private fun activePages(context: Context): Map<FeaturePageMode, List<EnabledFeatureCatalog.Entry>> =
+        runBlocking { EnabledFeatureCatalog.read(context) }.groupBy { it.page }.toSortedMap(compareBy { it.ordinal })
+
+    private fun main(context: Context): List<SettingsAddonRow> {
+        val active = activePages(context)
+        val modes = (pilotModes.keys + active.keys).distinct().sortedBy { it.ordinal }
+        val pages = modes.map { mode ->
+            val count = active[mode].orEmpty().size
+            val pilot = pilotModes[mode]
+            val summary = if (count > 0) context.getString(R.string.enabled_features_group_count, count)
+                else pilotSummary(context, pilot)
+            SettingsAddonRow.Page(pilot ?: (C.PAGE_ENABLED_PREFIX + mode.name), pilot?.let { title(context, it) } ?: featurePageTitle(context, mode), summary)
+        }
+        return listOf(SettingsAddonRow.Category(context.getString(R.string.settings_addon_features))) + pages + mainModule(context)
+    }
+
+    private fun pilotSummary(context: Context, page: String?): String = when (page) {
+        C.PAGE_CONTROL_CENTRE -> context.getString(R.string.control_centre_grid_title)
+        C.PAGE_CORE_PATCH -> "CorePatch N"
+        C.PAGE_BADGES -> context.getString(R.string.launcher_all_number_badge)
+        C.PAGE_NOTI_PANEL -> context.getString(R.string.np_set_enable)
+        else -> ""
+    }
+
+    /** Other turned-on features of the same app page, below the dedicated rows. */
+    private fun pilotExtras(context: Context, page: String): List<SettingsAddonRow> {
+        val mode = pilotModes.entries.firstOrNull { it.value == page }?.key ?: return emptyList()
+        val covered = covered()
+        val extras = activePages(context)[mode].orEmpty().filter { it.title !in covered }
+        if (extras.isEmpty()) return emptyList()
+        val actions = EnabledFeatureActions()
+        return listOf(SettingsAddonRow.Category(context.getString(R.string.enabled_features_title))) +
+            extras.map { entryRow(context, actions, it) }
+    }
 
     private fun mainModule(context: Context): List<SettingsAddonRow> = listOf(
         SettingsAddonRow.Category(context.getString(R.string.settings_addon_module)),
@@ -186,28 +214,25 @@ internal object SettingsAddonPages {
     )
 
     /** Features 리노 has turned on (the app's "enabled features" inventory), grouped like the app page. */
-    private fun enabledFeatures(context: Context, group: FeaturePageMode): List<SettingsAddonRow> {
-        val entries = activeGroups(context)[group].orEmpty()
+    private fun enabledFeatures(context: Context, mode: FeaturePageMode): List<SettingsAddonRow> {
+        val entries = activePages(context)[mode].orEmpty()
         if (entries.isEmpty()) return listOf(SettingsAddonRow.Info(context.getString(R.string.enabled_features_empty), ""))
         val actions = EnabledFeatureActions()
-        val rows = mutableListOf<SettingsAddonRow>(
-            SettingsAddonRow.Category(featurePageTitle(context, group)),
-        )
-        run {
-                entries.forEach { entry ->
-                    val title = context.getString(entry.title)
-                    val detail = runCatching { EnabledFeatureCatalog.detail(context, entry.title) }.getOrDefault("")
-                    rows += if (actions.supports(entry.title)) {
-                        SettingsAddonRow.Switch(ENABLED + context.resources.getResourceEntryName(entry.title), title, detail, true)
-                    } else {
-                        // Features with their own editors or risk dialogs stay in the app.
-                        SettingsAddonRow.Link(title, detail.ifBlank { context.getString(R.string.settings_addon_open_app) },
-                            Intent.makeMainActivity(ComponentName(context.packageName, "${context.packageName}.MainActivity")))
-                    }
-                }
+        return listOf(SettingsAddonRow.Category(featurePageTitle(context, mode))) +
+            entries.map { entryRow(context, actions, it) } +
+            SettingsAddonRow.Info("", context.getString(R.string.settings_addon_enabled_notice))
+    }
+
+    private fun entryRow(context: Context, actions: EnabledFeatureActions, entry: EnabledFeatureCatalog.Entry): SettingsAddonRow {
+        val title = context.getString(entry.title)
+        val detail = runCatching { EnabledFeatureCatalog.detail(context, entry.title) }.getOrDefault("")
+        return if (actions.supports(entry.title)) {
+            SettingsAddonRow.Switch(ENABLED + context.resources.getResourceEntryName(entry.title), title, detail, true)
+        } else {
+            // Features with their own editors or risk dialogs stay in the app.
+            SettingsAddonRow.Link(title, detail.ifBlank { context.getString(R.string.settings_addon_open_app) },
+                Intent.makeMainActivity(ComponentName(context.packageName, "${context.packageName}.MainActivity")))
         }
-        rows += SettingsAddonRow.Info("", context.getString(R.string.settings_addon_enabled_notice))
-        return rows
     }
 
     private fun setEnabledFeature(context: Context, key: String, value: Boolean): SettingsAddonResult {
