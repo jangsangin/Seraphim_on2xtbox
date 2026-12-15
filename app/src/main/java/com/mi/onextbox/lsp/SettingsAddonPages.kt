@@ -75,6 +75,10 @@ internal object SettingsAddonPages {
     private const val RECENT_RADIUS = "recent.radius"
     private const val GRID_COLUMNS = "grid.columns"
     private const val GRID_ROWS = "grid.rows"
+    private const val SEARCH_WIDTH = "searchwidth."
+    private const val DOCK_MODE = "dock.mode"
+    private const val DOCK_RADIUS = "dock.radius"
+    private const val TOP_WIDTH = "launcher.top_width"
     private const val NAV_LENGTH = "nav.length"
     private const val SPEED = "speed."
     private const val BACK = "back."
@@ -262,8 +266,8 @@ internal object SettingsAddonPages {
             FeaturePageMode.SystemUiControlCenter -> pageOptions(context, mode, skip = setOf(R.string.control_centre_grid_title)) +
                 qsCorners(context) + percentage(context, QS_PCT) + controlCentre(context)
             FeaturePageMode.SystemUiVolume -> pageOptions(context, mode) + percentage(context, SIDE_PCT)
-            FeaturePageMode.DesktopRecent -> pageOptions(context, mode) + recentRadius(context)
-            FeaturePageMode.DesktopLayout -> pageOptions(context, mode) + launcherGrid(context)
+            FeaturePageMode.DesktopRecent -> pageOptions(context, mode) + swipeTopWidth(context) + recentRadius(context)
+            FeaturePageMode.DesktopLayout -> pageOptions(context, mode) + launcherGrid(context) + searchWidth(context) + dockCorners(context)
             FeaturePageMode.SystemUiNavigationBar -> pageOptions(context, mode) + navigationHandle(context)
             FeaturePageMode.SystemUiStatusBarSpeed -> pageOptions(context, mode) + networkSpeed(context)
             FeaturePageMode.Aod -> pageOptions(context, mode) + aodBrightness(context)
@@ -416,6 +420,40 @@ internal object SettingsAddonPages {
             else (resources.getDimension(id) / density).takeIf { it.isFinite() && it >= 0f }?.let { Math.round(it) }
         }
     }.getOrNull()
+
+    /** LauncherSearchWidthRow for the active search bar style: 60–120 %, reset 100. */
+    private fun searchWidth(context: Context): List<SettingsAddonRow> {
+        val (key, title) = when (LspConfig.getLauncherSearchBarMode(context)) {
+            LspConfig.LAUNCHER_SEARCH_BAR_MODE_CHINA -> LauncherSearchWidth.CHINA to R.string.launcher_search_width_china
+            LspConfig.LAUNCHER_SEARCH_BAR_MODE_INTERNATIONAL -> LauncherSearchWidth.GOOGLE to R.string.launcher_search_width_google
+            else -> return emptyList()
+        }
+        return listOf(SettingsAddonRow.Category(context.getString(R.string.feature_launcher_taskbar_search_box_title)),
+            SettingsAddonRow.Slider(SEARCH_WIDTH + key, context.getString(title), "", LauncherSearchWidth.MIN, LauncherSearchWidth.MAX,
+                LauncherSearchWidth.read(context, key), "%", LauncherSearchWidth.DEFAULT))
+    }
+
+    /** LauncherDockRows: corner style (system / follow icon / custom) and the custom radius 0–64 dp, reset 24. */
+    private fun dockCorners(context: Context): List<SettingsAddonRow> {
+        if (!LspConfig.isLauncherFeatureEnabled(context, LspConfig.LauncherFeature.Dock)) return emptyList()
+        val state = LauncherDockCorners.read(context)
+        val modes = listOf(LauncherDockCorners.SYSTEM to R.string.custom_system_default,
+            LauncherDockCorners.ICON to R.string.launcher_dock_follow_icon_radius, LauncherDockCorners.CUSTOM to R.string.launcher_dock_custom_radius)
+        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(context.getString(R.string.launcher_dock_corners)),
+            SettingsAddonRow.Choice(DOCK_MODE, context.getString(R.string.launcher_dock_corners), "", modes.map { context.getString(it.second) },
+                modes.map { it.first.toString() }, state.mode.toString()))
+        if (state.mode == LauncherDockCorners.CUSTOM) rows += SettingsAddonRow.Slider(DOCK_RADIUS,
+            context.getString(R.string.launcher_dock_custom_radius), "", 0, LauncherDockCorners.MAX_DP, state.radiusDp, " dp", LauncherDockCorners.DEFAULT_DP)
+        return rows
+    }
+
+    /** LauncherSwipeTopSettingsGroup: trigger width 50–100 %, reset 100. */
+    private fun swipeTopWidth(context: Context): List<SettingsAddonRow> {
+        if (!LauncherGestureSettings.top(context)) return emptyList()
+        return listOf(SettingsAddonRow.Category(context.getString(R.string.launcher_swipe_gesture_group)),
+            SettingsAddonRow.Slider(TOP_WIDTH, context.getString(R.string.launcher_float_trigger_width), "", 50, 100,
+                LauncherGestureSettings.width(context), "%", 100))
+    }
 
     /** LauncherGridSettingsGroup: columns 3–6 (reset 4) and rows 4–10 (reset 7). */
     private fun launcherGrid(context: Context): List<SettingsAddonRow> {
@@ -842,6 +880,12 @@ internal object SettingsAddonPages {
                 }
                 ok { NetworkSpeedSettings.save(context, next) }
             }
+            key.startsWith(SEARCH_WIDTH) -> ok { LauncherSearchWidth.save(context, key.removePrefix(SEARCH_WIDTH), value as Int) }
+            key == DOCK_MODE -> (value as? String)?.toIntOrNull()?.let { mode ->
+                ok(refresh = true) { ModernXposedPreferenceSync.setIntAndSync(context, LauncherDockCorners.MODE, mode) }
+            } ?: SettingsAddonResult(false)
+            key == DOCK_RADIUS -> ok { ModernXposedPreferenceSync.setIntAndSync(context, LauncherDockCorners.RADIUS, value as Int) }
+            key == TOP_WIDTH -> ok { LauncherGestureSettings.saveWidth(context, value as Int) }
             key == GRID_COLUMNS || key == GRID_ROWS -> ok {
                 val state = LauncherGridSettings.state(context)
                 val grid = if (key == GRID_COLUMNS) state.grid.copy(columns = value as Int) else state.grid.copy(rows = value as Int)
