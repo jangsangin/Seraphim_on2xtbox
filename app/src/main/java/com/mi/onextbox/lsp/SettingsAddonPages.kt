@@ -32,6 +32,7 @@ import com.mi.onextbox.ui.screens.oxygen15DesktopIconTitles
 import com.mi.onextbox.ui.screens.railIconLabel
 import com.mi.onextbox.ui.screens.systemCustomizationDefinition
 import com.mi.onextbox.lsp.SystemCustomizationSettings as Custom
+import com.mi.onextbox.lsp.LauncherIosMotionSettings as Motion
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
@@ -87,6 +88,8 @@ internal object SettingsAddonPages {
     private const val BACK = "back."
     private const val POWER = "power."
     private const val CUSTOM_NUMBER = "custom."
+    private const val IOS = "iosmotion."
+    private const val KP = "kp."
     private const val WALLPAPER_MOTION = "wallpaper.motion"
     private const val AOSP_VOLUME = "aospvolume.scale"
     private const val SB_MARGIN = "sbmargin."
@@ -277,6 +280,11 @@ internal object SettingsAddonPages {
             FeaturePageMode.SystemUiStatusBarSpeed -> pageOptions(context, mode) + networkSpeed(context)
             FeaturePageMode.Aod -> pageOptions(context, mode) + aodBrightness(context)
             FeaturePageMode.SystemUiBackGesture -> backGesture(context)
+            FeaturePageMode.DesktopIosMotion -> iosMotion(context)
+            FeaturePageMode.Keyboard -> pageOptions(context, mode) +
+                if (FeatureCatalogPreference.current(context).adaptation == SystemAdaptationVersion.ColorOs17)
+                    keyboardPictorial(context, KeyboardPictorialSettings.keyboard) else emptyList()
+            FeaturePageMode.Pictorial -> pageOptions(context, mode) + keyboardPictorial(context, KeyboardPictorialSettings.pictorial)
             FeaturePageMode.Wallpapers -> pageOptions(context, mode) + wallpaperMotion(context)
             FeaturePageMode.SystemUiNative -> pageOptions(context, mode) + aospVolume(context)
             FeaturePageMode.SystemUiStatusBarPower -> pageOptions(context, mode, skip = setOf(R.string.power_indicator_title)) + powerIndicator(context)
@@ -570,6 +578,60 @@ internal object SettingsAddonPages {
                 } }
                 rows += SettingsAddonRow.Slider(CUSTOM_NUMBER + number.key, context.getString(title), "", number.min, number.max,
                     state.values.getValue(number.key), "", number.default, labels = labels)
+            }
+        }
+        return rows
+    }
+
+    /** LauncherIosMotionPage: every switch and slider, shown and enabled under the same conditions. */
+    private fun iosMotion(context: Context): List<SettingsAddonRow> {
+        val state = Motion.state(context)
+        val enabled = state.enabled(Motion.ENABLED)
+        val genie = state.enabled(Motion.GENIE)
+        fun s(id: Int) = context.getString(id)
+        fun switch(key: String, title: Int, summary: Int = 0) = SettingsAddonRow.Switch(IOS + key, s(title),
+            if (summary == 0) "" else s(summary), state.enabled(key), key == Motion.ENABLED || enabled)
+        fun slider(number: Motion.Number, title: Int) = SettingsAddonRow.Slider(IOS + number.key, s(title), "", number.min, number.max,
+            state.value(number), "%", number.default, enabled = enabled)
+        val rows = mutableListOf<SettingsAddonRow>(switch(Motion.ENABLED, R.string.launcher_ios_motion_enable, R.string.launcher_ios_motion_summary),
+            SettingsAddonRow.Category(s(R.string.launcher_ios_shape_group)),
+            switch(Motion.GENIE, R.string.launcher_ios_genie, R.string.launcher_ios_genie_summary))
+        if (enabled && genie) rows += listOf(switch(Motion.OPENING_APPS, R.string.launcher_ios_opening_apps),
+            switch(Motion.CLOSING_APPS, R.string.launcher_ios_closing_apps))
+        if (enabled && genie && (state.enabled(Motion.OPENING_APPS) || state.enabled(Motion.CLOSING_APPS)))
+            rows += slider(Motion.bend, R.string.launcher_ios_bend)
+        if (enabled) rows += switch(Motion.DROPLET_CORNERS, R.string.launcher_ios_droplet_corners, R.string.launcher_ios_droplet_corners_summary)
+        rows += listOf(SettingsAddonRow.Category(s(R.string.launcher_ios_motion_apps)),
+            slider(Motion.openSpeed, R.string.launcher_ios_open_speed), slider(Motion.closeSpeed, R.string.launcher_ios_close_speed),
+            switch(Motion.BOUNCE, R.string.launcher_ios_bounce, R.string.launcher_ios_bounce_summary))
+        if (enabled && state.enabled(Motion.BOUNCE)) rows += slider(Motion.bounce, R.string.launcher_ios_bounce_strength)
+        rows += listOf(SettingsAddonRow.Category(s(R.string.launcher_ios_timing_group)), slider(Motion.slow, R.string.launcher_ios_slow_motion))
+        return rows
+    }
+
+    /** KeyboardPictorialOptions: one switch per option, plus its value slider (heading "", value+unit) while it is on. */
+    private fun keyboardPictorial(context: Context, options: List<CustomOption>): List<SettingsAddonRow> {
+        val prefs = LspPreferenceStore.prefs(context)
+        val rows = mutableListOf<SettingsAddonRow>()
+        options.groupBy { it.group }.forEach { (group, items) ->
+            val title = when (group) {
+                "配色" -> R.string.keyboard_colors_group
+                "材质" -> R.string.keyboard_material_group
+                "工具栏" -> R.string.keyboard_toolbar_group
+                "按键" -> R.string.keyboard_keys_group
+                "角标" -> R.string.keyboard_secondary_labels_group
+                "壁纸下载" -> R.string.pictorial_download_group
+                "轮播壁纸" -> R.string.pictorial_rotation_group
+                else -> return@forEach
+            }
+            rows += SettingsAddonRow.Category(context.getString(title))
+            items.forEach { option ->
+                val on = prefs.getBoolean(option.key, false)
+                rows += SettingsAddonRow.Switch(KP + option.key, context.getString(option.title),
+                    if (option.summary == 0) "" else context.getString(option.summary), on, true)
+                if (on && option.max > option.min) rows += SettingsAddonRow.Slider(KP + option.key + "_value", "", "",
+                    option.min, option.max, prefs.getInt("${option.key}_value", option.default).coerceIn(option.min, option.max),
+                    option.unit, option.default)
             }
         }
         return rows
@@ -894,6 +956,26 @@ internal object SettingsAddonPages {
             }
             key == ACCOUNT_PERCENT -> ok { SettingsAppearanceSettings.setPercent(context, value as Int) }
             key.startsWith(POWER) -> setPower(context, key.removePrefix(POWER), value)
+            key.startsWith(KP) -> {
+                val name = key.removePrefix(KP)
+                when (value) {
+                    is Boolean -> KeyboardPictorialSettings.options.firstOrNull { it.key == name }
+                        ?.let { ok(refresh = true) { KeyboardPictorialSettings.set(context, name, value) } } ?: SettingsAddonResult(false)
+                    is Int -> KeyboardPictorialSettings.options.firstOrNull { "${it.key}_value" == name }?.let { option ->
+                        ok { ModernXposedPreferenceSync.setIntAndSync(context, name, value.coerceIn(option.min, option.max)) }
+                    } ?: SettingsAddonResult(false)
+                    else -> SettingsAddonResult(false)
+                }
+            }
+            key.startsWith(IOS) -> {
+                val name = key.removePrefix(IOS)
+                when (value) {
+                    is Boolean -> ok(refresh = true) { Motion.set(context, name, value) }
+                    is Int -> Motion.numbers.firstOrNull { it.key == name }?.let { number -> ok { Motion.set(context, number, value) } }
+                        ?: SettingsAddonResult(false)
+                    else -> SettingsAddonResult(false)
+                }
+            }
             key.startsWith(CUSTOM_NUMBER) -> {
                 val number = Custom.numbers.firstOrNull { CUSTOM_NUMBER + it.key == key } ?: return SettingsAddonResult(false)
                 ok { Custom.set(context, number, value as Int) }
