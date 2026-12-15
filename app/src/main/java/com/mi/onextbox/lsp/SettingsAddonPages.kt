@@ -93,6 +93,14 @@ internal object SettingsAddonPages {
     private const val CUSTOM_NUMBER = "custom."
     private const val IOS = "iosmotion."
     private const val KP = "kp."
+    private const val LFEAT = "lfeat."
+    private const val GESTURE = "lgesture."
+    private const val GRID_ENABLED = "grid.enabled"
+    private const val SEARCH_MODE = "search.mode"
+    private const val SEARCH_COMPAT = "search.compat"
+    private const val WIDGET_LABELS = "launcher.widget_labels"
+    private const val INDICATOR_TAP = "launcher.indicator_tap"
+    private const val SPACING_OFFSET = "lgesture_offset.spacing"
     private const val WALLPAPER_MOTION = "wallpaper.motion"
     private const val AOSP_VOLUME = "aospvolume.scale"
     private const val SB_MARGIN = "sbmargin."
@@ -253,6 +261,174 @@ internal object SettingsAddonPages {
             entry.iconPackages.ifEmpty { if (entry.summary == 0) listOf(C.MODULE_ICON) else emptyList() })
     }
 
+    /**
+     * Pages laid out exactly like the app screen: same sections (titles, order), same rows and the same rows hidden
+     * until their switch is on. Null for pages that still use the generic option list.
+     */
+    private fun structured(context: Context, mode: FeaturePageMode, version: SystemAdaptationVersion): List<SettingsAddonRow>? {
+        val oxygen15 = version == SystemAdaptationVersion.OxygenOs15
+        return when (mode) {
+            FeaturePageMode.DesktopLayout -> desktopLayout(context, mode, oxygen15)
+            FeaturePageMode.DesktopIcons -> desktopIcons(context, mode, oxygen15)
+            FeaturePageMode.DesktopRecent -> desktopRecent(context, mode)
+            FeaturePageMode.DesktopPages -> desktopPages(context, mode, oxygen15)
+            else -> null
+        }
+    }
+
+    /** The catalog rows of one app page by title (one state read for the page), with the app's own summaries. */
+    private class PageEntries(val rows: Map<Int, SettingsAddonRow>) {
+        fun on(title: Int) = (rows[title] as? SettingsAddonRow.Switch)?.checked == true
+    }
+
+    private fun pageEntries(context: Context, mode: FeaturePageMode): PageEntries {
+        val version = FeatureCatalogPreference.current(context).adaptation ?: SystemAdaptationVersion.ColorOs17
+        val entries = enabledFeatureEntries(version).filter { it.page == mode }.distinctBy { it.title }
+        if (entries.isEmpty()) return PageEntries(emptyMap())
+        val configured = runBlocking { EnabledFeatureCatalog.configured(context, entries.mapTo(mutableSetOf()) { it.title }) }
+        val actions = EnabledFeatureActions()
+        return PageEntries(entries.associate { entry ->
+            val on = EnabledFeatureCatalog.isActive(entry.title, configured)
+            entry.title to entryRow(context, actions, entry, on, on || EnabledFeatureCatalog.dependenciesActive(entry.title, configured))
+        })
+    }
+
+    /** A catalog row with the summary the app shows under it (the catalog row shows the feature's state instead). */
+    private fun PageEntries.row(context: Context, title: Int, summary: Int = 0): SettingsAddonRow? {
+        val text = if (summary == 0) "" else context.getString(summary)
+        return when (val row = rows[title]) {
+            is SettingsAddonRow.Switch -> row.copy(summary = text)
+            is SettingsAddonRow.Link -> row.copy(summary = listOf(row.summary.substringBefore(" · "), text).filter { it.isNotBlank() }.joinToString(" · "))
+            else -> null
+        }
+    }
+
+    /** LauncherFeatureRows: one switch per item; a child row only shows while its parent is on. */
+    private fun launcherFeatures(context: Context, items: List<com.mi.onextbox.ui.screens.LauncherFeatureItem>): List<SettingsAddonRow> {
+        val states = items.associate { it.feature to LspConfig.isLauncherFeatureEnabled(context, it.feature) }
+        return items.filter { item -> item.parent == null || (states[item.parent] ?: LspConfig.isLauncherFeatureEnabled(context, item.parent)) }
+            .map { item -> SettingsAddonRow.Switch(LFEAT + item.feature.name, context.getString(item.title),
+                if (item.summary != 0) context.getString(item.summary) else "", states.getValue(item.feature)) }
+    }
+
+    /** DesktopFeaturesPage, 홈 화면 레이아웃. */
+    private fun desktopLayout(context: Context, mode: FeaturePageMode, oxygen15: Boolean): List<SettingsAddonRow> {
+        fun s(id: Int) = context.getString(id)
+        val e = pageEntries(context, mode)
+        val grid = LauncherGridSettings.state(context)
+        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(s(R.string.feature_group_layout)))
+        rows += listOfNotNull(e.row(context, R.string.feature_launcher_layout_unlock_title, R.string.feature_launcher_layout_unlock_summary))
+        rows += SettingsAddonRow.Switch(GRID_ENABLED, s(R.string.launcher_custom_grid_title), "", grid.enabled)
+        if (grid.enabled) rows += launcherGrid(context).filter { it !is SettingsAddonRow.Category }
+        rows += SettingsAddonRow.Category(s(R.string.launcher_group_widgets))
+        rows += SettingsAddonRow.Switch(WIDGET_LABELS, s(R.string.feature_launcher_hide_widget_labels_title),
+            s(R.string.feature_launcher_hide_widget_labels_summary), LspConfig.isLauncherHideWidgetLabelsEnabled(context))
+        if (oxygen15) return rows
+        val search = LspConfig.getLauncherSearchBarMode(context)
+        val searchModes = listOf(LspConfig.LAUNCHER_SEARCH_BAR_MODE_CHINA to R.string.feature_launcher_search_bar_mode_china,
+            LspConfig.LAUNCHER_SEARCH_BAR_MODE_INTERNATIONAL to R.string.feature_launcher_search_bar_mode_international,
+            LspConfig.LAUNCHER_SEARCH_BAR_MODE_OFF to R.string.feature_launcher_search_bar_mode_off)
+        rows += SettingsAddonRow.Category(s(R.string.desktop_category_search))
+        rows += SettingsAddonRow.Choice(SEARCH_MODE, s(R.string.feature_launcher_taskbar_search_box_title),
+            s(R.string.feature_launcher_taskbar_search_box_summary), searchModes.map { s(it.second) }, searchModes.map { it.first.toString() }, search.toString())
+        rows += searchWidth(context).filter { it !is SettingsAddonRow.Category }
+        if (search != LspConfig.LAUNCHER_SEARCH_BAR_MODE_OFF) rows += SettingsAddonRow.Switch(SEARCH_COMPAT,
+            s(R.string.feature_launcher_search_compatibility_title), s(R.string.feature_launcher_search_compatibility_summary),
+            LspConfig.isLauncherSearchCompatibilityEnabled(context))
+        val targets = listOf(LauncherIndicatorTap.BREENO to R.string.page_indicator_tap_breeno,
+            LauncherIndicatorTap.GOOGLE_SEARCH to R.string.page_indicator_tap_google_search)
+        rows += SettingsAddonRow.Category(s(R.string.launcher_group_page_indicator))
+        rows += SettingsAddonRow.Choice(INDICATOR_TAP, s(R.string.page_indicator_tap_title), s(R.string.page_indicator_tap_summary),
+            targets.map { s(it.second) }, targets.map { it.first.toString() }, LauncherIndicatorTap.read(context).toString())
+        rows += SettingsAddonRow.Category(s(R.string.launcher_group_dock))
+        rows += launcherFeatures(context, LauncherFeatureItems.dock)
+        // LauncherDockRows: the corner style and radius sit in the dock card, under its switches.
+        rows += dockCorners(context).filter { it !is SettingsAddonRow.Category }
+        rows += SettingsAddonRow.Category(s(R.string.launcher_group_effects))
+        rows += launcherFeatures(context, LauncherFeatureItems.effects)
+        return rows
+    }
+
+    /** DesktopFeaturesPage, 아이콘 및 폴더. */
+    private fun desktopIcons(context: Context, mode: FeaturePageMode, oxygen15: Boolean): List<SettingsAddonRow> {
+        fun s(id: Int) = context.getString(id)
+        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(s(R.string.custom_icon_size)))
+        rows += customRows(context, Custom.Feature.DesktopIconSize)
+        rows += iconMenu(context, if (oxygen15) oxygen15DesktopIconTitles else null)
+        rows += badges(context)
+        rows += SettingsAddonRow.Category(s(R.string.launcher_group_folder))
+        rows += customRows(context, Custom.Feature.FolderLayout) + customRows(context, Custom.Feature.FolderIconSize)
+        rows += launcherFeatures(context, LauncherFeatureItems.folder.filter { !oxygen15 || it.title in oxygen15DesktopIconTitles })
+        return rows
+    }
+
+    /** LauncherIconMenuSettingsGroup: 아이콘 상호작용 section. */
+    private fun iconMenu(context: Context, available: Set<Int>?): List<SettingsAddonRow> {
+        fun s(id: Int) = context.getString(id)
+        fun shown(title: Int) = available == null || title in available
+        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(s(R.string.launcher_icon_interaction_group)))
+        if (shown(R.string.launcher_disable_icon_menu_title)) rows += SettingsAddonRow.Switch(GESTURE + LauncherGestureSettings.MENU,
+            s(R.string.launcher_disable_icon_menu_title), s(R.string.launcher_disable_icon_menu_summary), LauncherGestureSettings.menu(context))
+        if (shown(R.string.launcher_widgets_menu_title)) rows += SettingsAddonRow.Switch(GESTURE + LauncherGestureSettings.WIDGETS,
+            s(R.string.launcher_widgets_menu_title), s(R.string.launcher_widgets_menu_summary), LauncherGestureSettings.widgets(context))
+        if (shown(R.string.launcher_icon_label_spacing_title)) {
+            val spacing = LauncherGestureSettings.iconLabelSpacingEnabled(context)
+            rows += SettingsAddonRow.Switch(GESTURE + LauncherGestureSettings.SPACING_ENABLED, s(R.string.launcher_icon_label_spacing_title),
+                s(R.string.launcher_icon_label_spacing_summary), spacing)
+            if (spacing) rows += SettingsAddonRow.Slider(SPACING_OFFSET, s(R.string.launcher_icon_label_spacing_offset), "",
+                LauncherGestureRules.MIN_ICON_LABEL_SPACING, LauncherGestureRules.MAX_ICON_LABEL_SPACING,
+                LauncherGestureSettings.iconLabelSpacingOffset(context), " dp", 0)
+        }
+        return rows
+    }
+
+    /** DesktopFeaturesPage, 최근 작업. */
+    private fun desktopRecent(context: Context, mode: FeaturePageMode): List<SettingsAddonRow> {
+        fun s(id: Int) = context.getString(id)
+        val e = pageEntries(context, mode)
+        val top = LauncherGestureSettings.top(context)
+        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(s(R.string.launcher_group_app_management)),
+            SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + FeaturePageMode.DesktopHiddenApps.name, s(R.string.hide_recent_apps_title),
+                s(R.string.hide_recent_apps_summary)),
+            SettingsAddonRow.Category(s(R.string.launcher_swipe_gesture_group)),
+            SettingsAddonRow.Switch(GESTURE + LauncherGestureSettings.TOP, s(R.string.launcher_swipe_top_title), s(R.string.launcher_swipe_top_summary), top))
+        if (top) rows += swipeTopWidth(context).filter { it !is SettingsAddonRow.Category }
+        rows += SettingsAddonRow.Category(s(R.string.launcher_group_recent_interaction))
+        rows += launcherFeatures(context, LauncherFeatureItems.recent)
+        rows += listOfNotNull(e.row(context, R.string.feature_recent_task_radius_title))
+        rows += recentRadius(context).filter { it !is SettingsAddonRow.Category }
+        return rows
+    }
+
+    /** DesktopFeaturesPage, 홈 화면 페이지. */
+    private fun desktopPages(context: Context, mode: FeaturePageMode, oxygen15: Boolean): List<SettingsAddonRow> {
+        fun s(id: Int) = context.getString(id)
+        val e = pageEntries(context, mode)
+        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(s(R.string.feature_group_minus_one)))
+        // The -1 screen choice is written by the app's root actions; the row opens the app like the other app-only editors.
+        rows += e.row(context, R.string.event_page_tool_title, R.string.event_page_tool_summary)
+            ?: SettingsAddonRow.Link(s(R.string.event_page_tool_title), s(R.string.event_page_tool_summary), appIntent(context))
+        if (oxygen15) return rows
+        rows += SettingsAddonRow.Category(s(R.string.launcher_group_pages))
+        rows += launcherFeatures(context, LauncherFeatureItems.pages)
+        return rows
+    }
+
+    /** SystemCustomizationRows: the feature switch, then its sliders while it is on. */
+    private fun customRows(context: Context, feature: Custom.Feature): List<SettingsAddonRow> {
+        val definition = systemCustomizationDefinition(feature)
+        val version = FeatureCatalogPreference.current(context).adaptation ?: SystemAdaptationVersion.ColorOs17
+        val entry = enabledFeatureEntries(version).firstOrNull { it.title == definition.title }
+        val on = Custom.enabled(context, feature)
+        val switch = entry?.let { entryRow(context, EnabledFeatureActions(), it, on, true) }
+            ?.let { if (it is SettingsAddonRow.Switch) it.copy(summary = "") else it }
+        return listOfNotNull(switch) + systemCustomization(context, definition.page).let { all ->
+            // systemCustomization lists every enabled feature of the page with a header each; keep this feature's sliders.
+            val start = all.indexOfFirst { it is SettingsAddonRow.Category && it.title == context.getString(definition.title) }
+            if (start < 0) emptyList() else all.drop(start + 1).takeWhile { it !is SettingsAddonRow.Category }
+        }
+    }
+
     /** Rows in an app page that open a further page (the arrow rows), by the page they sit on. */
     private fun subPages(context: Context, mode: FeaturePageMode): List<FeaturePageMode> = when (mode) {
         FeaturePageMode.Coui -> if (FeatureCatalogPreference.current(context).adaptation == SystemAdaptationVersion.ColorOs17)
@@ -287,6 +463,11 @@ internal object SettingsAddonPages {
         val version = FeatureCatalogPreference.current(context).adaptation ?: SystemAdaptationVersion.ColorOs17
         // Pages that are only a list of further pages in the app (시스템 런처, 시스템 UI, 설정 …) are the same list here.
         featureNavChildren(mode, version)?.let { children -> return children.map { navRow(context, it) } }
+        structured(context, mode, version)?.let { rows ->
+            val links = subPages(context, mode).filter { link -> rows.none { it is SettingsAddonRow.Page && it.target == C.PAGE_ENABLED_PREFIX + link.name } }
+                .map { SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + it.name, featurePageTitle(context, it), "") }
+            return rows + links + SettingsAddonRow.Info("", context.getString(R.string.settings_addon_enabled_notice))
+        }
         val options = when (mode) {
             FeaturePageMode.SystemUiControlCenter -> pageOptions(context, mode, skip = setOf(R.string.control_centre_grid_title)) +
                 qsCorners(context) + percentage(context, QS_PCT) + controlCentre(context)
@@ -977,6 +1158,28 @@ internal object SettingsAddonPages {
             }
             key == ACCOUNT_PERCENT -> ok { SettingsAppearanceSettings.setPercent(context, value as Int) }
             key.startsWith(POWER) -> setPower(context, key.removePrefix(POWER), value)
+            key.startsWith(LFEAT) -> {
+                val item = LauncherFeatureItems.all.firstOrNull { LFEAT + it.feature.name == key } ?: return SettingsAddonResult(false)
+                ok(refresh = true) { LspConfig.setLauncherFeatureEnabled(context, item.feature, value as Boolean) }
+            }
+            key == SPACING_OFFSET -> ok { LauncherGestureSettings.saveIconLabelSpacingOffset(context, value as Int) }
+            key.startsWith(GESTURE) -> {
+                val name = key.removePrefix(GESTURE)
+                if (name !in setOf(LauncherGestureSettings.MENU, LauncherGestureSettings.WIDGETS, LauncherGestureSettings.TOP,
+                        LauncherGestureSettings.SPACING_ENABLED)) return SettingsAddonResult(false)
+                ok(refresh = true) { LauncherGestureSettings.save(context, name, value as Boolean) }
+            }
+            key == GRID_ENABLED -> ok(refresh = true) {
+                LauncherGridSettings.save(context, LauncherGridSettings.state(context).copy(enabled = value as Boolean))
+            }
+            key == SEARCH_MODE -> (value as? String)?.toIntOrNull()?.let { mode ->
+                ok(refresh = true) { LspConfig.setLauncherSearchBarMode(context, mode) }
+            } ?: SettingsAddonResult(false)
+            key == SEARCH_COMPAT -> ok { LspConfig.setLauncherSearchCompatibilityEnabled(context, value as Boolean) }
+            key == WIDGET_LABELS -> ok { LspConfig.setLauncherHideWidgetLabelsEnabled(context, value as Boolean) }
+            key == INDICATOR_TAP -> (value as? String)?.toIntOrNull()?.let { target ->
+                ok { LauncherIndicatorTap.save(context, target) }
+            } ?: SettingsAddonResult(false)
             key.startsWith(KP) -> {
                 val name = key.removePrefix(KP)
                 when (value) {
