@@ -24,7 +24,7 @@ class SettingsAddonContractTest {
     @Test fun hostDrawsStockPreferencesAndKeepsLsposedLogs() {
         val host = source("lsp/SettingsAddonHost")
         listOf("COUISwitchPreference", "COUIMenuPreference", "COUIPreferenceCategory", "COUIJumpPreference",
-            "COUISeekBarPreference", "com.android.settings.SubSettings", ":settings:show_fragment_args").forEach {
+            "com.coui.appcompat.seekbar.COUISeekBar", "com.android.settings.SubSettings", ":settings:show_fragment_args").forEach {
             assertTrue(it, host.contains(it))
         }
         assertTrue(host.contains("HookLog.i(TAG, \"Settings add-on hooks installed"))
@@ -83,5 +83,15 @@ class SettingsAddonContractTest {
         assertTrue(host.contains("\"onCreateOptionsMenu\""))
         assertTrue(host.contains("HookLog.i(TAG, \"Add-on scope button shown"))
         assertTrue(mainFile("res/drawable/ic_settings_addon_scope.xml").isFile)
+    }
+
+    @Test fun slidersMatchTheAppSliderRow() {
+        val pages = source("lsp/SettingsAddonPages")
+        assertTrue(pages.contains("s(spec.title) + (spec.sub?.let { \" · \" + s(it) } ?: \"\")"))
+        assertTrue(pages.contains("spec.unit, defaultOf(spec.key))"))
+        val host = source("lsp/SettingsAddonHost")
+        assertTrue(host.contains("\"onBindViewHolder\""))
+        assertTrue(host.contains("HookLog.i(TAG, \"Seek bar widget: \$name\")"))
+        assertTrue(mainFile("res/drawable/ic_settings_addon_reset.xml").isFile)
     }
 }

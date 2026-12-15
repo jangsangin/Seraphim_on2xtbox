@@ -45,6 +45,9 @@ internal object SettingsAddonContract {
     const val OK = "ok"
     const val MESSAGE = "message"
     const val REFRESH = "refresh"
+    /** Slider extras: unit shown after the value, and the value the reset icon restores. */
+    const val UNIT = "unit"
+    const val DEFAULT = "default"
     /** Page scope (restart) button: action key, dialog title, button label, dialog message. */
     const val SCOPE = "scope"
     const val SCOPE_TITLE = "scope_title"

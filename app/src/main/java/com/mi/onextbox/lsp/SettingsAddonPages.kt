@@ -39,7 +39,8 @@ internal sealed interface SettingsAddonRow {
     data class Category(val title: String) : SettingsAddonRow
     data class Switch(val key: String, val title: String, val summary: String, val checked: Boolean, val enabled: Boolean = true) : SettingsAddonRow
     data class Choice(val key: String, val title: String, val summary: String, val labels: List<String>, val values: List<String>, val selected: String) : SettingsAddonRow
-    data class Slider(val key: String, val title: String, val summary: String, val min: Int, val max: Int, val value: Int) : SettingsAddonRow
+    data class Slider(val key: String, val title: String, val summary: String, val min: Int, val max: Int, val value: Int,
+                      val unit: String = "", val default: Int = value) : SettingsAddonRow
     data class Page(val target: String, val title: String, val summary: String) : SettingsAddonRow
     data class Link(val title: String, val summary: String, val intent: Intent) : SettingsAddonRow
     data class Action(val key: String, val title: String, val summary: String, val confirm: String? = null) : SettingsAddonRow
@@ -144,6 +145,7 @@ internal object SettingsAddonPages {
             is SettingsAddonRow.Slider -> {
                 putString(C.TYPE, C.TYPE_SLIDER); putString(C.KEY, row.key); putString(C.TITLE, row.title)
                 putString(C.SUMMARY, row.summary); putInt(C.MIN, row.min); putInt(C.MAX, row.max); putInt(C.VALUE, row.value)
+                putString(C.UNIT, row.unit); putInt(C.DEFAULT, row.default)
             }
             is SettingsAddonRow.Page -> {
                 putString(C.TYPE, C.TYPE_PAGE); putString(C.TARGET, row.target); putString(C.TITLE, row.title)
@@ -333,8 +335,10 @@ internal object SettingsAddonPages {
         fun s(id: Int) = context.getString(id)
         fun switch(key: String, title: Int, sub: Int?, enabled: Boolean = true) = SettingsAddonRow.Switch(NP + key, s(title), sub?.let(::s).orEmpty(),
             Prefs.get(context).getBoolean(key, npBooleans.getValue(key)), enabled)
-        fun slider(spec: NpSlider) = SettingsAddonRow.Slider(NP + spec.key, s(spec.title), spec.sub?.let(::s).orEmpty(), spec.min, spec.max,
-            Prefs.get(context).getInt(spec.key, defaultOf(spec.key)).coerceIn(spec.min, spec.max))
+        // Same heading, value text and reset default as NotiPanelSlider on the app page ("진하기", "위치 · 화면 위에서부터").
+        fun slider(spec: NpSlider) = SettingsAddonRow.Slider(NP + spec.key, s(spec.title) + (spec.sub?.let { " · " + s(it) } ?: ""), "",
+            spec.min, spec.max, Prefs.get(context).getInt(spec.key, defaultOf(spec.key)).coerceIn(spec.min, spec.max),
+            spec.unit, defaultOf(spec.key))
         val pkg = Uri.parse("package:${context.packageName}")
         val blurText = when {
             Build.VERSION.SDK_INT < 31 -> s(R.string.np_blur_old)
