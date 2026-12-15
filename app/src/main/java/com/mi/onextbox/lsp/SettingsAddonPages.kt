@@ -78,6 +78,8 @@ internal object SettingsAddonPages {
     private const val NAV_LENGTH = "nav.length"
     private const val SPEED = "speed."
     private const val BACK = "back."
+    private const val SB_MARGIN = "sbmargin."
+    private const val ACCOUNT_PERCENT = "settings.account_percent"
     private const val AOD_DARK = "aod.dark"
     private const val AOD_BRIGHT = "aod.bright"
     private const val AOD_MULTIPLIER = "aod.multiplier"
@@ -255,6 +257,8 @@ internal object SettingsAddonPages {
             FeaturePageMode.SystemUiStatusBarSpeed -> pageOptions(context, mode) + networkSpeed(context)
             FeaturePageMode.Aod -> pageOptions(context, mode) + aodBrightness(context)
             FeaturePageMode.SystemUiBackGesture -> backGesture(context)
+            FeaturePageMode.SystemUiStatusBarLayout -> pageOptions(context, mode) + statusBarMargins(context)
+            FeaturePageMode.SettingsAppearance -> pageOptions(context, mode) + accountSize(context)
             FeaturePageMode.SystemUiBackGestureArea -> backGestureArea(context)
             FeaturePageMode.CorePatch -> corePatch(context)
             FeaturePageMode.DesktopIcons -> badges(context) + pageOptions(context, mode, skip = LauncherFeatureItems.badges.map { it.title }.toSet())
@@ -447,6 +451,29 @@ internal object SettingsAddonPages {
             ImmersiveNavigationRules.MAX_OPACITY_PERCENT, null,
             ImmersiveNavigationRules.MAX_OPACITY_PERCENT to default("${ImmersiveNavigationRules.MAX_OPACITY_PERCENT}%"))
         return rows
+    }
+
+    /** StatusBarLayoutSettingsGroup margins: -16..40 dp each side, reset 0. */
+    private fun statusBarMargins(context: Context): List<SettingsAddonRow> {
+        val state = StatusBarLayoutSettings.state(context)
+        fun margin(key: String, title: Int, value: Int) =
+            SettingsAddonRow.Slider(SB_MARGIN + key, context.getString(title), "", -16, 40, value, " dp", 0)
+        val rows = mutableListOf<SettingsAddonRow>()
+        if (state.marginsEnabled) rows += listOf(SettingsAddonRow.Category(context.getString(R.string.statusbar_margins_title)),
+            margin("left", R.string.statusbar_margin_left, state.left), margin("right", R.string.statusbar_margin_right, state.right))
+        if (state.verticalMarginsEnabled) rows += listOf(SettingsAddonRow.Category(context.getString(R.string.statusbar_vertical_margins_title)),
+            margin("top", R.string.statusbar_margin_top, state.top), margin("bottom", R.string.statusbar_margin_bottom, state.bottom))
+        return rows
+    }
+
+    /** Settings appearance: account card size 60–150 %, step 5, reset 100. */
+    private fun accountSize(context: Context): List<SettingsAddonRow> {
+        val state = SettingsAppearanceSettings.state(context)
+        if (!state.accountSize) return emptyList()
+        return listOf(SettingsAddonRow.Category(context.getString(R.string.settings_account_size_title)),
+            SettingsAddonRow.Slider(ACCOUNT_PERCENT, context.getString(R.string.settings_account_size_percent), "",
+                SettingsAppearanceSettings.MIN_PERCENT, SettingsAppearanceSettings.MAX_PERCENT, state.accountPercent, "%",
+                SettingsAppearanceSettings.DEFAULT_PERCENT, step = 5))
     }
 
     /** BackGestureFeaturesPage (main part): indicator, feedback and animation choices, then the area page. */
@@ -694,6 +721,17 @@ internal object SettingsAddonPages {
             key == AOD_MULTIPLIER -> ok(refresh = true) {
                 LspConfig.setAodRunningBrightnessMultiplier(context, FeatureSliderRules.multiplierFromSlider((value as Int) / 10f))
             }
+            key.startsWith(SB_MARGIN) -> {
+                val state = StatusBarLayoutSettings.state(context)
+                val v = value as Int
+                val next = when (key.removePrefix(SB_MARGIN)) {
+                    "left" -> state.copy(left = v); "right" -> state.copy(right = v)
+                    "top" -> state.copy(top = v); "bottom" -> state.copy(bottom = v)
+                    else -> return SettingsAddonResult(false)
+                }
+                ok { StatusBarLayoutSettings.save(context, next) }
+            }
+            key == ACCOUNT_PERCENT -> ok { SettingsAppearanceSettings.setPercent(context, value as Int) }
             key.startsWith(BACK) -> {
                 val pref = key.removePrefix(BACK)
                 when (value) {
