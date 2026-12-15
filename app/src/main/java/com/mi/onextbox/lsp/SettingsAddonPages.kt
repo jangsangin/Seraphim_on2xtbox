@@ -43,6 +43,11 @@ import com.mi.onextbox.lsp.LauncherIosMotionSettings as Motion
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
+import com.mi.onextbox.touch.TouchRateApplyResult
+import com.mi.onextbox.touch.TouchRatePreset
+import com.mi.onextbox.touch.TouchSamplingController
+import com.mi.onextbox.touch.TouchSamplingPreferences
+import com.mi.onextbox.touch.TouchSamplingState
 import com.mi.onextbox.notifications.NotificationAppState
 import com.mi.onextbox.notifications.NotificationAppTarget
 import com.mi.onextbox.notifications.NotificationBatchClient
@@ -123,6 +128,17 @@ internal object SettingsAddonPages {
     private const val ACTION_APP_ERRORS_CLEAR = "apperrors.clear"
     private const val ACTION_APP_ERROR_COPY = "apperror.copy:"
     private const val PUSH_FILTER = "push.filter"
+    private const val TOUCH_OVERRIDE = "touch.override"
+    private const val TOUCH_AUTO_START = "touch.autostart"
+    private const val ACTION_TOUCH_PRESET = "touch.preset:"
+    private const val ACTION_TOUCH_RESTORE = "touch.restore"
+    private const val ACTION_TOUCH_REFRESH = "touch.refresh"
+    private const val ACTION_TOUCH_COPY = "touch.copy"
+    private const val SB_ORDER = "sborder."
+    private const val SB_SIM_ORDER = "sbsimorder."
+    private const val SB_SIM_ENABLED = "sbsimorder.enabled"
+    private const val ACTION_SB_ORDER_RESET = "sborder.reset"
+    private const val ACTION_ESIM_REFRESH = "esimdiag.refresh"
     private const val NB_TYPE = "nb.type."
     private const val NB_APP = "nb.app."
     private const val ACTION_NB_SELECT = "nb.select"
@@ -562,6 +578,9 @@ internal object SettingsAddonPages {
             FeaturePageMode.Coui -> couiPage(context, version)
             FeaturePageMode.AppErrors -> appErrors(context)
             FeaturePageMode.SystemMessages -> pushMonitor(context)
+            FeaturePageMode.TouchSampling -> touchSampling(context)
+            FeaturePageMode.SystemUiIconOrder -> iconOrder(context)
+            FeaturePageMode.EsimDiagnostics -> esimDiagnostics(context)
             FeaturePageMode.NotificationBatch -> notificationBatch(context)
             FeaturePageMode.SoftLightGlass -> softLightGlass(context)
             FeaturePageMode.LiquidGlass -> liquidGlass(context)
@@ -1193,6 +1212,311 @@ internal object SettingsAddonPages {
         return SettingsAddonResult(true, refresh = true)
     }
 
+    /**
+     * StatusBarIconOrderPage: reset, then each icon numbered; its ↑/↓ buttons become a stock list (위로 / 아래로).
+     * Mobile is followed by the SIM order switch and the two SIM rows, like the app.
+     */
+    private fun iconOrder(context: Context): List<SettingsAddonRow> {
+        fun s(id: Int) = context.getString(id)
+        val value = StatusBarLayoutSettings.state(context)
+        val editable = value.orderEnabled
+        fun move(key: String, title: String, index: Int, last: Int): SettingsAddonRow {
+            if (!editable) return SettingsAddonRow.Info(title, "")
+            val labels = buildList { if (index > 0) add(s(R.string.statusbar_order_up)); if (index < last) add(s(R.string.statusbar_order_down)) }
+            val values = buildList { if (index > 0) add("up"); if (index < last) add("down") }
+            return SettingsAddonRow.Choice(key, title, "", labels, values, "")
+        }
+        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(s(R.string.statusbar_order_groups)))
+        if (editable) rows += SettingsAddonRow.Action(ACTION_SB_ORDER_RESET, s(R.string.statusbar_order_reset), "")
+        value.order.forEachIndexed { index, slot ->
+            rows += move(SB_ORDER + index, "${index + 1}. ${s(com.mi.onextbox.ui.screens.statusBarSlotTitle(slot))}", index, value.order.lastIndex)
+            if (slot == "mobile") {
+                rows += SettingsAddonRow.Switch(SB_SIM_ENABLED, s(R.string.statusbar_sim_order_title), "", value.simEnabled, enabled = editable)
+                if (editable && value.simEnabled) value.simOrder.forEachIndexed { simIndex, sim ->
+                    rows += move(SB_SIM_ORDER + simIndex, s(if (sim == 0) R.string.statusbar_sim1 else R.string.statusbar_sim2),
+                        simIndex, value.simOrder.lastIndex)
+                }
+            }
+        }
+        return rows
+    }
+
+    private fun setIconOrder(context: Context, key: String, value: Any?): SettingsAddonResult {
+        val state = StatusBarLayoutSettings.state(context)
+        if (key == SB_SIM_ENABLED) return ok(refresh = true) { StatusBarLayoutSettings.saveSimOrder(context, value as Boolean, state.simOrder) }
+        val step = when (value) { "up" -> -1; "down" -> 1; else -> return SettingsAddonResult(false) }
+        fun <T> List<T>.moved(index: Int) = toMutableList().apply { add(index + step, removeAt(index)) }
+        return if (key.startsWith(SB_SIM_ORDER)) {
+            val index = key.removePrefix(SB_SIM_ORDER).toIntOrNull()?.takeIf { it in state.simOrder.indices && it + step in state.simOrder.indices }
+                ?: return SettingsAddonResult(false)
+            ok(refresh = true) { StatusBarLayoutSettings.saveSimOrder(context, state.simEnabled, state.simOrder.moved(index)) }
+        } else {
+            val index = key.removePrefix(SB_ORDER).toIntOrNull()?.takeIf { it in state.order.indices && it + step in state.order.indices }
+                ?: return SettingsAddonResult(false)
+            ok(refresh = true) { StatusBarLayoutSettings.saveOrder(context, state.order.moved(index)) }
+        }
+    }
+
+    /** EsimDiagnosticsPage: the snapshot cards as rows, plus the refresh row with the last update time. */
+    private fun esimDiagnostics(context: Context): List<SettingsAddonRow> {
+        fun s(id: Int) = context.getString(id)
+        val snapshot = EsimDiagnosticsStore.read(context)
+        val googleEsim = RegionalAppPackages.googleEsim(context)
+        val unknown = s(R.string.feature_esim_diag_unknown)
+        val on = s(R.string.feature_esim_diag_on)
+        val off = s(R.string.feature_esim_diag_off)
+        val normal = s(R.string.feature_esim_diag_normal)
+        fun text(value: String?) = value?.takeIf { it.isNotBlank() } ?: unknown
+        fun state(value: Boolean?) = when (value) { true -> on; false -> off; null -> unknown }
+        fun support(value: Boolean?) = when (value) { true -> s(R.string.feature_esim_diag_yes); false -> s(R.string.feature_esim_diag_no); null -> unknown }
+        val rows = mutableListOf<SettingsAddonRow>()
+        if (snapshot == null || !snapshot.hookReady) {
+            rows += SettingsAddonRow.Info(s(R.string.feature_esim_diagnostics_waiting_title), s(R.string.feature_esim_diagnostics_waiting_summary))
+        } else {
+            val power = when (snapshot.powerState) { "on" -> on; "off" -> off; else -> unknown }
+            val memory = "NV ${snapshot.freeNonVolatileMemory?.toString() ?: unknown} · V ${snapshot.freeVolatileMemory?.toString() ?: unknown}"
+            rows += SettingsAddonRow.Info(s(R.string.feature_esim_diagnostics_euicc_title),
+                if (googleEsim) context.getString(R.string.esim_google_euicc_summary, text(snapshot.eidMasked), text(snapshot.firmwareVersion), support(snapshot.mepSupported))
+                else context.getString(R.string.feature_esim_diagnostics_euicc_summary, power, text(snapshot.eidMasked), text(snapshot.firmwareVersion),
+                    text(snapshot.ppVersion), text(snapshot.svn), support(snapshot.mepSupported), memory))
+            rows += SettingsAddonRow.Info(s(R.string.feature_esim_diagnostics_profiles_title),
+                if (googleEsim) context.getString(R.string.esim_google_profiles_summary, snapshot.profileCount?.toString() ?: unknown,
+                    snapshot.enabledProfileCount?.toString() ?: unknown)
+                else context.getString(R.string.feature_esim_diagnostics_profiles_summary, snapshot.profileCount?.toString() ?: unknown,
+                    snapshot.operationalProfileCount?.toString() ?: unknown, snapshot.enabledProfileCount?.toString() ?: unknown,
+                    snapshot.profileLimit?.toString() ?: unknown, if (LspConfig.isEsimProfileLimitBypassEnabled(context)) on else off))
+            snapshot.profiles.forEachIndexed { index, profile ->
+                val type = when (profile.profileClass) {
+                    0 -> s(R.string.feature_esim_diag_profile_test)
+                    1 -> s(R.string.feature_esim_diag_profile_provisioning)
+                    2 -> s(R.string.feature_esim_diag_profile_operational)
+                    else -> unknown
+                }
+                rows += SettingsAddonRow.Info(context.getString(R.string.feature_esim_diagnostics_profile_item_title, index + 1),
+                    context.getString(R.string.feature_esim_diagnostics_profile_item_summary, text(profile.displayName),
+                        text(profile.serviceProviderName), text(profile.iccidMasked), if (profile.enabled) on else off, type,
+                        profile.portIndex?.toString() ?: unknown))
+            }
+            val binding = snapshot.bindingResult.takeIf { it.isNotBlank() }
+                ?.let { if (it == "9000") normal else context.getString(R.string.feature_esim_diag_abnormal_code, it) } ?: unknown
+            rows += SettingsAddonRow.Info(s(R.string.feature_esim_diagnostics_environment_title),
+                if (googleEsim) context.getString(R.string.esim_google_environment_summary, state(snapshot.networkAvailable),
+                    text(snapshot.networkCountries), state(snapshot.locationEnabled))
+                else context.getString(R.string.feature_esim_diagnostics_environment_summary, state(snapshot.networkAvailable),
+                    text(snapshot.networkCountries), state(snapshot.locationEnabled), binding, text(snapshot.smdpAddress)))
+            val download = when (val code = snapshot.lastDownloadResult) {
+                null -> s(R.string.feature_esim_diag_not_recorded)
+                0 -> normal
+                -1 -> s(R.string.feature_esim_diag_result_invalid_code)
+                1020 -> s(R.string.feature_esim_diag_result_no_network)
+                1021 -> s(R.string.feature_esim_diag_result_unknown_smdp)
+                1022 -> s(R.string.feature_esim_diag_result_domestic_profile_abroad)
+                1023 -> s(R.string.feature_esim_diag_result_location_permission)
+                1024 -> s(R.string.feature_esim_diag_result_location_unknown)
+                1025 -> s(R.string.feature_esim_diag_result_location_off)
+                1026 -> s(R.string.feature_esim_diag_result_profile_limit)
+                1027 -> s(R.string.feature_esim_diag_result_profile_query)
+                1028 -> s(R.string.feature_esim_diag_result_euicc_open)
+                1030 -> s(R.string.feature_esim_diag_result_country_check)
+                1031 -> s(R.string.feature_esim_diag_result_binding)
+                else -> context.getString(R.string.feature_esim_diag_result_code, code)
+            }
+            rows += SettingsAddonRow.Info(s(R.string.feature_esim_diagnostics_module_title),
+                context.getString(R.string.feature_esim_diagnostics_module_summary,
+                    if (LspConfig.isEsimRegionRestrictionBypassEnabled(context)) on else off,
+                    if (LspConfig.isEsimConfirmationCodePromptEnabled(context)) on else off, download))
+        }
+        val updated = snapshot?.capturedAtMillis?.takeIf { it > 0L }
+            ?.let { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.MEDIUM).format(java.util.Date(it)) } ?: unknown
+        rows += SettingsAddonRow.Action(ACTION_ESIM_REFRESH, s(R.string.feature_esim_diagnostics_refresh_title),
+            context.getString(R.string.feature_esim_diagnostics_last_update, updated))
+        return rows
+    }
+
+    /** Like the app's refresh: ask for a new snapshot, then wait up to ~12 s for one newer than the request. */
+    private fun refreshEsim(context: Context): SettingsAddonResult {
+        val requested = System.currentTimeMillis()
+        runCatching { EsimDiagnosticsStore.requestRefresh(context) }
+        repeat(16) { attempt ->
+            Thread.sleep(if (attempt == 0) 300L else 750L)
+            if ((EsimDiagnosticsStore.read(context)?.capturedAtMillis ?: 0L) >= requested) return SettingsAddonResult(true, refresh = true)
+        }
+        return SettingsAddonResult(true, refresh = true)
+    }
+
+    /** Last driver read; the read needs root and can take seconds, so the page shows this and refreshes aside. */
+    @Volatile private var touchState: TouchSamplingState? = null
+    @Volatile private var touchReading = false
+
+    private fun touchStatus(state: TouchSamplingState) = when (state.error) {
+        "root" -> R.string.feature_touch_rate_root_required
+        "hal_unsupported" -> R.string.feature_touch_rate_node_unsupported
+        "hal" -> R.string.feature_touch_rate_hal_failed
+        "config" -> R.string.feature_touch_rate_no_config
+        "config_ambiguous" -> R.string.feature_touch_rate_config_ambiguous
+        "backend_unknown" -> R.string.feature_touch_rate_backend_unknown
+        "read" -> R.string.feature_touch_rate_read_failed
+        else -> R.string.feature_touch_rate_read_only
+    }
+
+    private fun touchPresetName(context: Context, preset: TouchRatePreset): String {
+        val name = preset.hz?.let { "$it Hz" } ?: context.getString(R.string.feature_touch_rate_mode_name, preset.index)
+        return if (preset.isIstMode) "$name · ${context.getString(R.string.feature_touch_rate_ist)}" else name
+    }
+
+    private fun touchPresets(state: TouchSamplingState?) = state?.presets?.filter { preset ->
+        preset.index > 0 && (state.defaultChipValue == null || preset.chipValue != state.defaultChipValue)
+    }.orEmpty()
+
+    /** TouchSamplingPage, card for card: notice, status, presets, restore/refresh, settings, diagnostics. */
+    private fun touchSampling(context: Context): List<SettingsAddonRow> {
+        fun s(id: Int) = context.getString(id)
+        val snapshot = touchState
+        if (snapshot == null && !touchReading) {
+            touchReading = true
+            Thread({ try { touchState = runBlocking { TouchSamplingController.read() } } finally { touchReading = false } }, "AddonTouchRate").start()
+        }
+        val canChange = snapshot?.canWrite == true && snapshot.backendId != null
+        val presets = touchPresets(snapshot)
+        val rows = mutableListOf<SettingsAddonRow>(
+            SettingsAddonRow.Info(s(R.string.feature_touch_rate_tip_title),
+                s(R.string.feature_touch_rate_device_notice) + "\n\n" + s(R.string.feature_touch_rate_driver_note)),
+            SettingsAddonRow.Category(s(R.string.feature_touch_rate_status_group)),
+        )
+        when {
+            snapshot == null -> rows += SettingsAddonRow.Info(s(R.string.feature_touch_rate_loading), "")
+            !snapshot.available -> rows += SettingsAddonRow.Info(s(touchStatus(snapshot)), "")
+            else -> {
+                val current = snapshot.presets.firstOrNull { it.index == snapshot.currentIndex }
+                val name = when {
+                    snapshot.currentIndex == 0 -> s(R.string.feature_touch_rate_default)
+                    current != null -> touchPresetName(context, current)
+                    snapshot.currentIndex != null -> context.getString(R.string.feature_touch_rate_mode_name, snapshot.currentIndex)
+                    else -> s(R.string.feature_touch_rate_unknown)
+                }
+                val detail = if (snapshot.currentIndex != null && snapshot.currentChipValue != null) {
+                    val text = context.getString(R.string.feature_touch_rate_preset_summary, snapshot.currentIndex, snapshot.currentChipValue)
+                    if (snapshot.currentIndex != 0 && snapshot.currentChipValue == snapshot.defaultChipValue)
+                        "$text · ${s(R.string.feature_touch_rate_same_chip_as_default)}" else text
+                } else s(R.string.feature_touch_rate_unknown)
+                rows += SettingsAddonRow.Info(s(R.string.feature_touch_rate_current), "$name · $detail")
+                val known = presets.mapNotNull { it.hz }
+                val range = when {
+                    known.isNotEmpty() -> context.getString(R.string.feature_touch_rate_range_value, known.min(), known.max())
+                    presets.isNotEmpty() -> context.getString(R.string.feature_touch_rate_modes_without_labels, presets.size)
+                    snapshot.presets.isNotEmpty() -> s(R.string.feature_touch_rate_no_distinct_presets)
+                    else -> s(R.string.feature_touch_rate_no_config)
+                }
+                rows += SettingsAddonRow.Info(s(R.string.feature_touch_rate_range),
+                    if (known.isNotEmpty() && known.size < presets.size) "$range\n${s(R.string.feature_touch_rate_unlabeled_note)}" else range)
+            }
+        }
+        if (snapshot?.available == true && !canChange) {
+            rows += SettingsAddonRow.Category("")
+            rows += SettingsAddonRow.Info(s(touchStatus(snapshot)), "")
+        }
+        if (snapshot?.canWrite == true && TouchSamplingPreferences.readSelectedPreset(context) != null &&
+            TouchSamplingPreferences.readSelectedBackendId(context) != snapshot.backendId) {
+            rows += SettingsAddonRow.Category("")
+            rows += SettingsAddonRow.Info(s(R.string.feature_touch_rate_tip_title), s(R.string.feature_touch_rate_backend_changed))
+        }
+        if (snapshot != null && presets.isNotEmpty()) {
+            rows += SettingsAddonRow.Category(s(R.string.feature_touch_rate_presets_group))
+            presets.forEach { preset ->
+                val detail = context.getString(R.string.feature_touch_rate_preset_summary, preset.index, preset.chipValue)
+                val summary = if (snapshot.currentIndex == preset.index) "${s(R.string.feature_touch_rate_active)} · $detail" else detail
+                rows += if (canChange) SettingsAddonRow.Action(ACTION_TOUCH_PRESET + preset.index, touchPresetName(context, preset), summary)
+                    else SettingsAddonRow.Info(touchPresetName(context, preset), summary)
+            }
+        }
+        rows += SettingsAddonRow.Category("")
+        if (canChange) rows += SettingsAddonRow.Action(ACTION_TOUCH_RESTORE, s(R.string.feature_touch_rate_restore), "")
+        rows += SettingsAddonRow.Action(ACTION_TOUCH_REFRESH, s(R.string.feature_touch_rate_refresh), "")
+        if (snapshot != null) {
+            val autoStart = TouchSamplingPreferences.readAutoStartEnabled(context)
+            rows += SettingsAddonRow.Category(s(R.string.tab_settings))
+            rows += SettingsAddonRow.Switch(TOUCH_OVERRIDE, s(R.string.feature_touch_rate_override_title), s(R.string.feature_touch_rate_override_summary),
+                snapshot.overrideEnabled, enabled = canChange || snapshot.overrideEnabled)
+            rows += SettingsAddonRow.Switch(TOUCH_AUTO_START, s(R.string.feature_touch_rate_auto_start), "", autoStart,
+                enabled = canChange || autoStart)
+        }
+        rows += SettingsAddonRow.Category(s(R.string.feature_touch_rate_diagnostics_group))
+        snapshot?.backendLabel?.let { rows += SettingsAddonRow.Info(s(R.string.feature_touch_rate_backend), it) }
+        snapshot?.configSource?.let { rows += SettingsAddonRow.Info(s(R.string.feature_touch_rate_config_source), it) }
+        rows += SettingsAddonRow.Info(s(R.string.feature_touch_rate_diagnostics_notice),
+            snapshot?.diagnostic?.takeIf { it.isNotBlank() } ?: s(R.string.feature_touch_rate_diagnostics_unavailable))
+        if (!snapshot?.diagnostic.isNullOrBlank()) rows += SettingsAddonRow.Action(ACTION_TOUCH_COPY, s(R.string.feature_touch_rate_copy_diagnostics), "")
+        return rows
+    }
+
+    /** showResult in the app: keep the chosen preset for boot, then tell how it went. */
+    private fun touchResult(context: Context, result: TouchRateApplyResult): SettingsAddonResult {
+        touchState = result.state
+        val selected = result.selected
+        if (result.accepted) {
+            if (selected == null) TouchSamplingPreferences.clearSelectedPreset(context)
+            else TouchSamplingPreferences.saveSelectedPreset(context, selected, result.state.backendId)
+        }
+        val message = when {
+            !result.accepted -> context.getString(R.string.feature_touch_rate_apply_failed)
+            selected == null -> context.getString(R.string.feature_touch_rate_restore_success)
+            selected.hz != null -> context.getString(R.string.feature_touch_rate_apply_success, selected.hz)
+            else -> context.getString(R.string.feature_touch_rate_apply_mode_success, selected.index)
+        }
+        return SettingsAddonResult(result.accepted, message, refresh = true)
+    }
+
+    private fun touchAction(context: Context, key: String): SettingsAddonResult? {
+        val snapshot = touchState
+        return when {
+            key == ACTION_TOUCH_REFRESH -> {
+                touchState = runBlocking { TouchSamplingController.read() }
+                SettingsAddonResult(true, refresh = true)
+            }
+            key == ACTION_TOUCH_RESTORE -> touchResult(context, runBlocking { TouchSamplingController.restoreDefault(snapshot?.backendId) })
+            key.startsWith(ACTION_TOUCH_PRESET) -> {
+                val index = key.removePrefix(ACTION_TOUCH_PRESET).toIntOrNull() ?: return SettingsAddonResult(false)
+                touchResult(context, runBlocking { TouchSamplingController.applyPreset(index, snapshot?.backendId, context) })
+            }
+            key == ACTION_TOUCH_COPY -> {
+                val report = snapshot?.diagnostic?.takeIf { it.isNotBlank() } ?: return SettingsAddonResult(false)
+                runCatching {
+                    requireNotNull(context.getSystemService(android.content.ClipboardManager::class.java)).setPrimaryClip(
+                        android.content.ClipData.newPlainText(context.getString(R.string.feature_touch_rate_diagnostics_group), report))
+                }.fold({ SettingsAddonResult(true, context.getString(R.string.feature_touch_rate_diagnostics_copied)) }, { SettingsAddonResult(false) })
+            }
+            else -> null
+        }
+    }
+
+    private fun setTouch(context: Context, key: String, enabled: Boolean): SettingsAddonResult {
+        val snapshot = touchState ?: return SettingsAddonResult(false, refresh = true)
+        if (key == TOUCH_OVERRIDE) {
+            val result = runBlocking { TouchSamplingController.setOverrideEnabled(context, enabled, if (enabled) snapshot.backendId else null) }
+            touchState = result.state
+            return SettingsAddonResult(result.accepted, context.getString(when {
+                result.needsPreset -> R.string.feature_touch_rate_override_need_preset
+                !result.accepted -> R.string.feature_touch_rate_override_failed
+                enabled -> R.string.feature_touch_rate_override_on
+                else -> R.string.feature_touch_rate_override_off
+            }), refresh = true)
+        }
+        // Auto start: needs a preset for the current backend, like the app.
+        val presets = touchPresets(snapshot)
+        val saved = TouchSamplingPreferences.readSelectedPreset(context)
+        val savedBackend = TouchSamplingPreferences.readSelectedBackendId(context)
+        val preset = saved?.takeIf { savedBackend == snapshot.backendId && it in presets } ?: presets.firstOrNull { it.index == snapshot.currentIndex }
+        return when {
+            enabled && saved != null && savedBackend != snapshot.backendId ->
+                SettingsAddonResult(false, context.getString(R.string.feature_touch_rate_backend_changed), refresh = true)
+            enabled && preset == null -> SettingsAddonResult(false, context.getString(R.string.feature_touch_rate_override_need_preset), refresh = true)
+            else -> ok(refresh = true) {
+                if (enabled && preset != null) TouchSamplingPreferences.saveSelectedPreset(context, preset, snapshot.backendId)
+                TouchSamplingPreferences.setAutoStartEnabled(context, enabled)
+            }
+        }
+    }
+
     private const val HIDDEN_APPS = "hidden"
     private const val FLUID_APPS = "fluid"
 
@@ -1296,7 +1620,7 @@ internal object SettingsAddonPages {
         structured(context, mode, version)?.let { rows ->
             val links = subPages(context, mode).filter { link -> rows.none { it is SettingsAddonRow.Page && it.target == C.PAGE_ENABLED_PREFIX + link.name } }
                 .map { SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + it.name, featurePageTitle(context, it), "") }
-            return rows + links + SettingsAddonRow.Info("", context.getString(R.string.settings_addon_enabled_notice))
+            return rows + links
         }
         val options = when (mode) {
             FeaturePageMode.SystemUiControlCenter -> pageOptions(context, mode, skip = setOf(R.string.control_centre_grid_title)) +
@@ -1328,7 +1652,7 @@ internal object SettingsAddonPages {
         val rows = options + systemCustomization(context, mode) + links
         // A page whose editor lives only in the app (lists, pickers) opens the app instead of showing nothing.
         val open = if (rows.none { it !is SettingsAddonRow.Category }) mainModule(context).drop(1) else emptyList()
-        return rows + open + SettingsAddonRow.Info("", context.getString(R.string.settings_addon_enabled_notice))
+        return rows + open
     }
 
     /** Every option of the page from the app's feature inventory, on or off, with its current state. */
@@ -2022,6 +2346,8 @@ internal object SettingsAddonPages {
                 batchSelected = if (value as Boolean) batchSelected + pkg else batchSelected - pkg
                 SettingsAddonResult(true, refresh = true)
             }
+            key.startsWith(SB_ORDER) || key.startsWith(SB_SIM_ORDER) -> setIconOrder(context, key, value)
+            key == TOUCH_OVERRIDE || key == TOUCH_AUTO_START -> setTouch(context, key, value as Boolean)
             key == COUI_DIVIDERS -> ok { CouiDividerSettings.setEnabled(context, value as Boolean) }
             key == GLASS_ON -> ok(refresh = true) {
                 SoftLightGlassSettings.setEnabled(context, value as Boolean)
@@ -2194,6 +2520,7 @@ internal object SettingsAddonPages {
             val mode = FeaturePageMode.entries.firstOrNull { it.name == key.removePrefix(ACTION_SCOPE_REBOOT) } ?: return SettingsAddonResult(false)
             return restart(context, scopePackages(context, mode).orEmpty(), reboot = true)
         }
+        if (key.startsWith("touch.")) touchAction(context, key)?.let { return it }
         if (key.startsWith(ACTION_APP_ERROR_COPY)) {
             // The app's copy: the full report text on the clipboard.
             val record = key.removePrefix(ACTION_APP_ERROR_COPY).toLongOrNull()
@@ -2226,6 +2553,8 @@ internal object SettingsAddonPages {
             ACTION_NB_ENABLE, ACTION_NB_DISABLE ->
                 runBatch(context, NotificationBatchEngine.plan(batchStates, batchSelected, batchTypes, key == ACTION_NB_ENABLE), false)
             ACTION_NB_UNDO -> runBatch(context, NotificationBatchEngine.undo(NotificationBatchOperations.state.value.undo), true)
+            ACTION_SB_ORDER_RESET -> ok(refresh = true) { StatusBarLayoutSettings.resetOrder(context) }
+            ACTION_ESIM_REFRESH -> refreshEsim(context)
             ACTION_APP_ERRORS_CLEAR -> ok(refresh = true) { com.mi.onextbox.errors.AppErrorRepository.clear(context) }
             ACTION_PUSH_REFRESH -> {
                 requestPush(context)
