@@ -97,6 +97,9 @@ internal object SettingsAddonPages {
     private const val APPEARANCE = "appearance."
     private const val SB_LAYOUT = "sblayout."
     private const val MONET = "systemui.monet"
+    private const val DENSITY = "density.enabled"
+    private const val DENSITY_DPI = "density.dpi"
+    private const val DENSITY_KEEP = "density.keep"
     private const val GESTURE = "lgesture."
     private const val GRID_ENABLED = "grid.enabled"
     private const val SEARCH_MODE = "search.mode"
@@ -477,6 +480,21 @@ internal object SettingsAddonPages {
                 entry(R.string.feature_settings_restore_smart_lock_title, R.string.feature_settings_restore_smart_lock_summary)
                 entry(R.string.feature_settings_restore_domestic_auxiliary_functions_title, R.string.feature_settings_restore_domestic_auxiliary_functions_summary)
             }
+            FeaturePageMode.AndroidSystem -> page(context, mode) {
+                displayDensity(this)
+                if (!oxygen15) {
+                    section(R.string.feature_group_google_services)
+                    entry(R.string.feature_settings_gms_region_bypass_title, R.string.feature_settings_gms_region_bypass_summary)
+                }
+                section(R.string.feature_group_system_root)
+                entry(R.string.feature_system_root_detection_title, R.string.feature_system_root_detection_summary)
+                section(R.string.feature_screen_capture_group)
+                entry(R.string.feature_screen_capture_title, R.string.feature_screen_capture_summary)
+                if (!oxygen15 && SideKeyFeaturePolicy.available) {
+                    section(R.string.side_key_group)
+                    sub(FeaturePageMode.SideKey, R.string.side_key_title, R.string.side_key_entry_summary)
+                }
+            }
             FeaturePageMode.SystemUiControlCenter -> page(context, mode) {
                 section(R.string.qs_tile_corner_group)
                 if (entry(R.string.qs_tile_corner_title, R.string.qs_tile_corner_summary))
@@ -530,6 +548,20 @@ internal object SettingsAddonPages {
 
     private fun page(context: Context, mode: FeaturePageMode, build: PageBuilder.() -> Unit): List<SettingsAddonRow> =
         PageBuilder(context, pageEntries(context, mode), appIntent(context)).apply { build(); rest() }.rows
+
+    /** DisplayDensitySettingsGroup: switch (summary = current dpi), dpi slider and "keep" while it is on. */
+    private fun displayDensity(builder: PageBuilder) = with(builder) {
+        val state = runCatching { com.mi.onextbox.boot.DisplayDensity.read(context) }.getOrNull()
+        section(R.string.display_density_title)
+        used += R.string.display_density_title
+        rows += SettingsAddonRow.Switch(DENSITY, s(R.string.display_density_title), state?.let { "${it.effective} dpi" }.orEmpty(),
+            state?.enabled == true, state != null)
+        if (state?.enabled != true) return@with
+        // The reset icon restores the system density, like the app's reset (-1 here).
+        rows += SettingsAddonRow.Slider(DENSITY_DPI, s(R.string.display_density_value), "", state.range.first, state.range.last,
+            state.effective, " dpi", state.physical, reset = -1)
+        rows += SettingsAddonRow.Switch(DENSITY_KEEP, s(R.string.display_density_keep), "", state.keep)
+    }
 
     /** SystemUiAppearanceGroup: status bar icon geometry, or the notification corner options of the shade. */
     private fun appearance(builder: PageBuilder, statusBar: Boolean) = with(builder) {
@@ -712,7 +744,6 @@ internal object SettingsAddonPages {
         FeaturePageMode.Coui -> if (FeatureCatalogPreference.current(context).adaptation == SystemAdaptationVersion.ColorOs17)
             listOf(FeaturePageMode.SoftLightGlass) else emptyList()
         FeaturePageMode.SoftLightGlass -> listOf(FeaturePageMode.LiquidGlass)
-        FeaturePageMode.AndroidSystem -> listOf(FeaturePageMode.SideKey)
         FeaturePageMode.SystemUiFluidCloud -> listOf(FeaturePageMode.SystemUiFluidCloudMediaBlacklist)
         FeaturePageMode.SystemUiStatusBarLayout -> listOf(FeaturePageMode.SystemUiIconOrder)
         FeaturePageMode.SystemUiNotificationCenter -> listOf(FeaturePageMode.NotificationRemoval)
@@ -1437,6 +1468,14 @@ internal object SettingsAddonPages {
             }
             key == ACCOUNT_PERCENT -> ok { SettingsAppearanceSettings.setPercent(context, value as Int) }
             key.startsWith(POWER) -> setPower(context, key.removePrefix(POWER), value)
+            key == DENSITY -> ok(refresh = true) {
+                if (value as Boolean) com.mi.onextbox.boot.DisplayDensity.enable(context) else com.mi.onextbox.boot.DisplayDensity.restore(context)
+            }
+            key == DENSITY_DPI -> ok(refresh = true) {
+                val dpi = value as Int
+                if (dpi < 0) com.mi.onextbox.boot.DisplayDensity.restore(context) else com.mi.onextbox.boot.DisplayDensity.set(context, dpi)
+            }
+            key == DENSITY_KEEP -> ok { com.mi.onextbox.boot.DisplayDensity.keep(context, value as Boolean) }
             key.startsWith(APPEARANCE) -> {
                 val option = SystemUiAppearance.entries.firstOrNull { APPEARANCE + it.name == key } ?: return SettingsAddonResult(false)
                 val v = when (value) { is Boolean -> if (value) 1 else 0; is Int -> value; else -> return SettingsAddonResult(false) }
