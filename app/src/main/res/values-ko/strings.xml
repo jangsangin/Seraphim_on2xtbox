@@ -2598,16 +2598,11 @@
     <string name="settings_oneplus_direct_account_summary">OnePlus 멤버십(Red Cable Club)이 계정 카드와 이동 경로를 변경하지 못하게 합니다.</string>
     <!-- Settings add-on -->
     <string name="setting_settings_home_entry_addon">설정 앱 안에서 열기 (애드온)</string>
-    <string name="setting_settings_home_entry_addon_summary">설정 첫 화면 항목을 누르면 지금 켜 둔 기능만 시스템 설정 앱 안에서 기능 페이지별 목록으로 열립니다</string>
+    <string name="setting_settings_home_entry_addon_summary">설정 첫 화면 항목을 누르면 켜 둔 기능이 있는 페이지가 대상 앱별로 시스템 설정 앱 안에 나오고, 페이지를 누르면 세부 옵션이 모두 보입니다</string>
     <string name="settings_addon_features">기능</string>
     <string name="settings_addon_module">모듈</string>
     <string name="settings_addon_open_app">ONextBox 앱 열기</string>
     <string name="settings_addon_open_app_summary">나머지 기능과 모듈 설정</string>
-    <string name="settings_addon_apply">적용</string>
-    <string name="settings_addon_restart_systemui">시스템UI 다시 시작</string>
-    <string name="settings_addon_restart_systemui_summary">제어 센터 자유 배치를 켜거나 끈 뒤 필요합니다</string>
-    <string name="settings_addon_restart_launcher">런처 다시 시작</string>
-    <string name="settings_addon_restart_launcher_summary">배지 변경을 적용하려고 시스템 런처와 알림 관리자를 다시 시작합니다</string>
     <string name="settings_addon_noti_panel_open_app">저장했어요. 노티패널을 시작하려면 ONextBox 앱을 한 번 열어 주세요</string>
-    <string name="settings_addon_enabled_notice">여기서 끌 수 있어요. 따로 설정 화면이 있는 기능은 ONextBox 앱에서 열려요. 적용하려면 해당 앱을 다시 시작하거나 재부팅하세요</string>
+    <string name="settings_addon_enabled_notice">여기서 바로 켜고 끌 수 있어요. 따로 설정 화면이 있는 옵션은 ONextBox 앱에서 열려요. 적용하려면 오른쪽 위 다시 시작 버튼을 누르세요</string>
 </resources>

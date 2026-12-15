@@ -2596,16 +2596,11 @@
     <string name="settings_oneplus_direct_account_summary">Ngăn OnePlus Membership (Red Cable Club) thay thế thẻ tài khoản và chuyển hướng khi nhấn vào thẻ.</string>
     <!-- Settings add-on -->
     <string name="setting_settings_home_entry_addon">Mở trong Cài đặt (tiện ích)</string>
-    <string name="setting_settings_home_entry_addon_summary">Mục trong Cài đặt hệ thống chỉ mở các tính năng bạn đã bật, liệt kê theo trang tính năng ngay trong ứng dụng Cài đặt</string>
+    <string name="setting_settings_home_entry_addon_summary">Mục trong Cài đặt hệ thống hiện các trang có tính năng đã bật, nhóm theo ứng dụng đích; mở một trang để xem mọi tùy chọn</string>
     <string name="settings_addon_features">Tính năng</string>
     <string name="settings_addon_module">Mô-đun</string>
     <string name="settings_addon_open_app">Mở ứng dụng ONextBox</string>
     <string name="settings_addon_open_app_summary">Các tính năng và cài đặt mô-đun khác</string>
-    <string name="settings_addon_apply">Áp dụng</string>
-    <string name="settings_addon_restart_systemui">Khởi động lại SystemUI</string>
-    <string name="settings_addon_restart_systemui_summary">Cần sau khi bật hoặc tắt lưới Trung tâm điều khiển</string>
-    <string name="settings_addon_restart_launcher">Khởi động lại trình khởi chạy</string>
-    <string name="settings_addon_restart_launcher_summary">Khởi động lại trình khởi chạy hệ thống và trình quản lý thông báo để áp dụng thay đổi huy hiệu</string>
     <string name="settings_addon_noti_panel_open_app">Đã lưu. Hãy mở ứng dụng ONextBox một lần để khởi động NotiPanel</string>
-    <string name="settings_addon_enabled_notice">Có thể tắt tại đây; tính năng có trang cài đặt riêng sẽ mở ứng dụng ONextBox. Khởi động lại ứng dụng liên quan hoặc thiết bị để áp dụng</string>
+    <string name="settings_addon_enabled_notice">Bật tắt trực tiếp tại đây; tùy chọn có trang cài đặt riêng sẽ mở ứng dụng ONextBox. Nhấn nút khởi động lại ở góc trên bên phải để áp dụng</string>
 </resources>

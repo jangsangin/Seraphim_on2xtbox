@@ -64,12 +64,24 @@ class SettingsAddonContractTest {
         val keys = Regex("R\\.string\\.((?:settings_addon|setting_settings_home_entry_addon)[a-z_]*)")
             .findAll(source("lsp/SettingsAddonPages") + source("ui/settings/SettingsHomeEntrySettingsGroup"))
             .map { it.groupValues[1] }.toSet()
-        assertTrue(keys.size >= 10)
+        assertTrue(keys.size >= 6)
         listOf("values", "values-ko").forEach { locale ->
             val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder()
                 .parse(mainFile("res/$locale/strings.xml")).getElementsByTagName("string")
             val names = (0 until nodes.length).map { nodes.item(it).attributes.getNamedItem("name").nodeValue }
             keys.forEach { key -> assertEquals("$locale: $key", 1, names.count { it == key }) }
         }
+    }
+
+    @Test fun mainGroupsPagesByTargetAppAndPagesShowEveryOptionWithAScopeButton() {
+        val pages = source("lsp/SettingsAddonPages")
+        assertTrue(pages.contains("EnabledFeatureCatalog.group(mode)"))
+        assertTrue(pages.contains("enabledFeatureEntries(version).filter { it.page == mode"))
+        assertTrue(pages.contains("featureRestartPackages(mode, version)"))
+        assertTrue(pages.contains("putString(C.SCOPE, ACTION_SCOPE + mode.name)"))
+        val host = source("lsp/SettingsAddonHost")
+        assertTrue(host.contains("\"onCreateOptionsMenu\""))
+        assertTrue(host.contains("HookLog.i(TAG, \"Add-on scope button shown"))
+        assertTrue(mainFile("res/drawable/ic_settings_addon_scope.xml").isFile)
     }
 }

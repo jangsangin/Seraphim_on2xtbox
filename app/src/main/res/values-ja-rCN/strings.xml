@@ -2596,16 +2596,11 @@
     <string name="settings_oneplus_direct_account_summary">阻止一加會員（Red Cable Club）攔截帳號卡片與跳轉</string>
     <!-- Settings add-on -->
     <string name="setting_settings_home_entry_addon">設定アプリ内で開く（アドオン）</string>
-    <string name="setting_settings_home_entry_addon_summary">システム設定トップの項目から、オンにしている機能だけを機能ページごとの一覧で設定アプリ内に表示します</string>
+    <string name="setting_settings_home_entry_addon_summary">システム設定トップの項目から、オンの機能があるページを対象アプリごとに設定アプリ内に表示し、ページを開くとすべてのオプションが表示されます</string>
     <string name="settings_addon_features">機能</string>
     <string name="settings_addon_module">モジュール</string>
     <string name="settings_addon_open_app">ONextBox アプリを開く</string>
     <string name="settings_addon_open_app_summary">その他の機能とモジュール設定</string>
-    <string name="settings_addon_apply">適用</string>
-    <string name="settings_addon_restart_systemui">SystemUI を再起動</string>
-    <string name="settings_addon_restart_systemui_summary">コントロールセンターグリッドのオン/オフ後に必要です</string>
-    <string name="settings_addon_restart_launcher">ランチャーを再起動</string>
-    <string name="settings_addon_restart_launcher_summary">バッジの変更を適用するためにシステムランチャーと通知マネージャーを再起動します</string>
     <string name="settings_addon_noti_panel_open_app">保存しました。NotiPanel を開始するには ONextBox アプリを一度開いてください</string>
-    <string name="settings_addon_enabled_notice">ここでオフにできます。専用の設定画面がある機能は ONextBox アプリで開きます。反映には対象アプリの再起動か端末の再起動が必要です</string>
+    <string name="settings_addon_enabled_notice">ここで直接オン・オフできます。専用の設定画面があるオプションは ONextBox アプリで開きます。反映するには右上の再起動ボタンを押してください</string>
 </resources>

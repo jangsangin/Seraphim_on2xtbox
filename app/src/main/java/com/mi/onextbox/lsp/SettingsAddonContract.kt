@@ -45,6 +45,11 @@ internal object SettingsAddonContract {
     const val OK = "ok"
     const val MESSAGE = "message"
     const val REFRESH = "refresh"
+    /** Page scope (restart) button: action key, dialog title, button label, dialog message. */
+    const val SCOPE = "scope"
+    const val SCOPE_TITLE = "scope_title"
+    const val SCOPE_LABEL = "scope_label"
+    const val SCOPE_MESSAGE = "scope_message"
 
     const val TYPE_CATEGORY = "category"
     const val TYPE_SWITCH = "switch"

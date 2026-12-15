@@ -10,6 +10,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
@@ -47,7 +49,12 @@ internal object SettingsAddonHost {
 
     private class PageState(val page: String, var signature: List<String> = emptyList(), val rows: MutableList<Pair<Bundle, Any>> = mutableListOf()) {
         var started = false
+        var scope: Bundle? = null
+        var menuShown = false
     }
+
+    private const val SCOPE_ITEM_ID = 0x0E0B
+    @Volatile private var menuHooks = false
 
     private val pages = WeakHashMap<Any, PageState>()
     private val main = Handler(Looper.getMainLooper())
@@ -81,10 +88,15 @@ internal object SettingsAddonHost {
                     state.started = true
                     runCatching { fitUnderAppBar(fragment) }
                         .onFailure { HookLog.w(TAG, "Could not fit add-on list under the title bar", it) }
+                    // No title bar menu came (activity without an action bar): show the scope button as a row.
+                    (call(fragment, "getListView") as? View)?.postDelayed({
+                        if (pages[fragment] === state && !state.menuShown) runCatching { addScopeRow(fragment, loader, state) }
+                    }, 700)
                 }
                 result
             })
-            HookLog.i(TAG, "Settings add-on hooks installed; host=${host(loader)}")
+            hookScopeMenu(loader, prefix)
+            HookLog.i(TAG, "Settings add-on hooks installed; host=${host(loader)}; scopeMenu=$menuHooks")
         }.onFailure {
             ModernHookRegistry.unhookPrefix(prefix)
             HookLog.w(TAG, "Settings add-on unavailable; the entry keeps opening the ONextBox app", it)
@@ -130,6 +142,9 @@ internal object SettingsAddonHost {
         val screen = requireNotNull(call(manager, "createPreferenceScreen", context))
         val state = pages.getOrPut(fragment) { PageState(page) }
         state.rows.clear()
+        state.scope = data?.takeIf { it.getString(C.SCOPE) != null }
+        if (state.scope != null && menuHooks) runCatching { call(fragment, "setHasOptionsMenu", true) }
+            .onFailure { HookLog.w(TAG, "Add-on scope menu unavailable", it) }
         var parent: Any = screen
         var order = 0
         if (rows.isEmpty()) create(infoClasses, loader, context)?.let { info ->
@@ -162,6 +177,7 @@ internal object SettingsAddonHost {
         }
         state.signature = signature(rows)
         call(fragment, "setPreferenceScreen", screen)
+        if (!menuHooks || state.started && !state.menuShown) runCatching { addScopeRow(fragment, loader, state) }
         data?.getString(C.TITLE)?.let { title -> (context as? Activity)?.title = title }
         runCatching { fitUnderAppBar(fragment) }
         HookLog.i(TAG, "Add-on page $page built with ${rows.size} rows")
@@ -186,6 +202,79 @@ internal object SettingsAddonHost {
             }
         }
     }
+
+    /**
+     * Scope (restart) button in the title bar, like the refresh button on the app's feature pages. The stock
+     * fragment has no menu of its own, so the base Fragment menu callbacks are hooked and filtered to add-on pages.
+     */
+    private fun hookScopeMenu(loader: ClassLoader, prefix: String) {
+        runCatching {
+            val fragmentClass = ModernReflect.findClass("androidx.fragment.app.Fragment", loader)
+            val create = fragmentClass.declaredMethods.first { it.name == "onCreateOptionsMenu" && it.parameterCount == 2 }
+            val selected = fragmentClass.declaredMethods.first { it.name == "onOptionsItemSelected" && it.parameterCount == 1 }
+            ModernHookRegistry.installFast(prefix + "scopeMenu", create, XposedInterface.Hooker { chain ->
+                val result = chain.proceed()
+                val fragment = chain.thisObject
+                val state = fragment?.let { pages[it] }
+                val menu = chain.args.getOrNull(0) as? Menu
+                val scope = state?.scope
+                if (state != null && menu != null && scope != null && menu.findItem(SCOPE_ITEM_ID) == null) runCatching {
+                    val context = call(fragment, "getContext") as Context
+                    val item = menu.add(Menu.NONE, SCOPE_ITEM_ID, Menu.NONE, scope.getString(C.SCOPE_LABEL))
+                    scopeIcon(context)?.let(item::setIcon)
+                    item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                    state.menuShown = true
+                    HookLog.i(TAG, "Add-on scope button shown for ${state.page}")
+                }.onFailure { HookLog.w(TAG, "Could not add the add-on scope button", it) }
+                result
+            })
+            ModernHookRegistry.installFast(prefix + "scopeSelected", selected, XposedInterface.Hooker { chain ->
+                val fragment = chain.thisObject
+                val state = fragment?.let { pages[it] }
+                val item = chain.args.getOrNull(0) as? MenuItem
+                if (state?.scope != null && item?.itemId == SCOPE_ITEM_ID) {
+                    confirmScope(fragment, loader, state)
+                    true
+                } else chain.proceed()
+            })
+            menuHooks = true
+        }.onFailure { HookLog.w(TAG, "Add-on scope menu hooks unavailable; the scope button becomes a row", it) }
+    }
+
+    private fun confirmScope(fragment: Any, loader: ClassLoader, state: PageState) {
+        val scope = state.scope ?: return
+        val context = call(fragment, "getContext") as? Context ?: return
+        AlertDialog.Builder(context)
+            .setTitle(scope.getString(C.SCOPE_TITLE)).setMessage(scope.getString(C.SCOPE_MESSAGE))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(scope.getString(C.SCOPE_LABEL)) { _: DialogInterface, _: Int -> action(fragment, loader, context, scope.getString(C.SCOPE)!!) }
+            .show()
+    }
+
+    /** Fallback when the title bar takes no menu: the same button as the first row of the page. */
+    private fun addScopeRow(fragment: Any, loader: ClassLoader, state: PageState) {
+        val scope = state.scope ?: return
+        val context = call(fragment, "getContext") as? Context ?: return
+        val screen = call(fragment, "getPreferenceScreen") ?: return
+        if (call(screen, "findPreference", "onextbox_addon_scope") != null) return
+        val row = create(jumpClasses, loader, context) ?: return
+        call(row, "setPersistent", false)
+        call(row, "setKey", "onextbox_addon_scope")
+        call(row, "setTitle", scope.getString(C.SCOPE_LABEL))
+        scopeIcon(context)?.let { runCatching { call(row, "setIcon", it) } }
+        onClick(row, loader) { confirmScope(fragment, loader, state) }
+        add(screen, row, -1)
+        HookLog.i(TAG, "Add-on scope button shown as a row for ${state.page}")
+    }
+
+    /** Refresh icon from the ONextBox APK, tinted like the title bar text. */
+    private fun scopeIcon(context: Context): android.graphics.drawable.Drawable? = runCatching {
+        val module = context.createPackageContext(C.AUTHORITY.removeSuffix(".settingsaddon"), 0)
+        val icon = requireNotNull(module.getDrawable(com.mi.onextbox.R.drawable.ic_settings_addon_scope)).mutate()
+        val colors = context.obtainStyledAttributes(intArrayOf(android.R.attr.textColorPrimary))
+        try { colors.getColorStateList(0)?.let(icon::setTintList) } finally { colors.recycle() }
+        icon
+    }.onFailure { HookLog.w(TAG, "Add-on scope icon unavailable", it) }.getOrNull()
 
     /**
      * The SubSettings title bar floats over the list. A plain host fragment does not inset its list like the
