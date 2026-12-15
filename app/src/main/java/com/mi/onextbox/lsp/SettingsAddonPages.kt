@@ -374,6 +374,61 @@ internal object SettingsAddonPages {
                 rows += SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + FeaturePageMode.NotificationRemoval.name, s(R.string.notification_removal_title),
                     s(R.string.notification_removal_entry_summary))
             }
+            FeaturePageMode.SystemUiSmallWindow -> page(context, mode) {
+                listOf(R.string.small_window_group_behavior to listOf(R.string.small_window_hide_recents to R.string.small_window_hide_recents_summary,
+                        R.string.small_window_mute_stashed to R.string.small_window_mute_stashed_summary),
+                    R.string.small_window_group_performance to listOf(R.string.small_window_unlimited_count to R.string.small_window_unlimited_count_summary,
+                        R.string.small_window_unlimited_frame_rate to R.string.small_window_unlimited_frame_rate_summary,
+                        R.string.small_window_keep_running to R.string.small_window_keep_running_summary),
+                    R.string.small_window_group_edge to listOf(R.string.small_window_white_bar to R.string.small_window_white_bar_summary,
+                        R.string.small_window_safe_inset to R.string.small_window_safe_inset_summary),
+                    R.string.small_window_group_layout to listOf(R.string.small_window_landscape_ratio to R.string.small_window_landscape_ratio_summary,
+                        R.string.small_window_larger_size to R.string.small_window_larger_size_summary,
+                        R.string.small_window_compact_caption to R.string.small_window_compact_caption_summary),
+                ).forEach { (group, options) ->
+                    // The app drops options the system lacks; the catalog lists the same ones.
+                    val shown = options.filter { it.first in entries.rows }
+                    if (shown.isEmpty()) return@forEach
+                    section(group)
+                    shown.forEach { (title, summary) -> entry(title, summary) }
+                }
+            }
+            FeaturePageMode.SystemUiLockScreen -> page(context, mode) {
+                section(R.string.keyguard_display_group)
+                entry(R.string.keyguard_face_capsule_title, R.string.keyguard_face_capsule_summary)
+                entry(R.string.keyguard_gesture_handle_title)
+                section(R.string.keyguard_fingerprint_group)
+                if (entry(R.string.keyguard_face_tap_title, R.string.keyguard_face_tap_summary))
+                    entry(R.string.keyguard_face_tap_animation_title, R.string.keyguard_face_tap_animation_summary)
+                if (!oxygen15) {
+                    section(R.string.keyguard_password_group)
+                    entry(R.string.keyguard_shuffle_pin_title, R.string.keyguard_shuffle_pin_summary)
+                    entry(R.string.keyguard_swipe_pin_title, R.string.keyguard_swipe_pin_summary)
+                    entry(R.string.keyguard_block_password_highlight_title, R.string.keyguard_block_password_highlight_summary)
+                    entry(R.string.keyguard_hide_emergency_title, R.string.keyguard_hide_emergency_summary)
+                }
+            }
+            FeaturePageMode.SystemUiNavigationBar -> page(context, mode) {
+                entry(R.string.rotation_suggestion_hide_title, R.string.rotation_suggestion_hide_summary)
+                if (entry(R.string.feature_navigation_handle_length_title)) add(navigationHandle(context))
+                entry(R.string.feature_immersive_navigation_title, R.string.feature_immersive_navigation_summary)
+                entry(R.string.feature_navigation_handle_auto_hide_title, R.string.feature_navigation_handle_auto_hide_summary)
+            }
+            FeaturePageMode.SystemUiFluidCloud -> page(context, mode) {
+                if (!oxygen15) {
+                    section(R.string.feature_fluid_cloud_card_group)
+                    entry(R.string.feature_fluid_cloud_material_title)
+                }
+                section(R.string.fluid_media_group)
+                if (entry(R.string.fluid_media_blacklist_title, R.string.fluid_media_blacklist_summary))
+                    sub(FeaturePageMode.SystemUiFluidCloudMediaBlacklist, R.string.fluid_media_apps_title)
+                if (!oxygen15) {
+                    section(R.string.fluid_browser_group)
+                    entry(R.string.fluid_browser_title, R.string.fluid_browser_summary)
+                    section(R.string.fluid_recents_group)
+                    entry(R.string.fluid_recents_title, R.string.fluid_recents_summary)
+                }
+            }
             FeaturePageMode.SystemUiControlCenter -> page(context, mode) {
                 section(R.string.qs_tile_corner_group)
                 if (entry(R.string.qs_tile_corner_title, R.string.qs_tile_corner_summary))
