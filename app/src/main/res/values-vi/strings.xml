@@ -2601,6 +2601,7 @@
     <string name="settings_addon_module">Mô-đun</string>
     <string name="settings_addon_open_app">Mở ứng dụng ONextBox</string>
     <string name="settings_addon_color_custom">Tùy chỉnh</string>
+    <string name="settings_addon_filter">Bộ lọc</string>
     <string name="settings_addon_open_app_summary">Các tính năng và cài đặt mô-đun khác</string>
     <string name="settings_addon_noti_panel_open_app">Đã lưu. Hãy mở ứng dụng ONextBox một lần để khởi động NotiPanel</string>
     <string name="settings_addon_enabled_notice">Bật tắt trực tiếp tại đây; tùy chọn có trang cài đặt riêng sẽ mở ứng dụng ONextBox. Nhấn nút khởi động lại ở góc trên bên phải để áp dụng</string>

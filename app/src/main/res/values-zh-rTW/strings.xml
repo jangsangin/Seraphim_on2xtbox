@@ -2602,6 +2602,7 @@
     <string name="settings_addon_module">模組</string>
     <string name="settings_addon_open_app">開啟 ONextBox 應用程式</string>
     <string name="settings_addon_color_custom">自訂</string>
+    <string name="settings_addon_filter">篩選</string>
     <string name="settings_addon_open_app_summary">其他功能和模組設定</string>
     <string name="settings_addon_noti_panel_open_app">已儲存。請開啟一次 ONextBox 應用程式以啟動 NotiPanel</string>
     <string name="settings_addon_enabled_notice">可在此直接開關；有獨立設定頁的選項會開啟 ONextBox 應用程式。點右上角的重新啟動按鈕使其生效</string>

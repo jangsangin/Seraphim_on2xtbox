@@ -2603,6 +2603,7 @@
     <string name="settings_addon_module">모듈</string>
     <string name="settings_addon_open_app">ONextBox 앱 열기</string>
     <string name="settings_addon_color_custom">직접 입력</string>
+    <string name="settings_addon_filter">필터</string>
     <string name="settings_addon_open_app_summary">나머지 기능과 모듈 설정</string>
     <string name="settings_addon_noti_panel_open_app">저장했어요. 노티패널을 시작하려면 ONextBox 앱을 한 번 열어 주세요</string>
     <string name="settings_addon_enabled_notice">여기서 바로 켜고 끌 수 있어요. 따로 설정 화면이 있는 옵션은 ONextBox 앱에서 열려요. 적용하려면 오른쪽 위 다시 시작 버튼을 누르세요</string>

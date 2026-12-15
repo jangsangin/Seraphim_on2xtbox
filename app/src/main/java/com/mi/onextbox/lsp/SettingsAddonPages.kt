@@ -43,6 +43,14 @@ import com.mi.onextbox.lsp.LauncherIosMotionSettings as Motion
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
+import com.mi.onextbox.notifications.NotificationAppState
+import com.mi.onextbox.notifications.NotificationAppTarget
+import com.mi.onextbox.notifications.NotificationBatchClient
+import com.mi.onextbox.notifications.NotificationBatchEngine
+import com.mi.onextbox.notifications.NotificationBatchIssue
+import com.mi.onextbox.notifications.NotificationBatchOperations
+import com.mi.onextbox.notifications.NotificationMutation
+import com.mi.onextbox.notifications.NotificationPermissionKind
 
 /** One row of an add-on page; SettingsAddonHost maps each type to a stock COUI preference. */
 internal sealed interface SettingsAddonRow {
@@ -63,7 +71,7 @@ internal sealed interface SettingsAddonRow {
     data class Page(val target: String, val title: String, val summary: String, val icons: List<String> = emptyList()) : SettingsAddonRow
     data class Link(val title: String, val summary: String, val intent: Intent) : SettingsAddonRow
     data class Action(val key: String, val title: String, val summary: String, val confirm: String? = null) : SettingsAddonRow
-    data class Info(val title: String, val summary: String) : SettingsAddonRow
+    data class Info(val title: String, val summary: String, val icons: List<String> = emptyList()) : SettingsAddonRow
 }
 
 internal data class SettingsAddonResult(val ok: Boolean, val message: String? = null, val refresh: Boolean = false) {
@@ -108,6 +116,25 @@ internal object SettingsAddonPages {
     private const val SB_LAYOUT = "sblayout."
     private const val MONET = "systemui.monet"
     private const val APPS = "apps."
+    private const val COUI_DIVIDERS = "coui.dividers"
+    private const val APP_ERROR_PAGE = "apperror:"
+    private const val APP_ERRORS_ENABLED = "apperrors.enabled"
+    private const val APP_ERRORS_KIND = "apperrors.kind"
+    private const val ACTION_APP_ERRORS_CLEAR = "apperrors.clear"
+    private const val ACTION_APP_ERROR_COPY = "apperror.copy:"
+    private const val PUSH_FILTER = "push.filter"
+    private const val NB_TYPE = "nb.type."
+    private const val NB_APP = "nb.app."
+    private const val ACTION_NB_SELECT = "nb.select"
+    private const val ACTION_NB_ENABLE = "nb.enable"
+    private const val ACTION_NB_DISABLE = "nb.disable"
+    private const val ACTION_NB_UNDO = "nb.undo"
+    private const val ACTION_NB_REFRESH = "nb.refresh"
+    private const val ACTION_PUSH_REFRESH = "push.refresh"
+    private const val GLASS_ON = "glass.enabled"
+    private const val GLASS = "glass."
+    private const val GLASS_SCENE = "glassscene."
+    private const val LG_SURFACE = "lg.surface"
     private const val APPS_ENABLED = "appsenabled."
     private const val NOTI_REMOVE = "notiremove."
     private const val CARRIER_ENABLED = "carrier.enabled"
@@ -165,13 +192,15 @@ internal object SettingsAddonPages {
     )
     private val npSliders = (sidebarSliders + blurSliders).associateBy { it.key }
 
-    fun title(context: Context, page: String): String = enabledGroup(page)?.let { featurePageTitle(context, it) } ?: context.getString(when (page) {
+    fun title(context: Context, page: String): String = enabledGroup(page)?.let { featurePageTitle(context, it) } ?: context.getString(when {
+        page.startsWith(APP_ERROR_PAGE) -> R.string.app_errors_detail
+        else -> when (page) {
         C.PAGE_CONTROL_CENTRE -> R.string.feature_group_control_center
         C.PAGE_CORE_PATCH -> R.string.corepatch_title
         C.PAGE_BADGES -> R.string.launcher_group_badges
         C.PAGE_NOTI_PANEL -> R.string.np_app_name
         else -> R.string.app_name
-    })
+    } })
 
     fun rows(context: Context, page: String): List<SettingsAddonRow>? = when (page) {
         C.PAGE_MAIN -> main(context)
@@ -179,7 +208,8 @@ internal object SettingsAddonPages {
         C.PAGE_CORE_PATCH -> corePatch(context)
         C.PAGE_BADGES -> badges(context)
         C.PAGE_NOTI_PANEL -> notiPanel(context)
-        else -> enabledGroup(page)?.let { featurePage(context, it) }
+        else -> page.takeIf { it.startsWith(APP_ERROR_PAGE) }?.removePrefix(APP_ERROR_PAGE)?.toLongOrNull()
+            ?.let { appErrorDetail(context, it) } ?: enabledGroup(page)?.let { featurePage(context, it) }
     }
 
     fun pageBundle(context: Context, page: String): Bundle? {
@@ -245,7 +275,10 @@ internal object SettingsAddonPages {
                 putString(C.TYPE, C.TYPE_ACTION); putString(C.KEY, row.key); putString(C.TITLE, row.title)
                 putString(C.SUMMARY, row.summary); row.confirm?.let { putString(C.CONFIRM, it) }
             }
-            is SettingsAddonRow.Info -> { putString(C.TYPE, C.TYPE_INFO); putString(C.TITLE, row.title); putString(C.SUMMARY, row.summary) }
+            is SettingsAddonRow.Info -> {
+                putString(C.TYPE, C.TYPE_INFO); putString(C.TITLE, row.title); putString(C.SUMMARY, row.summary)
+                if (row.icons.isNotEmpty()) putStringArray(C.ICONS, row.icons.toTypedArray())
+            }
         }
     }
 
@@ -526,6 +559,12 @@ internal object SettingsAddonPages {
                     sub(FeaturePageMode.SideKey, R.string.side_key_title, R.string.side_key_entry_summary)
                 }
             }
+            FeaturePageMode.Coui -> couiPage(context, version)
+            FeaturePageMode.AppErrors -> appErrors(context)
+            FeaturePageMode.SystemMessages -> pushMonitor(context)
+            FeaturePageMode.NotificationBatch -> notificationBatch(context)
+            FeaturePageMode.SoftLightGlass -> softLightGlass(context)
+            FeaturePageMode.LiquidGlass -> liquidGlass(context)
             FeaturePageMode.DesktopHiddenApps -> appPicker(context, HIDDEN_APPS)
             FeaturePageMode.SystemUiFluidCloudMediaBlacklist -> appPicker(context, FLUID_APPS)
             FeaturePageMode.NotificationRemoval -> page(context, mode) {
@@ -809,6 +848,351 @@ internal object SettingsAddonPages {
         }
     }
 
+    /** CouiSystemMaterialSettingsGroup: hide dividers, and the glass page on ColorOS 17. */
+    private fun couiPage(context: Context, version: SystemAdaptationVersion): List<SettingsAddonRow> = buildList {
+        add(SettingsAddonRow.Switch(COUI_DIVIDERS, context.getString(R.string.coui_hide_dividers_title), "",
+            CouiDividerSettings.enabled(context)))
+        if (version == SystemAdaptationVersion.ColorOs17) add(SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + FeaturePageMode.SoftLightGlass.name,
+            context.getString(R.string.soft_light_glass_title), ""))
+    }
+
+    /** SoftLightGlassPage + SoftLightGlassControls, row for row. */
+    private fun softLightGlass(context: Context): List<SettingsAddonRow> {
+        fun s(id: Int) = context.getString(id)
+        val settings = SoftLightGlassSettings
+        val on = settings.enabled(context)
+        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Switch(GLASS_ON, s(R.string.soft_light_glass_title),
+            s(R.string.soft_light_glass_summary), on))
+        if (!on) return rows
+        val state = settings.read(context)
+        val style = state.getValue(settings.STYLE)
+        val lowPower = state[settings.LOW_POWER] == 1
+        val styles = listOf(s(R.string.glass_style_soft), s(R.string.glass_style_liquid), "LiquidGlass", "Backdrop")
+        rows += SettingsAddonRow.Choice(GLASS + settings.STYLE, s(R.string.glass_style), styles[style.coerceIn(styles.indices)],
+            styles, styles.indices.map { it.toString() }, style.toString())
+        rows += SettingsAddonRow.Switch(GLASS + settings.LOW_POWER, s(R.string.glass_low_power), s(R.string.glass_low_power_summary), lowPower)
+        val rim = settings.rimLightKey(style)
+        rows += SettingsAddonRow.Switch(GLASS + rim, s(R.string.glass_rim_light), "", state.getValue(rim) != 0)
+        if (style == settings.LIQUID) rows += SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + FeaturePageMode.LiquidGlass.name,
+            s(R.string.lg_settings), s(R.string.lg_beta_notice))
+
+        val custom = state[settings.CUSTOM] == 1
+        val scopes = listOf(s(R.string.glass_scope_all), s(R.string.glass_scope_selected))
+        rows += SettingsAddonRow.Category(s(R.string.glass_scope))
+        rows += SettingsAddonRow.Choice(GLASS + settings.CUSTOM, s(R.string.glass_scope), scopes[if (custom) 1 else 0],
+            scopes, listOf("0", "1"), if (custom) "1" else "0")
+        if (custom) {
+            val selected = state.getValue(settings.SELECTION)
+            SoftLightGlassSettings.Scene.entries.forEach { scene ->
+                rows += SettingsAddonRow.Switch(GLASS_SCENE + scene.name, s(scene.title), "", selected and scene.bit != 0)
+            }
+        }
+
+        rows += SettingsAddonRow.Category(s(R.string.glass_optics))
+        rows += SettingsAddonRow.Switch(GLASS + settings.KEEP_WHITE, s(R.string.glass_keep_white), "", state[settings.KEEP_WHITE] == 1)
+        if (style != settings.LIQUID) SoftLightGlassSettings.Parameter.entries.forEach { p ->
+            val response = p == SoftLightGlassSettings.Parameter.RESPONSE
+            if (response && !lowPower) rows += SettingsAddonRow.Switch(GLASS + settings.GYRO, s(R.string.glass_gyro), "", state[settings.GYRO] == 1)
+            if (!response || (state[settings.GYRO] == 1 && !lowPower)) {
+                rows += SettingsAddonRow.Slider(GLASS + p.key, s(p.title), "", p.min, p.max, state.getValue(p.key),
+                    if (p == SoftLightGlassSettings.Parameter.ANGLE) "°" else "%", p.default, currentValue(context), step = 5)
+            }
+        }
+        return rows
+    }
+
+    /** Surface picked on the Liquid Glass page; the app keeps it on screen only, so does the add-on. */
+    @Volatile private var liquidSurface = LiquidGlassTuning.Surface.DOCK
+
+    /** LiquidGlassPage: adjustment, surface, optics sliders and tint. */
+    private fun liquidGlass(context: Context): List<SettingsAddonRow> {
+        fun s(id: Int) = context.getString(id)
+        val prefs = LspPreferenceStore.prefs(context)
+        val state = LiquidGlassTuning.defaults.mapValues { (key, fallback) -> prefs.getInt(key, fallback) }
+        val unified = state.getValue(LiquidGlassTuning.UNIFIED) == 1
+        val surface = if (unified) LiquidGlassTuning.Surface.ALL else liquidSurface
+        val mode = state.getValue(surface.modeKey).coerceIn(0, LiquidGlassTuning.CUSTOM_TINT)
+        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(s(R.string.lg_beta_notice)))
+        val adjust = listOf(s(R.string.lg_adjust_all), s(R.string.lg_adjust_separately))
+        rows += SettingsAddonRow.Choice(GLASS + LiquidGlassTuning.UNIFIED, s(R.string.lg_adjustment), adjust[if (unified) 0 else 1],
+            adjust, listOf("1", "0"), if (unified) "1" else "0")
+        if (!unified) {
+            val names = LiquidGlassTuning.surfaces.map { s(it.title) }
+            rows += SettingsAddonRow.Choice(LG_SURFACE, s(R.string.lg_surface), s(liquidSurface.title),
+                names, LiquidGlassTuning.surfaces.map { it.name }, liquidSurface.name)
+        }
+        fun slider(c: LiquidGlassTuning.Control) {
+            val key = surface.key(c)
+            rows += SettingsAddonRow.Slider(GLASS + key, s(c.title), "", c.range.first, c.range.last,
+                state.getValue(key).coerceIn(c.range), "", surface.default(c), currentValue(context), divisor = c.divisor)
+        }
+        rows += SettingsAddonRow.Category(s(R.string.glass_optics))
+        listOf(LiquidGlassTuning.Control.BEZEL, LiquidGlassTuning.Control.BLUR, LiquidGlassTuning.Control.SAMPLING,
+            LiquidGlassTuning.Control.THICKNESS, LiquidGlassTuning.Control.INDEX, LiquidGlassTuning.Control.REFRACTION,
+            LiquidGlassTuning.Control.SPECULAR).forEach(::slider)
+        rows += SettingsAddonRow.Category(s(R.string.lg_tint))
+        val tints = listOf(R.string.theme_mode_system, R.string.theme_mode_light, R.string.theme_mode_dark, R.string.lg_custom_color).map(::s)
+        rows += SettingsAddonRow.Choice(GLASS + surface.modeKey, s(R.string.lg_tint), tints[mode], tints, tints.indices.map { it.toString() }, mode.toString())
+        if (mode == 0 || mode == 1) slider(LiquidGlassTuning.Control.LIGHT)
+        if (mode == 0 || mode == 2) slider(LiquidGlassTuning.Control.DARK)
+        if (mode == LiquidGlassTuning.CUSTOM_TINT) {
+            rows += colorRow(context, GLASS + surface.colorKey, R.string.lg_custom_color,
+                state.getValue(surface.colorKey).toLong() and 0xffffffffL, systemDefault = false)
+        }
+        return rows
+    }
+
+    private fun setGlass(context: Context, key: String, value: Any?): SettingsAddonResult {
+        val name = key.removePrefix(GLASS)
+        val number = when (value) {
+            is Boolean -> if (value) 1 else 0
+            is Int -> value
+            is String -> if (name.endsWith("tint_argb"))
+                (if (value.isEmpty()) LiquidGlassTuning.DEFAULT_COLOR else runCatching { android.graphics.Color.parseColor(value) }.getOrNull())
+                else value.toIntOrNull()
+            else -> null
+        } ?: return SettingsAddonResult(false)
+        return ok(refresh = true) { SoftLightGlassSettings.save(context, name, number) }
+    }
+
+    /** Kind filter on the app-error list (0 = all); on screen only, like the app's. */
+    @Volatile private var errorFilter = 0
+
+    private fun errorKind(context: Context, kind: com.mi.onextbox.errors.AppErrorKind) = context.getString(when (kind) {
+        com.mi.onextbox.errors.AppErrorKind.CRASH -> R.string.app_errors_crash
+        com.mi.onextbox.errors.AppErrorKind.NATIVE -> R.string.app_errors_native
+        com.mi.onextbox.errors.AppErrorKind.ANR -> R.string.app_errors_anr
+    })
+
+    private fun errorTime(time: Long): String = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+        .format(java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneId.systemDefault()))
+
+    /** AppErrorTrackingRoute: switch, kind filter, counts, one row per report (opens the detail), clear. */
+    private fun appErrors(context: Context): List<SettingsAddonRow> {
+        fun s(id: Int) = context.getString(id)
+        val records = runCatching { com.mi.onextbox.errors.AppErrorRepository.list(context) }
+            .onFailure { AppLogStore.w(TAG, "Add-on app errors read failed: ${it.message}") }.getOrDefault(emptyList())
+        val kinds = com.mi.onextbox.errors.AppErrorKind.entries
+        val kind = kinds.getOrNull(errorFilter - 1)
+        val filtered = com.mi.onextbox.errors.AppErrorRules.filter(records, kind, "")
+        val labels = listOf(s(R.string.app_errors_all)) + kinds.map { errorKind(context, it) }
+        val rows = mutableListOf<SettingsAddonRow>(
+            SettingsAddonRow.Switch(APP_ERRORS_ENABLED, s(R.string.app_errors_enable), s(R.string.app_errors_enable_summary),
+                com.mi.onextbox.errors.AppErrorTrackingSettings.isEnabled(context)),
+            SettingsAddonRow.Choice(APP_ERRORS_KIND, s(R.string.app_errors_kind), labels[errorFilter.coerceIn(labels.indices)],
+                labels, labels.indices.map { it.toString() }, errorFilter.toString()),
+            SettingsAddonRow.Category(context.getString(R.string.app_errors_counts,
+                records.groupingBy { it.packageName }.eachCount().size, filtered.size, com.mi.onextbox.errors.AppErrorRules.MAX_RECORDS)),
+        )
+        rows += filtered.map { record ->
+            SettingsAddonRow.Page(APP_ERROR_PAGE + record.id, record.appName.ifBlank { record.packageName },
+                "${errorKind(context, record.kind)} · ${errorTime(record.time)}\n${record.summary.take(240)}", listOf(record.packageName))
+        }
+        if (records.isNotEmpty()) {
+            rows += SettingsAddonRow.Category("")
+            rows += SettingsAddonRow.Action(ACTION_APP_ERRORS_CLEAR, s(R.string.app_errors_clear), "", s(R.string.app_errors_clear_summary))
+        }
+        return rows
+    }
+
+    /** AppErrorDetailContent: copy/remove, then the event, app, environment and stack groups as plain rows. */
+    private fun appErrorDetail(context: Context, id: Long): List<SettingsAddonRow> {
+        fun s(id: Int) = context.getString(id)
+        val value = runCatching { com.mi.onextbox.errors.AppErrorRepository.detail(context, id) }.getOrNull()
+            ?: return listOf(SettingsAddonRow.Info(s(R.string.app_errors_missing), ""))
+        val meta = value.metadata
+        fun MutableList<SettingsAddonRow>.info(title: Int, text: String) { if (text.isNotBlank()) add(SettingsAddonRow.Info(s(title), text)) }
+        return buildList {
+            add(SettingsAddonRow.Info(value.appName.ifBlank { value.packageName }, value.packageName, listOf(value.packageName)))
+            add(SettingsAddonRow.Action(ACTION_APP_ERROR_COPY + id, s(R.string.app_errors_copy), ""))
+            add(SettingsAddonRow.Category(s(R.string.app_errors_event_info)))
+            info(R.string.app_errors_kind, errorKind(context, value.kind))
+            info(R.string.app_errors_time, errorTime(value.time))
+            info(R.string.app_errors_reason, value.summary)
+            info(R.string.app_errors_exception, meta.exceptionClass)
+            info(R.string.app_errors_message, meta.exceptionMessage)
+            info(R.string.app_errors_location, meta.location())
+            info(R.string.app_errors_activity, meta.activity)
+            add(SettingsAddonRow.Category(s(R.string.app_errors_app_info)))
+            info(R.string.app_errors_package, value.packageName)
+            info(R.string.app_errors_process, value.processName)
+            info(R.string.app_errors_version, value.version)
+            info(R.string.app_errors_user, (value.uid / 100_000).toString())
+            add(SettingsAddonRow.Category(s(R.string.app_errors_stack)))
+            add(SettingsAddonRow.Info(if (value.truncated) s(R.string.app_errors_truncated) else "",
+                value.detail.ifBlank { s(R.string.app_errors_no_stack) }.take(12_000)))
+        }
+    }
+
+    @Volatile private var pushFilter = com.mi.onextbox.push.PushFilter.All
+    @Volatile private var pushRequested = 0L
+
+    /** PushMonitorPage: filter, status notice, one row per app with its registration and last push. */
+    private fun pushMonitor(context: Context): List<SettingsAddonRow> {
+        fun s(id: Int) = context.getString(id)
+        // Like the app on open: ask MCS for a fresh snapshot, at most once a minute.
+        if (android.os.SystemClock.elapsedRealtime() - pushRequested > 60_000 || pushRequested == 0L) requestPush(context)
+        val view = runCatching { com.mi.onextbox.push.PushMonitorRepository.read(context) }.getOrNull()
+        val filters = com.mi.onextbox.push.PushFilter.entries
+        val labels = filters.map { s(when (it) {
+            com.mi.onextbox.push.PushFilter.All -> R.string.push_monitor_all
+            com.mi.onextbox.push.PushFilter.Registered -> R.string.push_monitor_registered
+            com.mi.onextbox.push.PushFilter.Unregistered -> R.string.push_monitor_unregistered
+        }) }
+        val rows = mutableListOf<SettingsAddonRow>(
+            SettingsAddonRow.Choice(PUSH_FILTER, s(R.string.settings_addon_filter), labels[pushFilter.ordinal], labels, filters.map { it.name }, pushFilter.name),
+            SettingsAddonRow.Action(ACTION_PUSH_REFRESH, s(R.string.push_monitor_refresh), ""),
+        )
+        val notice = when {
+            view == null -> s(R.string.push_monitor_read_failed)
+            !view.mcsInstalled -> s(R.string.push_monitor_no_mcs)
+            view.snapshot.time == 0L -> s(R.string.push_monitor_unavailable)
+            !view.snapshot.complete -> s(R.string.push_monitor_incomplete)
+            else -> null
+        }
+        notice?.let { rows += SettingsAddonRow.Info(it, "") }
+        val shown = view?.let { com.mi.onextbox.push.PushMonitorRules.shown(it.apps, "", pushFilter) }.orEmpty()
+        rows += SettingsAddonRow.Category("")
+        if (shown.isEmpty()) rows += SettingsAddonRow.Info(s(R.string.push_monitor_empty), "")
+        val now = System.currentTimeMillis()
+        rows += shown.map { app ->
+            val state = s(when (app.registration) {
+                com.mi.onextbox.push.PushRegistration.Registered -> R.string.push_monitor_registered
+                com.mi.onextbox.push.PushRegistration.Unregistered -> R.string.push_monitor_unregistered
+                com.mi.onextbox.push.PushRegistration.Unknown -> R.string.push_monitor_unknown
+                com.mi.onextbox.push.PushRegistration.SystemService -> R.string.push_monitor_system_service
+            })
+            val last = if (app.packageName == com.mi.onextbox.push.MCS_PACKAGE) null
+                else context.getString(R.string.push_monitor_last_push, if (app.lastPush > 0)
+                    android.text.format.DateUtils.getRelativeTimeSpanString(app.lastPush, now, android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()
+                    else s(R.string.push_monitor_no_record))
+            SettingsAddonRow.Info("${app.label} · $state", listOfNotNull(app.packageName, last).joinToString("\n"), listOf(app.packageName))
+        }
+        rows += SettingsAddonRow.Info("", s(R.string.push_monitor_privacy))
+        return rows
+    }
+
+    private fun requestPush(context: Context) {
+        pushRequested = android.os.SystemClock.elapsedRealtime()
+        runCatching { com.mi.onextbox.push.PushMonitorRepository.requestRefresh(context, java.util.UUID.randomUUID().toString()) }
+    }
+
+    // NotificationBatchPage keeps these on screen only; the add-on keeps them while the app process lives.
+    @Volatile private var batchTypes = setOf(NotificationPermissionKind.Notifications, NotificationPermissionKind.Banner,
+        NotificationPermissionKind.LockScreen)
+    @Volatile private var batchSelected = emptySet<String>()
+    @Volatile private var batchApps = emptyList<Pair<String, String>>()
+    @Volatile private var batchStates = emptyList<NotificationAppState>()
+    @Volatile private var batchReadFailed = false
+    @Volatile private var batchLoading = false
+
+    private fun batchKind(kind: NotificationPermissionKind) = when (kind) {
+        NotificationPermissionKind.Notifications -> R.string.notification_batch_notifications
+        NotificationPermissionKind.Banner -> R.string.notification_batch_banner
+        NotificationPermissionKind.LockScreen -> R.string.notification_batch_lock_screen
+        NotificationPermissionKind.Silent -> R.string.notification_batch_silent
+        NotificationPermissionKind.LiveActivity -> R.string.notification_batch_live_activity
+    }
+
+    private fun batchStatus(kind: NotificationPermissionKind, value: Int?): Int {
+        val active = if (kind == NotificationPermissionKind.Silent) value == -1
+            else value == 1 || (kind == NotificationPermissionKind.LockScreen && value == 0)
+        return when {
+            value == null -> R.string.notification_batch_unknown
+            kind == NotificationPermissionKind.LockScreen && value == 0 -> R.string.notification_batch_private
+            value == -1000 -> R.string.notification_batch_default
+            kind == NotificationPermissionKind.Silent && value == 0 -> R.string.notification_batch_default
+            active -> R.string.notification_batch_on
+            else -> R.string.notification_batch_off
+        }
+    }
+
+    /** Reads the app list and every app's notification permissions through the root service, like the app on open. */
+    private fun loadBatch(context: Context) {
+        batchReadFailed = false
+        runCatching {
+            val collator = java.text.Collator.getInstance(java.util.Locale.getDefault())
+            val apps = com.mi.onextbox.ui.screens.ManageableAppCatalog.load(context, java.util.Locale.getDefault())
+                .sortedWith { a, b -> collator.compare(a.label, b.label) }
+            batchApps = apps.map { it.packageName to it.label }
+            batchStates = runBlocking { NotificationBatchClient.inspect(context, apps.map { NotificationAppTarget(it.packageName, it.uid) }) }
+            batchSelected = batchSelected.filterTo(mutableSetOf()) { name -> batchStates.any { it.target.packageName == name && it.issue == null } }
+            runBlocking { NotificationBatchOperations.loadUndo(context) }
+        }.onFailure {
+            batchReadFailed = true
+            AppLogStore.w(TAG, "Add-on notification batch read failed: ${it.message}")
+        }
+    }
+
+    /** NotificationBatchPage: permission types, result, actions, then every app as a switch with its permission states. */
+    private fun notificationBatch(context: Context): List<SettingsAddonRow> {
+        fun s(id: Int) = context.getString(id)
+        val operation = NotificationBatchOperations.state.value
+        // The settings page is built on Settings' main thread; the root read can take seconds, so it runs aside
+        // and the refresh row (which runs on the add-on worker) shows the result.
+        if (batchStates.isEmpty() && !operation.busy && !batchReadFailed && !batchLoading) {
+            batchLoading = true
+            Thread({ try { loadBatch(context) } finally { batchLoading = false } }, "AddonNotificationBatch").start()
+        }
+        val states = batchStates.associateBy { it.target.packageName }
+        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(s(R.string.notification_batch_types)))
+        NotificationPermissionKind.entries.forEach { kind ->
+            rows += SettingsAddonRow.Switch(NB_TYPE + kind.name, s(batchKind(kind)), "", kind in batchTypes, enabled = !operation.busy)
+        }
+        if (operation.busy || operation.failed || operation.report != null) {
+            rows += SettingsAddonRow.Category("")
+            rows += SettingsAddonRow.Info(s(when {
+                operation.busy -> R.string.notification_batch_applying
+                operation.failed -> R.string.notification_batch_action_failed
+                else -> R.string.notification_batch_result
+            }), operation.report?.let { context.getString(R.string.notification_batch_result_counts, it.changes.size, it.unchanged, it.failed) }.orEmpty())
+        }
+        val typeLabels = NotificationPermissionKind.entries.filter { it in batchTypes }.map { s(batchKind(it)) }.joinToString(" · ")
+        rows += SettingsAddonRow.Category(context.getString(R.string.notification_batch_selected, batchSelected.size, batchApps.size))
+        if (batchReadFailed) rows += SettingsAddonRow.Action(ACTION_NB_REFRESH, s(R.string.notification_batch_read_failed), "")
+        else rows += SettingsAddonRow.Action(ACTION_NB_REFRESH, s(R.string.notification_batch_refresh), "")
+        val eligible = batchStates.filter { it.issue == null && batchTypes.any(it.values::containsKey) }.map { it.target.packageName }.toSet()
+        rows += SettingsAddonRow.Action(ACTION_NB_SELECT, s(if (eligible.isNotEmpty() && eligible.all { it in batchSelected })
+            R.string.notification_batch_clear_selection else R.string.notification_batch_select_visible), "")
+        if (batchSelected.isNotEmpty() && batchTypes.isNotEmpty() && !operation.busy) {
+            val confirm = context.getString(R.string.notification_batch_confirm, batchSelected.size, typeLabels)
+            rows += SettingsAddonRow.Action(ACTION_NB_ENABLE, s(R.string.notification_batch_enable), "", confirm)
+            rows += SettingsAddonRow.Action(ACTION_NB_DISABLE, s(R.string.notification_batch_disable), "", confirm)
+        }
+        if (operation.undo.isNotEmpty() && !operation.busy) rows += SettingsAddonRow.Action(ACTION_NB_UNDO,
+            s(R.string.notification_batch_undo), "", s(R.string.notification_batch_undo_confirm))
+        rows += SettingsAddonRow.Category("")
+        if (batchApps.isEmpty()) rows += SettingsAddonRow.Info(s(when {
+            batchReadFailed -> R.string.notification_batch_read_failed
+            batchLoading || batchStates.isEmpty() -> R.string.notification_batch_loading
+            else -> R.string.notification_batch_empty
+        }), "")
+        rows += batchApps.map { (pkg, label) ->
+            val state = states[pkg]
+            val summary = state?.issue?.let { s(when (it) {
+                NotificationBatchIssue.Protected -> R.string.notification_batch_protected
+                NotificationBatchIssue.IdentityChanged -> R.string.notification_batch_identity_changed
+                NotificationBatchIssue.StateChanged -> R.string.notification_batch_state_changed
+                else -> R.string.notification_batch_unavailable
+            }) } ?: NotificationPermissionKind.entries.filter { it in batchTypes }
+                .joinToString(" · ") { "${s(batchKind(it))} ${s(batchStatus(it, state?.values?.get(it)))}" }
+            SettingsAddonRow.Switch(NB_APP + pkg, label, summary, pkg in batchSelected,
+                enabled = state?.issue == null && !operation.busy, icons = listOf(pkg))
+        }
+        return rows
+    }
+
+    /** Starts a batch change and waits for it (on the add-on's worker thread) so the page shows the result. */
+    private fun runBatch(context: Context, plan: List<NotificationMutation>, undoing: Boolean): SettingsAddonResult {
+        if (plan.isEmpty()) return SettingsAddonResult(false, context.getString(R.string.notification_batch_no_permissions))
+        NotificationBatchOperations.start(context, plan, undoing)
+        val deadline = android.os.SystemClock.elapsedRealtime() + 60_000
+        Thread.sleep(200)
+        while (NotificationBatchOperations.state.value.busy && android.os.SystemClock.elapsedRealtime() < deadline) Thread.sleep(250)
+        loadBatch(context)
+        return SettingsAddonResult(true, refresh = true)
+    }
+
     private const val HIDDEN_APPS = "hidden"
     private const val FLUID_APPS = "fluid"
 
@@ -866,10 +1250,10 @@ internal object SettingsAddonPages {
     }
 
     /** SettingsColorPicker: system default, common colours, or a typed #AARRGGBB. */
-    private fun colorRow(context: Context, key: String, title: Int, color: Long?): SettingsAddonRow.Color {
+    private fun colorRow(context: Context, key: String, title: Int, color: Long?, systemDefault: Boolean = true): SettingsAddonRow.Color {
         val value = color?.let { String.format("#%08X", it) }.orEmpty()
         val presets = listOf("#FFFFFFFF", "#FF000000", "#FF3478F6", "#FFFF453A", "#FF30D158", "#FFFFD60A", "#FFBF5AF2")
-        val choices = listOf(context.getString(R.string.custom_system_default) to "") + presets.map { it to it } +
+        val choices = (if (systemDefault) listOf(context.getString(R.string.custom_system_default) to "") else emptyList()) + presets.map { it to it } +
             (context.getString(R.string.settings_addon_color_custom) to C.COLOR_CUSTOM)
         return SettingsAddonRow.Color(key, context.getString(title),
             if (color == null) context.getString(R.string.feature_slider_current_default)
@@ -1622,6 +2006,37 @@ internal object SettingsAddonPages {
                 if (dpi < 0) com.mi.onextbox.boot.DisplayDensity.restore(context) else com.mi.onextbox.boot.DisplayDensity.set(context, dpi)
             }
             key == DENSITY_KEEP -> ok { com.mi.onextbox.boot.DisplayDensity.keep(context, value as Boolean) }
+            key == APP_ERRORS_ENABLED -> ok(refresh = true) {
+                com.mi.onextbox.errors.AppErrorTrackingSettings.setEnabled(context, value as Boolean)
+            }
+            key == APP_ERRORS_KIND -> (value as? String)?.toIntOrNull()
+                ?.let { errorFilter = it; SettingsAddonResult(true, refresh = true) } ?: SettingsAddonResult(false)
+            key == PUSH_FILTER -> com.mi.onextbox.push.PushFilter.entries.firstOrNull { it.name == value }
+                ?.let { pushFilter = it; SettingsAddonResult(true, refresh = true) } ?: SettingsAddonResult(false)
+            key.startsWith(NB_TYPE) -> NotificationPermissionKind.entries.firstOrNull { NB_TYPE + it.name == key }?.let { kind ->
+                batchTypes = if (value as Boolean) batchTypes + kind else batchTypes - kind
+                SettingsAddonResult(true, refresh = true)
+            } ?: SettingsAddonResult(false)
+            key.startsWith(NB_APP) -> {
+                val pkg = key.removePrefix(NB_APP)
+                batchSelected = if (value as Boolean) batchSelected + pkg else batchSelected - pkg
+                SettingsAddonResult(true, refresh = true)
+            }
+            key == COUI_DIVIDERS -> ok { CouiDividerSettings.setEnabled(context, value as Boolean) }
+            key == GLASS_ON -> ok(refresh = true) {
+                SoftLightGlassSettings.setEnabled(context, value as Boolean)
+                if (value) SoftLightGlassSettings.requestInstalledScopes(context)
+            }
+            key.startsWith(GLASS_SCENE) -> SoftLightGlassSettings.Scene.entries.firstOrNull { GLASS_SCENE + it.name == key }?.let { scene ->
+                ok(refresh = true) {
+                    val selected = SoftLightGlassSettings.read(context).getValue(SoftLightGlassSettings.SELECTION)
+                    SoftLightGlassSettings.save(context, SoftLightGlassSettings.SELECTION,
+                        if (value as Boolean) selected or scene.bit else selected and scene.bit.inv())
+                }
+            } ?: SettingsAddonResult(false)
+            key == LG_SURFACE -> LiquidGlassTuning.surfaces.firstOrNull { it.name == value }
+                ?.let { liquidSurface = it; SettingsAddonResult(true, refresh = true) } ?: SettingsAddonResult(false)
+            key.startsWith(GLASS) -> setGlass(context, key, value)
             key.startsWith(APPS_ENABLED) -> when (key.removePrefix(APPS_ENABLED)) {
                 HIDDEN_APPS -> ok(refresh = true) { HideRecentAppsSettings.setEnabled(context, value as Boolean) }
                 FLUID_APPS -> ok(refresh = true) { FluidCloudMediaSettings.setEnabled(context, value as Boolean) }
@@ -1779,6 +2194,17 @@ internal object SettingsAddonPages {
             val mode = FeaturePageMode.entries.firstOrNull { it.name == key.removePrefix(ACTION_SCOPE_REBOOT) } ?: return SettingsAddonResult(false)
             return restart(context, scopePackages(context, mode).orEmpty(), reboot = true)
         }
+        if (key.startsWith(ACTION_APP_ERROR_COPY)) {
+            // The app's copy: the full report text on the clipboard.
+            val record = key.removePrefix(ACTION_APP_ERROR_COPY).toLongOrNull()
+                ?.let { runCatching { com.mi.onextbox.errors.AppErrorRepository.detail(context, it) }.getOrNull() }
+                ?: return SettingsAddonResult(false, context.getString(R.string.app_errors_missing))
+            return runCatching {
+                requireNotNull(context.getSystemService(android.content.ClipboardManager::class.java)).setPrimaryClip(
+                    android.content.ClipData.newPlainText(context.getString(R.string.app_errors_title), record.report()))
+            }.fold({ SettingsAddonResult(true, context.getString(R.string.app_errors_copied)) },
+                { SettingsAddonResult(false, context.getString(R.string.app_errors_action_failed)) })
+        }
         if (key.startsWith(ACTION_SCOPE)) {
             val mode = FeaturePageMode.entries.firstOrNull { it.name == key.removePrefix(ACTION_SCOPE) } ?: return SettingsAddonResult(false)
             val packages = scopePackages(context, mode) ?: return SettingsAddonResult(false,
@@ -1787,6 +2213,25 @@ internal object SettingsAddonPages {
         }
         return when (key) {
             ACTION_CARRIER_RESET -> ok(refresh = true) { CarrierNameSettings.resetNames(context) }
+            ACTION_NB_REFRESH -> {
+                com.mi.onextbox.ui.screens.ManageableAppCatalog.invalidate()
+                loadBatch(context)
+                SettingsAddonResult(!batchReadFailed, refresh = true)
+            }
+            ACTION_NB_SELECT -> {
+                val eligible = batchStates.filter { it.issue == null && batchTypes.any(it.values::containsKey) }.map { it.target.packageName }.toSet()
+                batchSelected = if (eligible.isNotEmpty() && eligible.all { it in batchSelected }) batchSelected - eligible else batchSelected + eligible
+                SettingsAddonResult(true, refresh = true)
+            }
+            ACTION_NB_ENABLE, ACTION_NB_DISABLE ->
+                runBatch(context, NotificationBatchEngine.plan(batchStates, batchSelected, batchTypes, key == ACTION_NB_ENABLE), false)
+            ACTION_NB_UNDO -> runBatch(context, NotificationBatchEngine.undo(NotificationBatchOperations.state.value.undo), true)
+            ACTION_APP_ERRORS_CLEAR -> ok(refresh = true) { com.mi.onextbox.errors.AppErrorRepository.clear(context) }
+            ACTION_PUSH_REFRESH -> {
+                requestPush(context)
+                Thread.sleep(1500) // MCS answers within a second or two; then the page re-reads.
+                SettingsAddonResult(true, refresh = true)
+            }
             ACTION_NP_TEST -> {
                 val service = OverlayService.instance
                 if (service == null) SettingsAddonResult(false, context.getString(R.string.np_toast_enable_first))

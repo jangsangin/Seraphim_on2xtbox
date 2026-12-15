@@ -2680,6 +2680,7 @@
     <string name="settings_addon_module">Module</string>
     <string name="settings_addon_open_app">Open ONextBox app</string>
     <string name="settings_addon_color_custom">Custom</string>
+    <string name="settings_addon_filter">Filter</string>
     <string name="settings_addon_open_app_summary">All other features and module settings</string>
     <string name="settings_addon_noti_panel_open_app">Saved. Open the ONextBox app once to start NotiPanel</string>
     <string name="settings_addon_enabled_notice">Switch options here; options with their own editors open the ONextBox app. Tap the restart button at the top right to apply</string>
