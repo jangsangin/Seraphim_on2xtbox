@@ -58,6 +58,8 @@ internal object SettingsAddonContract {
     /** Optional: drop ".0" from divided numbers ("2" not "2.0"), and the value the reset icon stores (e.g. -1). */
     const val TRIM = "trim"
     const val RESET = "reset"
+    /** Optional: the app's own text for every bar position, for values it formats in its own way. */
+    const val VALUE_LABELS = "value_labels"
     /** Page scope (restart) button: action key, dialog title, button label, dialog message. */
     const val SCOPE = "scope"
     const val SCOPE_TITLE = "scope_title"
