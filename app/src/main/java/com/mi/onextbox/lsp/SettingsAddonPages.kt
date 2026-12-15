@@ -77,6 +77,7 @@ internal object SettingsAddonPages {
     private const val GRID_ROWS = "grid.rows"
     private const val NAV_LENGTH = "nav.length"
     private const val SPEED = "speed."
+    private const val BACK = "back."
     private const val AOD_DARK = "aod.dark"
     private const val AOD_BRIGHT = "aod.bright"
     private const val AOD_MULTIPLIER = "aod.multiplier"
@@ -253,6 +254,8 @@ internal object SettingsAddonPages {
             FeaturePageMode.SystemUiNavigationBar -> pageOptions(context, mode) + navigationHandle(context)
             FeaturePageMode.SystemUiStatusBarSpeed -> pageOptions(context, mode) + networkSpeed(context)
             FeaturePageMode.Aod -> pageOptions(context, mode) + aodBrightness(context)
+            FeaturePageMode.SystemUiBackGesture -> backGesture(context)
+            FeaturePageMode.SystemUiBackGestureArea -> backGestureArea(context)
             FeaturePageMode.CorePatch -> corePatch(context)
             FeaturePageMode.DesktopIcons -> badges(context) + pageOptions(context, mode, skip = LauncherFeatureItems.badges.map { it.title }.toSet())
             FeaturePageMode.NotiPanel -> return notiPanel(context)
@@ -443,6 +446,43 @@ internal object SettingsAddonPages {
             ImmersiveNavigationRules.MIN_OPACITY_PERCENT, ImmersiveNavigationRules.MAX_OPACITY_PERCENT, shownOpacity, "%",
             ImmersiveNavigationRules.MAX_OPACITY_PERCENT, null,
             ImmersiveNavigationRules.MAX_OPACITY_PERCENT to default("${ImmersiveNavigationRules.MAX_OPACITY_PERCENT}%"))
+        return rows
+    }
+
+    /** BackGestureFeaturesPage (main part): indicator, feedback and animation choices, then the area page. */
+    private fun backGesture(context: Context): List<SettingsAddonRow> {
+        val state = BackGestureSettings.state(context)
+        val styles = FeatureCatalogPreference.current(context).adaptation != SystemAdaptationVersion.OxygenOs15
+        fun s(id: Int) = context.getString(id)
+        fun choice(key: String, title: Int, labels: List<String>, selected: Int) =
+            SettingsAddonRow.Choice(BACK + key, s(title), "", labels, labels.indices.map { it.toString() }, selected.toString())
+        val rows = mutableListOf<SettingsAddonRow>()
+        if (styles) rows += listOf(SettingsAddonRow.Category(s(R.string.back_gesture_indicator_group)),
+            choice(BackGestureSettings.STYLE, R.string.back_gesture_style, listOf("AOSP", "ColorOS"), state.selectedStyle))
+        rows += listOf(SettingsAddonRow.Category(s(R.string.back_gesture_feedback_group)),
+            choice(BackGestureSettings.HAPTICS, R.string.back_gesture_haptics, listOf("AOSP", "ColorOS"), state.selectedHaptics),
+            SettingsAddonRow.Switch(BACK + BackGestureSettings.RELEASE, s(R.string.back_gesture_release), s(R.string.back_gesture_release_summary), state.release))
+        if (styles) rows += listOf(SettingsAddonRow.Category(s(R.string.back_gesture_animation_group)),
+            choice(BackGestureSettings.PREDICTIVE, R.string.back_gesture_predictive_style, listOf("ColorOS", "AOSP"), state.predictive))
+        rows += listOf(SettingsAddonRow.Category(s(R.string.back_gesture_area_group)),
+            SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + FeaturePageMode.SystemUiBackGestureArea.name, s(R.string.back_gesture_area),
+                s(R.string.back_gesture_area_summary)))
+        return rows
+    }
+
+    /** BackGestureFeaturesPage (area page): custom area switch, then height/position per side (reset 100 / 50). */
+    private fun backGestureArea(context: Context): List<SettingsAddonRow> {
+        val state = BackGestureSettings.state(context)
+        fun s(id: Int) = context.getString(id)
+        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Switch(BACK + BackGestureSettings.AREA,
+            s(R.string.back_gesture_area_custom), s(R.string.back_gesture_area_custom_summary), state.area))
+        if (state.area) listOf(true, false).forEach { left ->
+            rows += SettingsAddonRow.Category(s(if (left) R.string.back_gesture_left else R.string.back_gesture_right))
+            rows += SettingsAddonRow.Slider(BACK + if (left) BackGestureSettings.LEFT_HEIGHT else BackGestureSettings.RIGHT_HEIGHT,
+                s(R.string.back_gesture_area_height), "", 0, 100, if (left) state.leftHeight else state.rightHeight, "%", 100)
+            rows += SettingsAddonRow.Slider(BACK + if (left) BackGestureSettings.LEFT_POSITION else BackGestureSettings.RIGHT_POSITION,
+                s(R.string.back_gesture_area_position), "", 0, 100, if (left) state.leftPosition else state.rightPosition, "%", 50)
+        }
         return rows
     }
 
@@ -653,6 +693,16 @@ internal object SettingsAddonPages {
             key == AOD_BRIGHT -> ok(refresh = true) { LspConfig.setAodInitBrightBrightness(context, value as Int) }
             key == AOD_MULTIPLIER -> ok(refresh = true) {
                 LspConfig.setAodRunningBrightnessMultiplier(context, FeatureSliderRules.multiplierFromSlider((value as Int) / 10f))
+            }
+            key.startsWith(BACK) -> {
+                val pref = key.removePrefix(BACK)
+                when (value) {
+                    is Boolean -> ok(refresh = true) { BackGestureSettings.set(context, pref, value) }
+                    is Int -> ok { BackGestureSettings.set(context, pref, value) }
+                    is String -> value.toIntOrNull()?.let { index -> ok(refresh = true) { BackGestureSettings.set(context, pref, index) } }
+                        ?: SettingsAddonResult(false)
+                    else -> SettingsAddonResult(false)
+                }
             }
             key.startsWith(SPEED) -> {
                 val state = NetworkSpeedSettings.state(context)
