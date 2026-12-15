@@ -2603,7 +2603,7 @@
     <string name="settings_oneplus_direct_account_summary">Запретить OnePlus Membership (Red Cable Club) подменять карточку аккаунта и перенаправлять на страницу клуба.</string>
     <!-- Settings add-on -->
     <string name="setting_settings_home_entry_addon">Открывать в Настройках (дополнение)</string>
-    <string name="setting_settings_home_entry_addon_summary">Пункт в системных Настройках показывает страницы с включёнными функциями, сгруппированные по приложениям; на странице видны все её параметры</string>
+    <string name="setting_settings_home_entry_addon_summary">Пункт в системных Настройках показывает все страницы функций ONextBox, сгруппированные по приложениям; на странице видны все её параметры</string>
     <string name="settings_addon_features">Функции</string>
     <string name="settings_addon_module">Модуль</string>
     <string name="settings_addon_open_app">Открыть приложение ONextBox</string>

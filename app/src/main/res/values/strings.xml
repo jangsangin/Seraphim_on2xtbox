@@ -2675,7 +2675,7 @@
     <string name="settings_oneplus_direct_account_summary">Prevent OnePlus Membership (Red Cable Club) from taking over the account card and its destination.</string>
     <!-- Settings add-on -->
     <string name="setting_settings_home_entry_addon">Open inside Settings (add-on)</string>
-    <string name="setting_settings_home_entry_addon_summary">The Settings entry opens, inside the system Settings app, the pages with features you have turned on, grouped by target app; each page shows all of its options</string>
+    <string name="setting_settings_home_entry_addon_summary">The Settings entry opens every ONextBox feature page inside the system Settings app, grouped by target app; each page shows all of its options</string>
     <string name="settings_addon_features">Features</string>
     <string name="settings_addon_module">Module</string>
     <string name="settings_addon_open_app">Open ONextBox app</string>

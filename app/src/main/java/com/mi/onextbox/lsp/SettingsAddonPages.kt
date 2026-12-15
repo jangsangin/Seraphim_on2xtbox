@@ -198,13 +198,21 @@ internal object SettingsAddonPages {
      */
     private fun main(context: Context): List<SettingsAddonRow> {
         val groups = sortedMapOf<FeaturePageMode, MutableList<SettingsAddonRow>>(compareBy { it.ordinal })
-        activePages(context).forEach { (mode, entries) ->
+        // Every feature page of the app, not only the ones with something turned on.
+        val active = activePages(context)
+        val version = FeatureCatalogPreference.current(context).adaptation
+        val all = (version?.let { enabledFeatureEntries(it) }.orEmpty()).groupBy { it.page }.toSortedMap(compareBy { it.ordinal })
+        all.forEach { (mode, entries) ->
+            val on = active[mode].orEmpty()
             groups.getOrPut(EnabledFeatureCatalog.group(mode)) { mutableListOf() } += SettingsAddonRow.Page(
-                C.PAGE_ENABLED_PREFIX + mode.name, featurePageTitle(context, mode), pageSummary(context, entries))
+                C.PAGE_ENABLED_PREFIX + mode.name, featurePageTitle(context, mode),
+                if (on.isNotEmpty()) pageSummary(context, on)
+                else context.getString(R.string.enabled_features_group_count, entries.distinctBy { it.title }.size))
         }
-        // NotiPanel runs inside the app and is not in the feature inventory; list it while it is on.
-        if (Prefs.enabled(context)) groups.getOrPut(FeaturePageMode.NotiPanel) { mutableListOf() } += SettingsAddonRow.Page(
-            C.PAGE_ENABLED_PREFIX + FeaturePageMode.NotiPanel.name, title(context, C.PAGE_NOTI_PANEL), context.getString(R.string.np_set_enable))
+        // NotiPanel runs inside the app and is not in the feature inventory.
+        groups.getOrPut(FeaturePageMode.NotiPanel) { mutableListOf() } += SettingsAddonRow.Page(
+            C.PAGE_ENABLED_PREFIX + FeaturePageMode.NotiPanel.name, title(context, C.PAGE_NOTI_PANEL),
+            context.getString(if (Prefs.enabled(context)) R.string.np_state_on else R.string.np_state_off))
         val rows = mutableListOf<SettingsAddonRow>()
         if (groups.isEmpty()) {
             rows += SettingsAddonRow.Category(context.getString(R.string.enabled_features_title))
