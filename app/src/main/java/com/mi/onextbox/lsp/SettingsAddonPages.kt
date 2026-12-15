@@ -30,6 +30,8 @@ import com.mi.onextbox.ui.screens.featurePageTitle
 import com.mi.onextbox.ui.screens.folderTileSizeLabel
 import com.mi.onextbox.ui.screens.oxygen15DesktopIconTitles
 import com.mi.onextbox.ui.screens.railIconLabel
+import com.mi.onextbox.ui.screens.systemCustomizationDefinition
+import com.mi.onextbox.lsp.SystemCustomizationSettings as Custom
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
@@ -42,7 +44,8 @@ internal sealed interface SettingsAddonRow {
     data class Slider(val key: String, val title: String, val summary: String, val min: Int, val max: Int, val value: Int,
                       val unit: String = "", val default: Int = value, val format: String? = null,
                       val special: Pair<Int, String>? = null, val enabled: Boolean = true,
-                      val step: Int = 1, val divisor: Int = 1, val trim: Boolean = false, val reset: Int? = null) : SettingsAddonRow
+                      val step: Int = 1, val divisor: Int = 1, val trim: Boolean = false, val reset: Int? = null,
+                      val labels: List<String>? = null) : SettingsAddonRow
     data class Page(val target: String, val title: String, val summary: String) : SettingsAddonRow
     data class Link(val title: String, val summary: String, val intent: Intent) : SettingsAddonRow
     data class Action(val key: String, val title: String, val summary: String, val confirm: String? = null) : SettingsAddonRow
@@ -83,6 +86,7 @@ internal object SettingsAddonPages {
     private const val SPEED = "speed."
     private const val BACK = "back."
     private const val POWER = "power."
+    private const val CUSTOM_NUMBER = "custom."
     private const val WALLPAPER_MOTION = "wallpaper.motion"
     private const val AOSP_VOLUME = "aospvolume.scale"
     private const val SB_MARGIN = "sbmargin."
@@ -173,6 +177,7 @@ internal object SettingsAddonPages {
                 putString(C.UNIT, row.unit); putInt(C.DEFAULT, row.default); putBoolean(C.ENABLED, row.enabled)
                 putInt(C.STEP, row.step); putInt(C.DIVISOR, row.divisor); putBoolean(C.TRIM, row.trim)
                 row.reset?.let { putInt(C.RESET, it) }
+                row.labels?.let { putStringArray(C.VALUE_LABELS, it.toTypedArray()) }
                 row.format?.let { putString(C.FORMAT, it) }
                 row.special?.let { (value, label) -> putInt(C.SPECIAL_VALUE, value); putString(C.SPECIAL_LABEL, label) }
             }
@@ -275,7 +280,7 @@ internal object SettingsAddonPages {
             FeaturePageMode.NotiPanel -> return notiPanel(context)
             else -> pageOptions(context, mode)
         }
-        return rows + SettingsAddonRow.Info("", context.getString(R.string.settings_addon_enabled_notice))
+        return rows + systemCustomization(context, mode) + SettingsAddonRow.Info("", context.getString(R.string.settings_addon_enabled_notice))
     }
 
     /** Every option of the page from the app's feature inventory, on or off, with its current state. */
@@ -527,6 +532,38 @@ internal object SettingsAddonPages {
             s(R.string.power_indicator_temperature_summary), state.showTemperature)
         if (state.showTemperature) rows += choice("temperature_unit", R.string.power_indicator_temperature_unit, "", listOf(
             0 to s(R.string.power_indicator_temperature_celsius), 1 to s(R.string.power_indicator_temperature_fahrenheit)), state.temperatureUnit)
+        return rows
+    }
+
+    /** SystemCustomizationRows sliders (folder layout, icon sizes, clear button, volume steps) of features on this page. */
+    private fun systemCustomization(context: Context, mode: FeaturePageMode): List<SettingsAddonRow> {
+        val rows = mutableListOf<SettingsAddonRow>()
+        Custom.Feature.entries.filter { systemCustomizationDefinition(it).page == mode && Custom.enabled(context, it) }.forEach { feature ->
+            val values = when (feature) {
+                Custom.Feature.FolderLayout -> listOf(Custom.folderColumns to R.string.custom_folder_columns, Custom.folderRows to R.string.custom_folder_rows)
+                Custom.Feature.DesktopIconSize -> listOf(Custom.iconAdjustment to R.string.custom_icon_size)
+                Custom.Feature.FolderIconSize -> listOf(Custom.folderIconPercent to R.string.launcher_folder_icon_size)
+                Custom.Feature.NotificationClearSize -> listOf(Custom.clearPercent to R.string.custom_clear_size)
+                Custom.Feature.VolumeSteps -> listOf(Custom.mediaSteps to R.string.custom_volume_media, Custom.ringSteps to R.string.custom_volume_ring,
+                    Custom.notificationSteps to R.string.custom_volume_notification, Custom.alarmSteps to R.string.custom_volume_alarm,
+                    Custom.callSteps to R.string.custom_volume_call)
+                else -> emptyList()
+            }
+            if (values.isEmpty()) return@forEach
+            val state = Custom.state(context, feature, values.map { it.first })
+            rows += SettingsAddonRow.Category(context.getString(systemCustomizationDefinition(feature).title))
+            values.forEach { (number, title) ->
+                // The app's label for every position, e.g. "12 (106%)" for icon size and "시스템 기본값" for 0 steps.
+                val labels = (number.min..number.max).map { v -> when {
+                    number == Custom.iconAdjustment -> "$v (${Math.round(SystemCustomizationRules.iconScale(v) * 100)}%)"
+                    number == Custom.folderIconPercent || number == Custom.clearPercent -> "$v%"
+                    feature == Custom.Feature.VolumeSteps && v == 0 -> context.getString(R.string.custom_system_default)
+                    else -> v.toString()
+                } }
+                rows += SettingsAddonRow.Slider(CUSTOM_NUMBER + number.key, context.getString(title), "", number.min, number.max,
+                    state.values.getValue(number.key), "", number.default, labels = labels)
+            }
+        }
         return rows
     }
 
@@ -849,6 +886,10 @@ internal object SettingsAddonPages {
             }
             key == ACCOUNT_PERCENT -> ok { SettingsAppearanceSettings.setPercent(context, value as Int) }
             key.startsWith(POWER) -> setPower(context, key.removePrefix(POWER), value)
+            key.startsWith(CUSTOM_NUMBER) -> {
+                val number = Custom.numbers.firstOrNull { CUSTOM_NUMBER + it.key == key } ?: return SettingsAddonResult(false)
+                ok { Custom.set(context, number, value as Int) }
+            }
             key == WALLPAPER_MOTION -> ok { WallpaperMotionSettings.save(context, WallpaperMotionSettings.enabled(context), value as Int) }
             key == AOSP_VOLUME -> ok { AospVolumeSettings.setScale(context, value as Int) }
             key.startsWith(BACK) -> {
