@@ -2658,4 +2658,6 @@
     <string name="settings_addon_restart_launcher">重启桌面</string>
     <string name="settings_addon_restart_launcher_summary">重启系统桌面和通知管理以应用角标更改</string>
     <string name="settings_addon_noti_panel_open_app">已保存。请打开一次 ONextBox 应用以启动 NotiPanel</string>
+    <string name="settings_addon_enabled_summary">在 ONextBox 中已开启的全部功能</string>
+    <string name="settings_addon_enabled_notice">可在此关闭；有单独设置页的功能会打开 ONextBox 应用。需重启对应应用或重启设备后生效</string>
 </resources>

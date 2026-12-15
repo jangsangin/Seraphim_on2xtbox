@@ -17,11 +17,12 @@ internal object SettingsAddonContract {
     const val PAGE_ARG = "onextbox_addon_page"
 
     const val PAGE_MAIN = "main"
+    const val PAGE_ENABLED = "enabled"
     const val PAGE_CONTROL_CENTRE = "control_centre"
     const val PAGE_CORE_PATCH = "core_patch"
     const val PAGE_BADGES = "badges"
     const val PAGE_NOTI_PANEL = "noti_panel"
-    val pages = listOf(PAGE_MAIN, PAGE_CONTROL_CENTRE, PAGE_CORE_PATCH, PAGE_BADGES, PAGE_NOTI_PANEL)
+    val pages = listOf(PAGE_MAIN, PAGE_ENABLED, PAGE_CONTROL_CENTRE, PAGE_CORE_PATCH, PAGE_BADGES, PAGE_NOTI_PANEL)
 
     // Bundle keys
     const val ROWS = "rows"

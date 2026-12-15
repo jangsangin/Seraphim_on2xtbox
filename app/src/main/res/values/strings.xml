@@ -2686,4 +2686,6 @@
     <string name="settings_addon_restart_launcher">Restart launcher</string>
     <string name="settings_addon_restart_launcher_summary">Restarts the system launcher and notification manager to apply badge changes</string>
     <string name="settings_addon_noti_panel_open_app">Saved. Open the ONextBox app once to start NotiPanel</string>
+    <string name="settings_addon_enabled_summary">Everything you have turned on in ONextBox</string>
+    <string name="settings_addon_enabled_notice">Turn a feature off here; features with their own editors open the ONextBox app. Restart the affected app or reboot to apply</string>
 </resources>

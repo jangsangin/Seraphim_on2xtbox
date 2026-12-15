@@ -19,7 +19,10 @@ import com.mi.onextbox.notipanel.PermissionFixer
 import com.mi.onextbox.notipanel.Prefs
 import com.mi.onextbox.ui.common.FeatureCatalogPreference
 import com.mi.onextbox.ui.common.restartScopePackages
+import com.mi.onextbox.ui.screens.EnabledFeatureActions
+import com.mi.onextbox.ui.screens.EnabledFeatureCatalog
 import com.mi.onextbox.ui.screens.LauncherFeatureItems
+import com.mi.onextbox.ui.screens.featurePageTitle
 import com.mi.onextbox.ui.screens.folderTileSizeLabel
 import com.mi.onextbox.ui.screens.oxygen15DesktopIconTitles
 import com.mi.onextbox.ui.screens.railIconLabel
@@ -59,6 +62,7 @@ internal object SettingsAddonPages {
     private const val CORE = "corepatch."
     private const val BADGE = "badge."
     private const val NP = "np."
+    private const val ENABLED = "enabled."
     private const val CC_ENABLED = "cc.enabled"
     private const val CC_TILE_NAMES = "cc.tile_names"
     private const val CC_FOLDER_SIZE = "cc.folder_size"
@@ -93,6 +97,7 @@ internal object SettingsAddonPages {
     private val npSliders = (sidebarSliders + blurSliders).associateBy { it.key }
 
     fun title(context: Context, page: String): String = context.getString(when (page) {
+        C.PAGE_ENABLED -> R.string.enabled_features_title
         C.PAGE_CONTROL_CENTRE -> R.string.feature_group_control_center
         C.PAGE_CORE_PATCH -> R.string.corepatch_title
         C.PAGE_BADGES -> R.string.launcher_group_badges
@@ -102,6 +107,7 @@ internal object SettingsAddonPages {
 
     fun rows(context: Context, page: String): List<SettingsAddonRow>? = when (page) {
         C.PAGE_MAIN -> main(context)
+        C.PAGE_ENABLED -> enabledFeatures(context)
         C.PAGE_CONTROL_CENTRE -> controlCentre(context)
         C.PAGE_CORE_PATCH -> corePatch(context)
         C.PAGE_BADGES -> badges(context)
@@ -153,6 +159,7 @@ internal object SettingsAddonPages {
 
     private fun main(context: Context): List<SettingsAddonRow> = listOf(
         SettingsAddonRow.Category(context.getString(R.string.settings_addon_features)),
+        SettingsAddonRow.Page(C.PAGE_ENABLED, title(context, C.PAGE_ENABLED), context.getString(R.string.settings_addon_enabled_summary)),
         SettingsAddonRow.Page(C.PAGE_CONTROL_CENTRE, title(context, C.PAGE_CONTROL_CENTRE), context.getString(R.string.control_centre_grid_title)),
         SettingsAddonRow.Page(C.PAGE_CORE_PATCH, title(context, C.PAGE_CORE_PATCH), "CorePatch N"),
         SettingsAddonRow.Page(C.PAGE_BADGES, title(context, C.PAGE_BADGES), context.getString(R.string.launcher_all_number_badge)),
@@ -161,6 +168,41 @@ internal object SettingsAddonPages {
         SettingsAddonRow.Link(context.getString(R.string.settings_addon_open_app), context.getString(R.string.settings_addon_open_app_summary),
             Intent.makeMainActivity(ComponentName(context.packageName, "${context.packageName}.MainActivity"))),
     )
+
+    /** Features 리노 has turned on (the app's "enabled features" inventory), grouped like the app page. */
+    private fun enabledFeatures(context: Context): List<SettingsAddonRow> {
+        val active = runBlocking { EnabledFeatureCatalog.read(context) }
+        if (active.isEmpty()) return listOf(SettingsAddonRow.Info(context.getString(R.string.enabled_features_empty), ""))
+        val actions = EnabledFeatureActions()
+        val rows = mutableListOf<SettingsAddonRow>(
+            SettingsAddonRow.Info(context.getString(R.string.enabled_features_count, active.size), context.getString(R.string.settings_addon_enabled_notice)),
+        )
+        active.sortedBy { it.page.ordinal }.groupBy { EnabledFeatureCatalog.group(it.page) }
+            .toSortedMap(compareBy { it.ordinal }).forEach { (group, entries) ->
+                rows += SettingsAddonRow.Category(featurePageTitle(context, group))
+                entries.forEach { entry ->
+                    val title = context.getString(entry.title)
+                    val detail = runCatching { EnabledFeatureCatalog.detail(context, entry.title) }.getOrDefault("")
+                    rows += if (actions.supports(entry.title)) {
+                        SettingsAddonRow.Switch(ENABLED + context.resources.getResourceEntryName(entry.title), title, detail, true)
+                    } else {
+                        // Features with their own editors or risk dialogs stay in the app.
+                        SettingsAddonRow.Link(title, detail.ifBlank { context.getString(R.string.settings_addon_open_app) },
+                            Intent.makeMainActivity(ComponentName(context.packageName, "${context.packageName}.MainActivity")))
+                    }
+                }
+            }
+        return rows
+    }
+
+    private fun setEnabledFeature(context: Context, key: String, value: Boolean): SettingsAddonResult {
+        val name = key.removePrefix(ENABLED)
+        val entry = EnabledFeatureCatalog.entries.firstOrNull { context.resources.getResourceEntryName(it.title) == name }
+            ?: return SettingsAddonResult(false, refresh = true)
+        val actions = EnabledFeatureActions()
+        if (!actions.supports(entry.title)) return SettingsAddonResult(false, refresh = true)
+        return ok(refresh = true) { runBlocking { actions.enqueue(context, entry, value).await() } }
+    }
 
     private fun controlCentre(context: Context): List<SettingsAddonRow> {
         val rows = mutableListOf<SettingsAddonRow>(
@@ -314,6 +356,7 @@ internal object SettingsAddonPages {
                 val item = badgeItems(context).firstOrNull { BADGE + it.feature.name == key } ?: return SettingsAddonResult(false)
                 ok { LspConfig.setLauncherFeatureEnabled(context, item.feature, value as Boolean) }
             }
+            key.startsWith(ENABLED) -> setEnabledFeature(context, key, value as Boolean)
             key == NP_ENABLED -> setNotiPanelEnabled(context, value as Boolean)
             key == NP_MODE -> ok(refresh = true) { Prefs.get(context).edit().putBoolean(Prefs.KEY_BUTTON_MODE, value == "button").apply() }
             key == NP_SHOW -> ok { Prefs.get(context).edit().putBoolean(Prefs.KEY_SHOW_NOTI_ONLY, value == "noti_only").apply() }
