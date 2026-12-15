@@ -71,6 +71,9 @@ internal object SettingsAddonPages {
     private const val QS_CORNER = "qscorner."
     private const val QS_PCT = "qspct."
     private const val SIDE_PCT = "sidepct."
+    private const val RECENT_RADIUS = "recent.radius"
+    private const val GRID_COLUMNS = "grid.columns"
+    private const val GRID_ROWS = "grid.rows"
     private const val CC_ENABLED = "cc.enabled"
     private const val CC_TILE_NAMES = "cc.tile_names"
     private const val CC_FOLDER_SIZE = "cc.folder_size"
@@ -235,6 +238,8 @@ internal object SettingsAddonPages {
             FeaturePageMode.SystemUiControlCenter -> pageOptions(context, mode, skip = setOf(R.string.control_centre_grid_title)) +
                 qsCorners(context) + percentage(context, QS_PCT) + controlCentre(context)
             FeaturePageMode.SystemUiVolume -> pageOptions(context, mode) + percentage(context, SIDE_PCT)
+            FeaturePageMode.DesktopRecent -> pageOptions(context, mode) + recentRadius(context)
+            FeaturePageMode.DesktopLayout -> pageOptions(context, mode) + launcherGrid(context)
             FeaturePageMode.CorePatch -> corePatch(context)
             FeaturePageMode.DesktopIcons -> badges(context) + pageOptions(context, mode, skip = LauncherFeatureItems.badges.map { it.title }.toSet())
             FeaturePageMode.NotiPanel -> return notiPanel(context)
@@ -350,6 +355,46 @@ internal object SettingsAddonPages {
                 state.color?.let { String.format("#%08X", it) } ?: context.getString(R.string.settings_addon_open_app), appIntent(context)),
             SettingsAddonRow.Slider(prefix + "offset", context.getString(R.string.qs_slider_percentage_offset), "",
                 0, 100, state.offset, "%", QsSliderPercentageRules.DEFAULT_OFFSET, currentValue(context)),
+        )
+    }
+
+    /** RecentTaskRadiusRow: 0–260 dp; the launcher's own radius counts as "system default" (-1). */
+    private fun recentRadius(context: Context): List<SettingsAddonRow> {
+        if (!LspConfig.isRecentTaskRadiusEnabled(context)) return emptyList()
+        val preference = LspConfig.getRecentTaskRadiusDp(context)
+        val system = systemRecentTaskRadiusDp(context)
+        val shown = if (preference == FeatureSliderRules.SYSTEM_DEFAULT) system ?: FeatureSliderRules.RECENT_RADIUS_PREVIEW_DP else preference
+        return listOf(
+            SettingsAddonRow.Category(context.getString(R.string.feature_recent_task_radius_title)),
+            SettingsAddonRow.Slider(RECENT_RADIUS, context.getString(R.string.feature_recent_task_radius_label), "", 0, 260, shown, "",
+                system ?: shown, context.getString(R.string.feature_slider_current_dp),
+                (system ?: -2) to context.getString(R.string.feature_slider_current_default)),
+        )
+    }
+
+    private fun systemRecentTaskRadiusDp(context: Context): Int? = runCatching {
+        val resources = context.packageManager.getResourcesForApplication(LAUNCHER)
+        val density = resources.displayMetrics.density
+        FeatureSliderRules.recentRadiusResourceNames.firstNotNullOfOrNull { name ->
+            @Suppress("DiscouragedApi")
+            val id = resources.getIdentifier(name, "dimen", LAUNCHER)
+            if (id == 0 || density <= 0f) null
+            else (resources.getDimension(id) / density).takeIf { it.isFinite() && it >= 0f }?.let { Math.round(it) }
+        }
+    }.getOrNull()
+
+    /** LauncherGridSettingsGroup: columns 3–6 (reset 4) and rows 4–10 (reset 7). */
+    private fun launcherGrid(context: Context): List<SettingsAddonRow> {
+        val state = LauncherGridSettings.state(context)
+        if (!state.enabled) return emptyList()
+        return listOf(
+            SettingsAddonRow.Category(context.getString(R.string.launcher_custom_grid_title)),
+            SettingsAddonRow.Slider(GRID_COLUMNS, context.getString(R.string.launcher_custom_grid_columns), "",
+                LauncherGridRules.MIN_COLUMNS, LauncherGridRules.MAX_COLUMNS, state.grid.columns, "", 4,
+                context.getString(R.string.launcher_custom_grid_columns_value)),
+            SettingsAddonRow.Slider(GRID_ROWS, context.getString(R.string.launcher_custom_grid_rows), "",
+                LauncherGridRules.MIN_ROWS, LauncherGridRules.MAX_ROWS, state.grid.rows, "", 7,
+                context.getString(R.string.launcher_custom_grid_rows_value)),
         )
     }
 
@@ -487,6 +532,14 @@ internal object SettingsAddonPages {
                 ok { QsTileCornerSettings.setRadius(context, target, value as Int) }
             }
             key.startsWith(QS_PCT) || key.startsWith(SIDE_PCT) -> setPercentage(context, key, value as Int)
+            key == RECENT_RADIUS -> ok {
+                LspConfig.setRecentTaskRadiusDp(context, FeatureSliderRules.radiusFromSlider(value as Int, systemRecentTaskRadiusDp(context)))
+            }
+            key == GRID_COLUMNS || key == GRID_ROWS -> ok {
+                val state = LauncherGridSettings.state(context)
+                val grid = if (key == GRID_COLUMNS) state.grid.copy(columns = value as Int) else state.grid.copy(rows = value as Int)
+                LauncherGridSettings.save(context, state.copy(grid = grid))
+            }
             key == NP_ENABLED -> setNotiPanelEnabled(context, value as Boolean)
             key == NP_MODE -> ok(refresh = true) { Prefs.get(context).edit().putBoolean(Prefs.KEY_BUTTON_MODE, value == "button").apply() }
             key == NP_SHOW -> ok { Prefs.get(context).edit().putBoolean(Prefs.KEY_SHOW_NOTI_ONLY, value == "noti_only").apply() }

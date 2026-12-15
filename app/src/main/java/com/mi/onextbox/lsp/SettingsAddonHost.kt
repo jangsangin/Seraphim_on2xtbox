@@ -63,7 +63,10 @@ internal object SettingsAddonHost {
     private class SliderSpec(var value: Int, val min: Int, val max: Int, val default: Int, val unit: String,
                              val format: String?, val special: Pair<Int, String>?, val enabled: Boolean, val commit: (Int) -> Unit) {
         fun text() = special?.takeIf { it.first == value }?.second
-            ?: format?.let { runCatching { String.format(it, "$value$unit") }.getOrNull() } ?: "$value$unit"
+            ?: format?.let { template ->
+                // App templates take either the text ("현재 값: %1$s") or the bare number ("%1$d열", "%1$ddp").
+                runCatching { if (Regex("%(1\\$)?d").containsMatchIn(template)) String.format(template, value) else String.format(template, "$value$unit") }.getOrNull()
+            } ?: "$value$unit"
     }
     private val sliders = WeakHashMap<Any, SliderSpec>()
     private val sliderViews = WeakHashMap<View, Boolean>()
