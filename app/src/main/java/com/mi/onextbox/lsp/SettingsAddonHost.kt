@@ -10,6 +10,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
 import android.widget.Toast
 import com.mi.onextbox.lsp.SettingsAddonContract as C
 import com.mi.onextbox.lsp.compat.ModernHookRegistry
@@ -77,6 +79,8 @@ internal object SettingsAddonHost {
                     if (state.started) runCatching { refresh(fragment, loader) }
                         .onFailure { HookLog.w(TAG, "Could not refresh add-on page", it) }
                     state.started = true
+                    runCatching { fitUnderAppBar(fragment) }
+                        .onFailure { HookLog.w(TAG, "Could not fit add-on list under the title bar", it) }
                 }
                 result
             })
@@ -159,6 +163,7 @@ internal object SettingsAddonHost {
         state.signature = signature(rows)
         call(fragment, "setPreferenceScreen", screen)
         data?.getString(C.TITLE)?.let { title -> (context as? Activity)?.title = title }
+        runCatching { fitUnderAppBar(fragment) }
         HookLog.i(TAG, "Add-on page $page built with ${rows.size} rows")
     }
 
@@ -180,6 +185,39 @@ internal object SettingsAddonHost {
                 }.onFailure { HookLog.w(TAG, "Add-on refresh failed", it) }
             }
         }
+    }
+
+    /**
+     * The SubSettings title bar floats over the list. A plain host fragment does not inset its list like the
+     * stock pages do, so the first row sat under the title. Pad the list down to the bar's bottom edge.
+     */
+    private fun fitUnderAppBar(fragment: Any) {
+        val list = call(fragment, "getListView") as? View ?: return
+        list.post {
+            val bar = findAppBar(list.rootView) ?: return@post
+            val barAt = IntArray(2).also(bar::getLocationInWindow)
+            val listAt = IntArray(2).also(list::getLocationInWindow)
+            val needed = barAt[1] + bar.height - listAt[1]
+            if (needed <= list.paddingTop) return@post
+            list.setPadding(list.paddingLeft, needed, list.paddingRight, list.paddingBottom)
+            (list as? ViewGroup)?.clipToPadding = false
+            runCatching { call(list, "scrollToPosition", 0) }
+            HookLog.i(TAG, "Add-on list padded under title bar: ${needed}px (${bar.javaClass.name})")
+        }
+    }
+
+    private fun findAppBar(root: View): View? {
+        val queue = ArrayDeque<View>().apply { add(root) }
+        while (queue.isNotEmpty()) {
+            val view = queue.removeFirst()
+            var type: Class<*>? = view.javaClass
+            while (type != null && type != View::class.java) {
+                if (type.simpleName.contains("AppBarLayout") && view.isShown && view.height > 0) return view
+                type = type.superclass
+            }
+            if (view is ViewGroup) for (index in 0 until view.childCount) queue.add(view.getChildAt(index))
+        }
+        return null
     }
 
     private fun signature(rows: List<Bundle>) = rows.map { "${it.getString(C.TYPE)}|${it.getString(C.KEY)}|${it.getString(C.TARGET)}" }
