@@ -94,6 +94,9 @@ internal object SettingsAddonPages {
     private const val IOS = "iosmotion."
     private const val KP = "kp."
     private const val LFEAT = "lfeat."
+    private const val APPEARANCE = "appearance."
+    private const val SB_LAYOUT = "sblayout."
+    private const val MONET = "systemui.monet"
     private const val GESTURE = "lgesture."
     private const val GRID_ENABLED = "grid.enabled"
     private const val SEARCH_MODE = "search.mode"
@@ -272,7 +275,179 @@ internal object SettingsAddonPages {
             FeaturePageMode.DesktopIcons -> desktopIcons(context, mode, oxygen15)
             FeaturePageMode.DesktopRecent -> desktopRecent(context, mode)
             FeaturePageMode.DesktopPages -> desktopPages(context, mode, oxygen15)
+            FeaturePageMode.SystemUiNative -> page(context, mode) {
+                entry(R.string.feature_native_notify_icon_title, R.string.feature_native_notify_icon_summary)
+                entry(R.string.feature_native_power_menu_title, R.string.feature_native_power_menu_summary)
+                if (entry(R.string.feature_aosp_volume_title, R.string.feature_aosp_volume_summary)) {
+                    add(aospVolume(context))
+                    entry(R.string.feature_aosp_volume_hide_in_qs, R.string.feature_aosp_volume_hide_in_qs_summary)
+                }
+                entry(R.string.native_live_update_title, R.string.native_live_update_summary)
+                entry(R.string.feature_c16_stacked_signal_title, R.string.feature_c16_stacked_signal_summary)
+                entry(R.string.feature_force_native_clipboard_overlay_title, R.string.feature_force_native_clipboard_overlay_summary)
+                card()
+                entry(R.string.aosp_ui_charging_effect_title)
+                entry(R.string.aosp_ui_charging_sound_title)
+            }
+            FeaturePageMode.SystemUiVolume -> page(context, mode) {
+                section(R.string.custom_volume_steps)
+                add(customRows(context, Custom.Feature.VolumeSteps)); used += systemCustomizationDefinition(Custom.Feature.VolumeSteps).title
+                section(R.string.side_volume_group)
+                if (entry(R.string.side_volume_percentage_title, R.string.side_volume_percentage_summary))
+                    sub(FeaturePageMode.SystemUiSideVolumePercentageSettings, R.string.qs_slider_percentage_properties)
+                entry(R.string.side_volume_keep_wide_title)
+                section(R.string.volume_group_alerts)
+                entry(R.string.volume_block_hearing_safety_warning_title, R.string.volume_block_hearing_safety_warning_summary)
+            }
+            FeaturePageMode.SystemUiSideVolumePercentageSettings -> percentage(context, SIDE_PCT).filter { it !is SettingsAddonRow.Category }
+            FeaturePageMode.SystemUiPercentageSettings -> percentage(context, QS_PCT).filter { it !is SettingsAddonRow.Category }
+            FeaturePageMode.SystemUiCornerSettings -> qsCorners(context)
+            FeaturePageMode.SystemUiDynamicColor -> page(context, mode) {
+                val specs = listOf(LspConfig.SYSTEMUI_MONET_COLOR_SPEC_2025 to "SPEC_2025", LspConfig.SYSTEMUI_MONET_COLOR_SPEC_2021 to "SPEC_2021",
+                    LspConfig.SYSTEMUI_MONET_COLOR_SPEC_OFF to s(R.string.feature_monet_color_spec_off))
+                used += R.string.feature_monet_color_spec_title
+                rows += SettingsAddonRow.Choice(MONET, s(R.string.feature_monet_color_spec_title), s(R.string.feature_monet_color_spec_summary),
+                    specs.map { it.second }, specs.map { it.first.toString() }, LspConfig.getSystemUiMonetColorSpecMode(context).toString())
+                entry(R.string.feature_force_tonal_spot_title, R.string.feature_force_tonal_spot_summary)
+            }
+            FeaturePageMode.SystemUiClock -> page(context, mode) {
+                entry(R.string.clock_lock_seconds)
+                if (entry(R.string.clock_period_title)) {
+                    entry(R.string.clock_period_format); entry(R.string.clock_period_small); entry(R.string.clock_period_shade)
+                }
+                entry(R.string.clock_compact_spacing)
+                entry(R.string.clock_tabular_digits)
+            }
+            FeaturePageMode.SystemUiStatusBarLayout -> page(context, mode) {
+                val state = StatusBarLayoutSettings.state(context)
+                section(R.string.statusbar_arrangement_group)
+                switch(SB_LAYOUT + "order", R.string.statusbar_order_title, state.orderEnabled)
+                if (state.orderEnabled) sub(FeaturePageMode.SystemUiIconOrder, R.string.statusbar_order_settings_title)
+                switch(APPEARANCE + SystemUiAppearance.Mirror.name, SystemUiAppearance.Mirror.title, SystemUiAppearance.Mirror.read(context) != 0)
+                val margins = statusBarMargins(context)
+                fun marginRows(title: Int) = margins.dropWhile { !(it is SettingsAddonRow.Category && it.title == s(title)) }.drop(1)
+                    .takeWhile { it !is SettingsAddonRow.Category }
+                switch(SB_LAYOUT + "margins", R.string.statusbar_margins_title, state.marginsEnabled)
+                add(marginRows(R.string.statusbar_margins_title))
+                switch(SB_LAYOUT + "vertical", R.string.statusbar_vertical_margins_title, state.verticalMarginsEnabled)
+                add(marginRows(R.string.statusbar_vertical_margins_title))
+                appearance(this, statusBar = true)
+            }
+            FeaturePageMode.SystemUiStatusBarNetwork -> page(context, mode) {
+                section(R.string.carrier_name_group)
+                entry(R.string.carrier_name_title, R.string.carrier_name_summary)
+                section(R.string.feature_large_network_type_title)
+                if (entry(R.string.feature_large_network_type_title, R.string.feature_large_network_type_summary)) {
+                    entry(R.string.feature_large_network_position_title)
+                    entry(R.string.feature_large_network_artwork_title, R.string.feature_large_network_artwork_summary)
+                    entry(R.string.feature_large_network_lte_title, R.string.feature_large_network_lte_summary)
+                    entry(R.string.feature_large_network_font_title, R.string.feature_large_network_font_summary)
+                    entry(R.string.feature_large_network_bold_title, R.string.feature_large_network_bold_summary)
+                }
+                section(R.string.status_bar_group_network)
+                if (entry(R.string.feature_only_data_sim_signal_title, R.string.feature_only_data_sim_signal_summary))
+                    entryIfListed(R.string.feature_only_data_sim_independent_title)
+                if (!oxygen15) entry(R.string.feature_international_network_display_title, R.string.feature_international_network_display_summary)
+                entry(R.string.feature_hide_mobile_roaming_indicator_title, R.string.feature_hide_mobile_roaming_indicator_summary)
+                entry(R.string.feature_hide_network_activity_indicator_title, R.string.feature_hide_network_activity_indicator_summary)
+                entry(R.string.feature_hide_disconnected_bluetooth_title, R.string.feature_hide_disconnected_bluetooth_summary)
+            }
+            FeaturePageMode.SystemUiStatusBarBattery -> page(context, mode) {
+                entry(R.string.feature_fluid_cloud_battery_title, R.string.feature_fluid_cloud_battery_summary)
+            }
+            FeaturePageMode.SystemUiStatusBarInteraction -> page(context, mode) {
+                entryIfListed(R.string.feature_status_bar_double_tap_to_top_title, R.string.feature_status_bar_double_tap_to_top_summary)
+                entryIfListed(R.string.feature_status_bar_remove_to_top_whitelist_title, R.string.feature_status_bar_remove_to_top_whitelist_summary)
+                rest()
+                if (!oxygen15) entry(R.string.status_bar_keep_title, R.string.status_bar_keep_summary)
+            }
+            FeaturePageMode.SystemUiNotificationCenter -> page(context, mode) {
+                appearance(this, statusBar = false)
+                section(R.string.custom_group_notification_display)
+                if (!oxygen15) entry(R.string.feature_international_notification_style_title, R.string.feature_international_notification_style_summary)
+                entry(R.string.retain_lockscreen_notifications_title, R.string.retain_lockscreen_notifications_summary)
+                section(R.string.custom_group_notification_clear)
+                add(customRows(context, Custom.Feature.NotificationClearSize)); used += systemCustomizationDefinition(Custom.Feature.NotificationClearSize).title
+                entry(R.string.feature_round_notification_clear_button_title, R.string.feature_round_notification_clear_button_summary)
+                entry(R.string.hide_notification_clear_title, R.string.hide_notification_clear_summary)
+                section(R.string.notification_removal_title)
+                rows += SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + FeaturePageMode.NotificationRemoval.name, s(R.string.notification_removal_title),
+                    s(R.string.notification_removal_entry_summary))
+            }
+            FeaturePageMode.SystemUiControlCenter -> page(context, mode) {
+                section(R.string.qs_tile_corner_group)
+                if (entry(R.string.qs_tile_corner_title, R.string.qs_tile_corner_summary))
+                    sub(FeaturePageMode.SystemUiCornerSettings, R.string.qs_tile_corner_settings_title)
+                if (entry(R.string.qs_slider_percentage_title, R.string.qs_slider_percentage_summary))
+                    sub(FeaturePageMode.SystemUiPercentageSettings, R.string.qs_slider_percentage_properties)
+                card()
+                add(controlCentre(context)); used += R.string.control_centre_grid_title
+                section(R.string.control_center_group_visibility)
+                entry(R.string.feature_hide_qs_edit_title, R.string.feature_hide_qs_edit_summary)
+                entry(R.string.feature_hide_qs_settings_title, R.string.feature_hide_qs_settings_summary)
+                entry(R.string.feature_hide_qs_top_carrier_title, R.string.feature_hide_qs_top_carrier_summary)
+                entry(R.string.feature_hide_qs_more_title, R.string.feature_hide_qs_more_summary)
+            }
             else -> null
+        }
+    }
+
+    /**
+     * Builds one page in the app's order. [entry] shows the catalog row (switch, or a link when only the app can
+     * edit it) with the app's summary; rows the catalog doesn't list open the app. Catalog rows the layout doesn't
+     * name are added at the end, so nothing the app shows goes missing.
+     */
+    private class PageBuilder(val context: Context, val entries: PageEntries, val open: Intent) {
+        val rows = mutableListOf<SettingsAddonRow>()
+        val used = mutableSetOf<Int>()
+        fun s(id: Int): String = context.getString(id)
+        fun section(title: Int) { rows += SettingsAddonRow.Category(s(title)) }
+        /** A new card without a heading, where the app starts a second group. */
+        fun card() { rows += SettingsAddonRow.Category("") }
+        fun add(list: List<SettingsAddonRow>) { rows += list.filter { it !is SettingsAddonRow.Category } }
+        fun switch(key: String, title: Int, checked: Boolean, summary: Int = 0) {
+            used += title
+            rows += SettingsAddonRow.Switch(key, s(title), if (summary == 0) "" else s(summary), checked)
+        }
+        fun sub(mode: FeaturePageMode, title: Int, summary: Int = 0) {
+            rows += SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + mode.name, s(title), if (summary == 0) "" else s(summary))
+        }
+        /** Returns whether the row is on, for the rows the app only shows under it. */
+        fun entry(title: Int, summary: Int = 0): Boolean {
+            used += title
+            val row = with(SettingsAddonPages) { entries.row(context, title, summary) }
+                ?: SettingsAddonRow.Link(s(title), if (summary == 0) "" else s(summary), open)
+            rows += row
+            return (row as? SettingsAddonRow.Switch)?.checked ?: (row is SettingsAddonRow.Link && row.summary.startsWith(s(R.string.np_state_on)))
+        }
+        /** Like [entry], but only for rows that exist on this system (the catalog lists them). */
+        fun entryIfListed(title: Int, summary: Int = 0) { if (title in entries.rows) entry(title, summary) }
+        fun rest() { entries.rows.filterKeys { it !in used }.forEach { (title, row) -> used += title; rows += row } }
+    }
+
+    private fun page(context: Context, mode: FeaturePageMode, build: PageBuilder.() -> Unit): List<SettingsAddonRow> =
+        PageBuilder(context, pageEntries(context, mode), appIntent(context)).apply { build(); rest() }.rows
+
+    /** SystemUiAppearanceGroup: status bar icon geometry, or the notification corner options of the shade. */
+    private fun appearance(builder: PageBuilder, statusBar: Boolean) = with(builder) {
+        val options = if (statusBar) StatusBarIconLayout.options else listOf(SystemUiAppearance.HideSettings, SystemUiAppearance.Corners,
+            SystemUiAppearance.Radius, SystemUiAppearance.Popup, SystemUiAppearance.Shade, SystemUiAppearance.Lock)
+        val master = if (statusBar) SystemUiAppearance.Sides else SystemUiAppearance.Corners
+        val on = master.read(context) == 1
+        section(if (statusBar) R.string.statusbar_geometry_group else master.title)
+        options.filter { it == master || it == SystemUiAppearance.HideSettings || on }.forEach { option ->
+            val value = option.read(context)
+            used += option.title
+            rows += if (option.flag) SettingsAddonRow.Switch(APPEARANCE + option.name, s(option.title), "", value != 0)
+            else when (option) {
+                SystemUiAppearance.LeftScale, SystemUiAppearance.RightScale -> SettingsAddonRow.Slider(APPEARANCE + option.name,
+                    s(option.title), "", option.range.first, option.range.last, value, "%", option.default)
+                // Tenths of a dp, shown "18.0 dp" like the app.
+                SystemUiAppearance.Radius -> SettingsAddonRow.Slider(APPEARANCE + option.name, s(option.title), "",
+                    option.range.first, option.range.last, value, " dp", option.default, divisor = 10)
+                else -> SettingsAddonRow.Slider(APPEARANCE + option.name, s(option.title), "", option.range.first, option.range.last,
+                    value, " dp", option.default)
+            }
         }
     }
 
@@ -1158,6 +1333,24 @@ internal object SettingsAddonPages {
             }
             key == ACCOUNT_PERCENT -> ok { SettingsAppearanceSettings.setPercent(context, value as Int) }
             key.startsWith(POWER) -> setPower(context, key.removePrefix(POWER), value)
+            key.startsWith(APPEARANCE) -> {
+                val option = SystemUiAppearance.entries.firstOrNull { APPEARANCE + it.name == key } ?: return SettingsAddonResult(false)
+                val v = when (value) { is Boolean -> if (value) 1 else 0; is Int -> value; else -> return SettingsAddonResult(false) }
+                ok(refresh = option.flag) { option.save(context, v) }
+            }
+            key.startsWith(SB_LAYOUT) -> {
+                val state = StatusBarLayoutSettings.state(context)
+                val on = value as Boolean
+                val next = when (key.removePrefix(SB_LAYOUT)) {
+                    "order" -> state.copy(orderEnabled = on); "margins" -> state.copy(marginsEnabled = on)
+                    "vertical" -> state.copy(verticalMarginsEnabled = on)
+                    else -> return SettingsAddonResult(false)
+                }
+                ok(refresh = true) { StatusBarLayoutSettings.save(context, next) }
+            }
+            key == MONET -> (value as? String)?.toIntOrNull()?.let { mode ->
+                ok { LspConfig.setSystemUiMonetColorSpecMode(context, mode) }
+            } ?: SettingsAddonResult(false)
             key.startsWith(LFEAT) -> {
                 val item = LauncherFeatureItems.all.firstOrNull { LFEAT + it.feature.name == key } ?: return SettingsAddonResult(false)
                 ok(refresh = true) { LspConfig.setLauncherFeatureEnabled(context, item.feature, value as Boolean) }
