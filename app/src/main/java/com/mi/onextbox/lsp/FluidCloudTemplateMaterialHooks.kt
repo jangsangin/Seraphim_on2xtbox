@@ -210,6 +210,6 @@ internal object FluidCloudTemplateMaterialHooks {
             target.declaredMethods.filter { it.name in setOfNotNull("f", "J", wrapperSpec.configMethod, wrapperSpec.flagMethod) }.forEach {
                 runCatching { ModernHookRuntime.requireModule().deoptimize(it) }
             }
-        }.onFailure { report("Native content-background hook unavailable: $name", it) }
+        }.onFailure { report("Native content-background hook unavailable: ${wrapperSpec.className}", it) }
     }
 }
