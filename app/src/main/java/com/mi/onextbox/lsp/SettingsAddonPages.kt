@@ -1282,7 +1282,10 @@ internal object SettingsAddonPages {
                     2 -> s(R.string.feature_esim_diag_profile_operational)
                     else -> unknown
                 }
-                rows += SettingsAddonRow.Info(context.getString(R.string.feature_esim_diagnostics_profile_item_title, index + 1),
+                // Formatted here instead of getString(id, args): lint matched the next call's arguments to this
+                // string (StringFormatMatches) and failed the build.
+                val title = String.format(s(R.string.feature_esim_diagnostics_profile_item_title), index + 1)
+                rows += SettingsAddonRow.Info(title,
                     context.getString(R.string.feature_esim_diagnostics_profile_item_summary, text(profile.displayName),
                         text(profile.serviceProviderName), text(profile.iccidMasked), if (profile.enabled) on else off, type,
                         profile.portIndex?.toString() ?: unknown))
