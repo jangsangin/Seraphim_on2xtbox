@@ -523,6 +523,8 @@ internal object SettingsAddonPages {
                 if (!oxygen15) {
                     section(R.string.feature_group_screen_refresh_rate)
                     entry(R.string.feature_settings_unlock_refresh_rate_title, R.string.feature_settings_unlock_refresh_rate_summary)
+                    entry(R.string.feature_refresh_165_unlock_title, R.string.feature_refresh_165_unlock_summary)
+                    entry(R.string.feature_settings_force_global_extreme_refresh_rate_title, R.string.feature_settings_force_global_extreme_refresh_rate_summary)
                     entry(R.string.feature_settings_disable_adaptive_refresh_rate_title, R.string.feature_settings_disable_adaptive_refresh_rate_summary)
                 }
             }
