@@ -14,7 +14,9 @@ internal object SoftLightGlassShader {
 
     enum class PanelProgram(val style: Int, val lowPower: Boolean) {
         SOFT(0, false), SOFT_LOW(0, true), REFRACTION(1, false), REFRACTION_LOW(1, true),
-        LIQUID(2, false), LIQUID_LOW(2, true);
+        LIQUID(2, false), LIQUID_LOW(2, true),
+        // Appended: saved programs are restored by ordinal.
+        BACKDROP(3, false), BACKDROP_LOW(3, true);
 
         val marker = "// onbPanelGlass=$name\n"
         companion object {
@@ -50,6 +52,8 @@ internal object SoftLightGlassShader {
         val plugin = panel == null || panel.style == SoftLightGlassSettings.LIQUID
         val classic = panel == null || panel.style != SoftLightGlassSettings.LIQUID
         val style = panel?.let { "${it.style}.0" } ?: "onbLiquidStyle.x"
+        // Only the LiquidGlass plugin style (2) takes the plugin branch; Backdrop (3) is classic.
+        val pluginStyle = "$style > 1.5 && $style < 2.5"
         fun optics(body: String) = if (panel == null) body else body.replace("onbLiquidStyle.x", style)
             .replace("onbLowPower", if (panel.lowPower) "1.0" else "0.0")
         return buildString {
@@ -91,9 +95,9 @@ internal object SoftLightGlassShader {
                 systemUi -> "(onbPanelSurface.x == 8.0 || onbPanelSurface.x == 11.0) ? onbAodScene : (onbPanelSurface.x == 1.0 ? onbScenes.y : ((onbPanelSurface.x == 2.0 || onbPanelSurface.x == 6.0) ? onbScenes.z : ((onbPanelSurface.x == 3.0 || onbPanelSurface.x == 10.0) ? onbScenes.w : onbScenes.x)))"
                 else -> "onbScenes.x"
             }
-            appendLine("if (onbSoftGlass.x > 0.0 && onbOptics.x > 0.0 && ($scene) > .5 && onbPanelSurface.x >= 0.0 && ($outline) && (outputCol.a > .001 || $style > 1.5) && min(u_size.x,u_size.y)>3.0 && (u_size.x<.94*onbSoftGlass.y || u_size.y<.82*onbSoftGlass.z || onbPanelSurface.x==4.0 || onbPanelSurface.x==5.0 || onbPanelSurface.x==7.0)) {")
+            appendLine("if (onbSoftGlass.x > 0.0 && onbOptics.x > 0.0 && ($scene) > .5 && onbPanelSurface.x >= 0.0 && ($outline) && (outputCol.a > .001 || ($pluginStyle)) && min(u_size.x,u_size.y)>3.0 && (u_size.x<.94*onbSoftGlass.y || u_size.y<.82*onbSoftGlass.z || onbPanelSurface.x==4.0 || onbPanelSurface.x==5.0 || onbPanelSurface.x==7.0)) {")
             if (plugin) {
-                appendLine("    if ($style > 1.5 && onbCapture.a > .001) {")
+                appendLine("    if (($pluginStyle) && onbCapture.a > .001) {")
                 appendLine("        float3 nativeColor = outputCol.rgb/max(.001,outputCol.a);")
                 appendLine("        float low = min(min(nativeColor.r,nativeColor.g),nativeColor.b);")
                 appendLine("        bool keep = onbKeepWhite > .5 && (onbSelectionState > 1.5 || (onbSelectionState > .5 && low > .70 && max(max(nativeColor.r,nativeColor.g),nativeColor.b)-low < .17));")
@@ -112,7 +116,7 @@ internal object SoftLightGlassShader {
                 appendLine("        }")
                 appendLine("    }")
             }
-            if (classic) appendLine("    if ($style <= 1.5) outputCol.rgb = outputCol.a * onbMaterial(outputCol.rgb/outputCol.a, onbCapture, position, mapCoords, matrixScale, shapeResult.sdf, $rounded);")
+            if (classic) appendLine("    if (!($pluginStyle)) outputCol.rgb = outputCol.a * onbMaterial(outputCol.rgb/outputCol.a, onbCapture, position, mapCoords, matrixScale, shapeResult.sdf, $rounded);")
             appendLine("}")
             append(source, finish, source.length)
         }
@@ -204,6 +208,91 @@ internal object SoftLightGlassShader {
             return onbFinish(stock,body,clamp(dot(body,weights),0.0,1.0),showMaterial);
         }
 
+        // Port of Kyant AndroidLiquidGlass (Backdrop, Apache-2.0) as used by its catalog:
+        // vibrancy(), lens(24dp, 48dp, depthEffect, chromaticAberration) and Highlight.Default.
+        float2 onbBdGrad(float2 pos, float2 halfSize, float radius) {
+            float2 corner = abs(pos)-(halfSize-float2(radius));
+            float2 side = float2(pos.x < 0.0 ? -1.0 : 1.0, pos.y < 0.0 ? -1.0 : 1.0);
+            if (corner.x >= 0.0 || corner.y >= 0.0) {
+                float2 c = max(corner,0.0);
+                float l = length(c);
+                return side*(l > .0001 ? c/l : (corner.x >= corner.y ? float2(1,0) : float2(0,1)));
+            }
+            return side*(corner.x >= corner.y ? float2(1,0) : float2(0,1));
+        }
+
+        float3 onbBdDispersion(float2 uv, float2 scale, float2 refracted, float2 dispersed, float3 center) {
+            float3 red = onbSample(uv,scale,refracted+dispersed,center);
+            float3 orange = onbSample(uv,scale,refracted+dispersed*(2.0/3.0),center);
+            float3 yellow = onbSample(uv,scale,refracted+dispersed*(1.0/3.0),center);
+            float3 green = onbSample(uv,scale,refracted,center);
+            float3 cyan = onbSample(uv,scale,refracted-dispersed*(1.0/3.0),center);
+            float3 blue = onbSample(uv,scale,refracted-dispersed*(2.0/3.0),center);
+            float3 purple = onbSample(uv,scale,refracted-dispersed,center);
+            return float3(
+                (red.r+orange.r+yellow.r)/3.5 + purple.r/7.0,
+                orange.g/7.0 + (yellow.g+green.g+cyan.g)/3.5,
+                (cyan.b+blue.b+purple.b)/3.0);
+        }
+
+        half3 onbBackdropMaterial(float3 stock, float3 capture, float2 p, float2 uv, float2 scale,
+                float sdf, bool rounded, float showMaterial) {
+            float density = onbSoftGlass.x;
+            float2 halfSize = max(float2(u_commonArray[4],u_commonArray[5]),float2(1.0));
+            float shortHalf = min(halfSize.x,halfSize.y);
+            float radius = clamp(u_commonArray[6],0.0,shortHalf);
+            float2 pos = p-float2(u_commonArray[2],u_size.y-u_commonArray[3]);
+            bool shaped = rounded && uEnableMetaBall == 0 && u_commonArray[6] > 0.0;
+            float inset = max(-sdf,0.0);
+            float gradRadius = min(radius*1.5,shortHalf);
+            float2 edgeNormal = onbBdGrad(pos,halfSize,gradRadius);
+            float3 color = capture;
+            // lens(): refractionHeight 24dp scaled by the rim width, refractionAmount 48dp by refraction.
+            float height = min(24.0*density*onbOptics.z,shortHalf);
+            if (shaped && height > .5 && inset < height) {
+                float amount = min(48.0*density,shortHalf)*onbToneControls.x;
+                float x = 1.0-inset/height;
+                float d = (1.0-sqrt(max(0.0,1.0-x*x)))*amount;
+                float lp = length(pos);
+                float2 grad = edgeNormal + (lp > .0001 ? pos/lp : float2(0.0));
+                float lg = length(grad);
+                grad = lg > .0001 ? grad/lg : edgeNormal;
+                float2 refracted = -d*grad;
+                if (onbLowPower > .5) {
+                    color = onbSample(uv,scale,refracted,capture);
+                } else {
+                    float dispersion = (pos.x*pos.y)/(halfSize.x*halfSize.y);
+                    color = onbBdDispersion(uv,scale,refracted,refracted*dispersion,capture);
+                }
+            }
+            float blur = min(2.0*density*onbOptics.y,.25*shortHalf);
+            if (onbLowPower < .5 && blur > .01) {
+                float2 u = float2(.7071,.7071)*blur;
+                float2 v = float2(-u.y,u.x);
+                color = .5*color + .125*(onbSample(uv,scale,u,capture)+onbSample(uv,scale,-u,capture)
+                    + onbSample(uv,scale,v,capture)+onbSample(uv,scale,-v,capture));
+            }
+            // vibrancy(): saturation 1.5 with the Rec.709 weights of ColorMatrix.setSaturation.
+            float3 weights = float3(.213,.715,.072);
+            color = clamp(mix(float3(dot(color,weights)),color,1.5),0.0,1.0);
+            // Thin container tint, like the catalog control center surface.
+            float3 body = mix(color,float3(onbLiquidStyle.y),.10);
+            // Keep state tints such as enabled tiles and filled sliders.
+            float stockChroma = max(max(stock.r,stock.g),stock.b)-min(min(stock.r,stock.g),stock.b);
+            float captureChroma = max(max(capture.r,capture.g),capture.b)-min(min(capture.r,capture.g),capture.b);
+            body = mix(body,stock,.72*smoothstep(.18,.5,stockChroma-captureChroma));
+            // Highlight.Default: 0.5dp white rim at 50%, intensity |dot(normal, light)|^falloff, additive.
+            if (shaped) {
+                float2 lamp = float2(-.4,-.6)+onbLampOffset;
+                float ll = length(lamp);
+                float2 light = ll > .0001 ? lamp/ll : float2(-.7071,-.7071);
+                float intensity = pow(abs(dot(edgeNormal,light)),2.0);
+                float rim = 1.0-smoothstep(.25*density,.75*density+.5,inset);
+                body += .5*intensity*rim*onbOptics.w;
+            }
+            return onbFinish(stock,body,clamp(dot(body,weights),0.0,1.0),showMaterial);
+        }
+
         half3 onbMaterial(half3 stock, half4 capture, float2 p, float2 uv, float2 scale, float sdf, bool rounded) {
             float density = onbSoftGlass.x;
             float shortSide = min(u_size.x,u_size.y);
@@ -225,6 +314,7 @@ internal object SoftLightGlassShader {
             float showMaterial = (whiteControl ? .22 : (dock ? 1.0 : 1.0-smoothstep(.82,.97,fill)))*smoothstep(.0,.85,capture.a);
             if (showMaterial < .001) return stock;
             float3 color = capture.rgb/max(.001,capture.a);
+            if (onbLiquidStyle.x > 2.5) return onbBackdropMaterial(stock,color,p,uv,scale,sdf,rounded,showMaterial);
             if (onbLiquidStyle.x > .5) return onbLiquidMaterial(stock,color,p,uv,scale,sdf,rounded,showMaterial);
             bool diffused = onbPanelSurface.x > .5 || widget;
             if (onbLowPower < .5 && (diffused || onbOptics.y > 1.0)) {

@@ -8,7 +8,7 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
 /**
- * Number badges for every app (ColorOS 17).
+ * Number badges for every app (ColorOS 17), matching BadgeAll v1.3.
  *
  * Stock only shows number badges for apps that report a count themselves and are on the supported list.
  * - com.oplus.notificationmanager: NotificationBackend.isNumBadgeSupportForPackage → true, so the
@@ -23,6 +23,7 @@ internal object LauncherNumberBadgeHooker {
     private const val QUERY = "isNumBadgeSupportForPackage"
     private const val FRAMEWORK_QUERY =
         "Landroid/app/OplusNotificationManager;->isNumbadgeSupport(Ljava/lang/String;I)Z"
+    private const val FRAMEWORK_NOTIFICATION_MANAGER = "android.app.OplusNotificationManager"
 
     private fun enabled() = HookConfigSnapshot.boolean(LauncherFeature.AllNumberBadge.key, false)
         ?: LspConfig.isLauncherFeatureEnabledXposed(LauncherFeature.AllNumberBadge)
@@ -36,6 +37,21 @@ internal object LauncherNumberBadgeHooker {
                 }
                 ModernHookRegistry.installFastMigrating("$TAG:support$i", method, 0, hook)
             }
+            // BadgeAll v1.3: the framework query the backend asks is not obfuscated, so hook it as well.
+            // Independent of the backend lookup above; either one alone lifts the "unsupported" state.
+            runCatching {
+                val framework = Class.forName(FRAMEWORK_NOTIFICATION_MANAGER, false, loader)
+                val methods = framework.declaredMethods.filter {
+                    it.name == "isNumbadgeSupport" && it.returnType == Boolean::class.javaPrimitiveType
+                }
+                methods.forEachIndexed { i, method ->
+                    val hook = io.github.libxposed.api.XposedInterface.Hooker { chain ->
+                        if (enabled()) true else chain.proceed()
+                    }
+                    ModernHookRegistry.installFastMigrating("$TAG:frameworkSupport$i", method, 0, hook)
+                }
+                HookLog.i(TAG, "[notificationmanager] isNumbadgeSupport hooked x${methods.size}")
+            }.onFailure { HookLog.w(TAG, "[notificationmanager] OplusNotificationManager.isNumbadgeSupport unavailable", it) }
         }
     }
 
@@ -72,6 +88,16 @@ internal object LauncherNumberBadgeHooker {
         legacyTarget = { it.declaringClass.name == "com.android.launcher3.dot.OplusDotInfo" &&
             it.name in setOf("isFakeNumberBadge", "getNumberCount", "canShowBadgeNumber") },
     ) {
+        // Older launchers: FeatureOption.isAllSupportNumBadge(), only when the class still exists (BadgeAll v1.3).
+        runCatching {
+            val option = runCatching { Class.forName("com.android.common.config.FeatureOption", false, loader) }.getOrNull()
+                ?: return@runCatching
+            val methods = option.declaredMethods.filter { it.name == "isAllSupportNumBadge" && it.parameterTypes.isEmpty() }
+            methods.forEachIndexed { i, m ->
+                ModernHookRegistry.installFast("$TAG:allSupport$i", m) { chain -> if (enabled()) true else chain.proceed() }
+            }
+            HookLog.i(TAG, "[launcher] (legacy) isAllSupportNumBadge hooked x${methods.size}")
+        }.onFailure { HookLog.w(TAG, "[launcher] legacy FeatureOption hook failed", it) }
         runCatching {
             val info = loader.loadClass("com.android.launcher3.dot.OplusDotInfo")
             val fakeField = info.getDeclaredField("mIsFakeNumberBadge").apply { isAccessible = true }

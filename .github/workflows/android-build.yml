@@ -30,6 +30,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     environment: telegram_bot
+    # A normal build takes about 35 minutes. Stop a stuck build instead of waiting 6 hours.
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
@@ -124,7 +126,15 @@ jobs:
             "-PONEXTBOX_CI_SIGN_RELEASE_WITH_DEBUG=${SIGN_RELEASE_WITH_DEBUG}"
           )
 
-          ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease "${GRADLE_ARGS[@]}" --max-workers=1 --no-daemon --console=plain
+          # Log memory every 2 minutes so a stalled step shows whether the runner ran out of RAM.
+          ( while sleep 120; do echo "[mem] $(date -u +%H:%M:%S) $(free -m | awk '/^Mem:/{print "used " $3 " / " $2 " MB, avail " $7 " MB"}')"; done ) &
+          MEM_LOGGER=$!
+          trap 'kill "${MEM_LOGGER}" 2>/dev/null || true' EXIT
+
+          # Validation and packaging run in separate Gradle JVMs, so R8 starts with a clean heap
+          # instead of the one already filled by Kotlin compilation, unit tests and lint.
+          ./gradlew :app:testDebugUnitTest :app:lintDebug "${GRADLE_ARGS[@]}" --max-workers=1 --no-daemon --console=plain
+          ./gradlew :app:assembleDebug :app:assembleRelease "${GRADLE_ARGS[@]}" --max-workers=1 --no-daemon --console=plain
 
       - name: Upload validation reports
         if: always()

@@ -34,8 +34,8 @@ internal object RefreshRateIdleHooker {
         if (migration.pending && oldPick != null) previous?.retireLegacyFirstSlot(oldPick)
         migration.observe(loader) { SystemUiHookActivation.recheck(OWNER) }
         SystemUiHookActivation.installReversible(
-            OWNER, setOf(LspConfig.KEY_SETTINGS_UNLOCK_REFRESH_RATE),
-            enabled = { !migration.pending && !SafeModeRuntime.blocked && LspConfig.isSettingsRefreshRateUnlockedXposed() &&
+            OWNER, setOf(LspConfig.KEY_SETTINGS_UNLOCK_REFRESH_RATE, Refresh165Settings.KEY),
+            enabled = { !migration.pending && !SafeModeRuntime.blocked && Refresh165Settings.activeXposed() &&
                 !SettingsFixedRefreshRateHooker.hasFixedSelection() },
         ) { Runtime(loader).install() }
     }

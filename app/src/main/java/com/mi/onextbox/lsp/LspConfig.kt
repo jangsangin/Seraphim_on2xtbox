@@ -585,7 +585,7 @@ object LspConfig {
     internal const val KEY_WALLPAPERS_RED_ONE_ENTRY = "wallpapers_red_one_entry"
     internal const val KEY_SETTINGS_UNLOCK_REFRESH_RATE = "settings_unlock_refresh_rate"
     private const val KEY_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE = "settings_disable_adaptive_refresh_rate"
-    internal const val RETIRED_GLOBAL_EXTREME_REFRESH_KEY =
+    internal const val KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE =
         "settings_force_global_extreme_refresh_rate"
     private const val KEY_GMS_REGION_RESTRICTION_BYPASS = "gms_region_restriction_bypass"
     private const val KEY_ESIM_REGION_RESTRICTION_BYPASS = "esim_region_restriction_bypass"
@@ -622,7 +622,7 @@ object LspConfig {
     private const val KEY_LAUNCHER_SEARCH_BAR_MODE = "launcher_taskbar_search_box"
     private const val KEY_LAUNCHER_SEARCH_COMPATIBILITY = "launcher_search_compatibility"
     internal const val SETTINGS_KEY_SETTINGS_UNLOCK_REFRESH_RATE = "oost_settings_unlock_refresh_rate"
-    private const val SETTINGS_KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE =
+    internal const val SETTINGS_KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE =
         "oost_settings_force_global_extreme_refresh_rate"
 
     // Missing feature preferences must never opt users into a Hook. Share these
@@ -664,6 +664,7 @@ object LspConfig {
     private const val DEFAULT_WALLPAPERS_RED_ONE_ENTRY = false
     private const val DEFAULT_SETTINGS_UNLOCK_REFRESH_RATE = false
     private const val DEFAULT_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE = false
+    private const val DEFAULT_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE = false
     private const val DEFAULT_GMS_REGION_RESTRICTION_BYPASS = false
     private const val DEFAULT_ESIM_REGION_RESTRICTION_BYPASS = false
     private const val DEFAULT_ESIM_CONFIRMATION_CODE_PROMPT = false
@@ -1204,6 +1205,7 @@ object LspConfig {
     private fun syncRefreshRateSettings(context: Context): Boolean {
         val unlocked = isSettingsRefreshRateUnlocked(context)
         val fixed = isSettingsDisableAdaptiveRefreshRateEnabled(context)
+        val forceGlobal = isSettingsForceGlobalExtremeRefreshRateEnabled(context)
         val commands = buildList {
             fun update(key: String, enabled: Boolean, existingOnly: Boolean = false) {
                 val value = if (enabled) "1" else "0"
@@ -1223,10 +1225,22 @@ object LspConfig {
             }
             update(SETTINGS_KEY_SETTINGS_UNLOCK_REFRESH_RATE, unlocked)
             update(SettingsFixedRefreshRateRules.TOGGLE_KEY, fixed)
-            // A previous system_server generation can still be observing this row during upgrade.
-            update(SETTINGS_KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE, unlocked, existingOnly = true)
+            // Separate switch (fork): the global extreme policy no longer follows the menu unlock.
+            update(SETTINGS_KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE, forceGlobal)
         }
         return executeSyncCommands("refresh-rate settings", commands)
+    }
+
+    fun isSettingsForceGlobalExtremeRefreshRateEnabled(context: Context): Boolean =
+        LspPreferenceStore.readBoolean(context, KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE,
+            DEFAULT_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE)
+
+    /** Separate from the 165 Hz menu unlock: applies the chosen extreme rate to every ordinary app. */
+    @Synchronized
+    fun setSettingsForceGlobalExtremeRefreshRateEnabled(context: Context, enabled: Boolean) {
+        if (!prefs(context).edit().putBoolean(KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE, enabled).commitOrReport()) return
+        syncReadableState(context)
+        syncRefreshRateSettings(context)
     }
 
     fun isSettingsDisableAdaptiveRefreshRateEnabled(context: Context): Boolean =
