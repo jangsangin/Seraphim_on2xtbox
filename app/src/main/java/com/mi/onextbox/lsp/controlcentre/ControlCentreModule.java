@@ -114,6 +114,7 @@ public final class ControlCentreModule {
             stage = "registering animation hooks";
             api.animation.install(this, this::swipeSession, hooks);
             api.widgets.install(this, hooks);
+            NativePluginTile.installEntranceTap(this, loader, hooks);
             try {
                 api.expandedMedia = new StockExpandedPlayer.Api(loader);
                 api.expandedMedia.install(this, hooks);
