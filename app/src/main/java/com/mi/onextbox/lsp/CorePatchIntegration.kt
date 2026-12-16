@@ -13,7 +13,7 @@ internal object CorePatchIntegration {
         XposedHelper.setHostClassLoader(loader)
         listOf(ApkSignatureVerifierHook, ApkSigningBlockUtilsHook, ApplicationInfoHook,
             AssetManagerHook, FrameworkParsingPackageUtilsHook, InstallPackageHelperHook,
-            KeySetManagerServiceHook, MessageDigestHook, NtConfigListServiceImplHook,
+            KeySetManagerServiceHook, MessageDigestHook, NtConfigListServiceImplHook, PackageInstallerSessionHook,
             PackageManagerServiceHook, PackageManagerServiceUtilsHook, ReconcilePackageUtilsHook,
             ScanPackageUtilsHook, SharedUserSettingHook, SigningDetailsHook, StrictJarVerifierHook,
             VerificationParamsHook, VerifyingSessionHook).forEach { it.init() }

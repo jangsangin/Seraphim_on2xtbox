@@ -1278,6 +1278,8 @@
     <string name="corepatch_shared_user_summary">共有ユーザーと異なる署名のアプリをインストールできるようにします（<b>「署名の比較を無効化」も有効にする必要があります</b>）</string>
     <string name="corepatch_verification_agent">パッケージ検証エージェントを無効化</string>
     <string name="corepatch_verification_agent_summary">例: Google Play プロテクション</string>
+    <string name="corepatch_developer_verification">Android デベロッパー認証を無効化</string>
+    <string name="corepatch_developer_verification_summary">インストール時のデベロッパー身元確認をスキップします。</string>
     <string name="corepatch_block">ブロックをバイパスする</string>
     <string name="corepatch_block_summary">Nothing Phone などの一部のデバイスのブロックリストをバイパスします。</string>
 

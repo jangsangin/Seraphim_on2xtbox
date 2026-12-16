@@ -1841,6 +1841,8 @@
     <string name="corepatch_shared_user_summary">允許安裝與其共享用戶簽名不同的 app（需要同時打開“禁用APK簽名驗證”）</string>
     <string name="corepatch_verification_agent">禁用安裝包驗證代理</string>
     <string name="corepatch_verification_agent_summary">如 Play 商店的保護機制</string>
+    <string name="corepatch_developer_verification">禁用 Android 開發者驗證</string>
+    <string name="corepatch_developer_verification_summary">跳過安裝時的開發者身份驗證</string>
     <string name="corepatch_block">繞過黑名單</string>
     <string name="corepatch_block_summary">繞過某些端末如 Nothing Phone 上的黑名單</string>
     <string name="setting_main_page_swipe">主頁滑動切換</string>

@@ -2,6 +2,8 @@ CorePatch N local integration
 
 Upstream: https://github.com/LSPosed/CorePatch
 Revision: ddf87bb5fb2bb2eb962992103abf0b225952d738
+Later upstream commits applied: 1615cb9 (shared user signatures updated after addPackage),
+4db4801 (disable Android developer verification, PackageInstallerSessionHook).
 Authors: LSPosed/CorePatch contributors; upstream Git history retains individual authorship.
 Upstream README declares GNU General Public License v2.0.
 The upstream snapshot has no standalone LICENSE file or explicit later-version permission.

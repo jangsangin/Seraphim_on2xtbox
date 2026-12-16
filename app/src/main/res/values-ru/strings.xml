@@ -1280,6 +1280,8 @@
     <string name="corepatch_shared_user_summary">Разрешить установку приложения с подписью, отличающейся от подписи его общего пользователя (<b>также должен быть включен ‘Отключить сравнение подписей’</b>)</string>
     <string name="corepatch_verification_agent">Отключить агент проверки пакетов</string>
     <string name="corepatch_verification_agent_summary">например, Google Play Protection</string>
+    <string name="corepatch_developer_verification">Отключить проверку разработчика Android</string>
+    <string name="corepatch_developer_verification_summary">Пропускать проверку личности разработчика при установке</string>
     <string name="corepatch_block">Обойти блокировку</string>
     <string name="corepatch_block_summary">Обойти список блокировок на некоторых устройствах, например Nothing Phone</string>
 
