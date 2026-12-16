@@ -25,7 +25,7 @@ class StatusBarOrderPageContractTest {
     }
     @Test fun compactPageHasOneJoinedGroupWithResetButNoDuplicateMaster() {
         val page = source("main/java/com/mi/onextbox/ui/screens/UiCustomizationSettings.kt")
-            .substringAfter("internal fun StatusBarIconOrderPage").substringBefore("internal fun statusBarSlotTitle")
+            .substringAfter("internal fun StatusBarIconOrderPage").substringBefore("private fun slotTitle")
         assertEquals(1, Regex("FeatureAnimatedGroup\\(").findAll(page).count())
         assertTrue(page.contains("FeatureAnimatedGroup(animateChanges = true)"))
         assertFalse(page.contains("row(\"enabled\")"))
@@ -50,7 +50,7 @@ class StatusBarOrderPageContractTest {
         assertTrue(hook.contains("it.subscriptionId to it.simSlotIndex"))
         assertTrue(hook.contains("StatusBarLayoutRules.reorderSubscriptions"))
         assertTrue(hook.contains("DataSimSignalRules.select(ordered"))
-        assertTrue(hook.contains("param.args[0] = ArrayList(selected)"))
+        assertTrue(hook.contains("param[0] = ArrayList(selected)"))
         assertTrue(hook.contains("owner.remember(target, ids, selected)"))
         assertFalse(hook.contains("setDefaultDataSubscriptionId"))
         val config = source("main/java/com/mi/onextbox/lsp/StatusBarLayoutSettings.kt")

@@ -485,10 +485,7 @@ internal class LauncherCategoryPanel(
         // COUI width changes do not update background bounds; update the native blur clipping too.
         searchBackgroundBounds.set(bounds)
         (ModernReflect.getObjectField(searchBar, "mBackgroundRect") as Rect).set(bounds)
-        // Launcher 17.6.3 moved the background view first: setSearchbgBounds(View, int, int, int, int).
-        runCatching { ModernReflect.callMethod(apps, "setSearchbgBounds", background, bounds.left, bounds.top, bounds.right, bounds.bottom) }
-            .recoverCatching { ModernReflect.callMethod(apps, "setSearchbgBounds", bounds.left, bounds.top, bounds.right, bounds.bottom, background) }
-            .getOrThrow()
+        ModernReflect.callMethod(apps, "setSearchbgBounds", bounds.left, bounds.top, bounds.right, bounds.bottom, background)
         background.invalidateOutline()
     }
 

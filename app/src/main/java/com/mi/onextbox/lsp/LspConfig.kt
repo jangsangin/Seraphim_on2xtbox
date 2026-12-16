@@ -4,71 +4,53 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.provider.Settings
-import com.mi.onextbox.ui.common.ShellLogger
-import com.mi.onextbox.lsp.LspPreferenceStore.readFlagFile
-import com.mi.onextbox.lsp.LspPreferenceStore.readSettingsGlobalToggle
-import com.mi.onextbox.lsp.LspPreferenceStore.readSettingsGlobalValue
 import com.mi.onextbox.lsp.LspPreferenceStore.prefs
-import com.topjohnwu.superuser.Shell
 import com.mi.onextbox.lsp.compat.HookConfigSnapshot
 
-// Feature preferences and system-mirror synchronization.
+/** Device-protected preferences published to LSPosed, including for direct boot. */
 @SuppressLint("ApplySharedPref", "UseKtx")
 object LspConfig {
-    /** Collects boot-time writes so dozens of values can be synchronized in one root shell. */
-    private val syncCommandBatch = ThreadLocal<MutableList<String>?>()
     private val xposedPreferences get() = LspXposedReads.preferences
 
     private const val PREFS_NAME = "lsp_features"
 
     private const val KEY_SYSTEM_ROOT_DETECTION = "system_root_detection_blocked"
-    private const val SETTINGS_SYSTEM_ROOT_DETECTION = "oost_$KEY_SYSTEM_ROOT_DETECTION"
 
     fun isSystemRootDetectionBlocked(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_SYSTEM_ROOT_DETECTION, false)
 
     fun setSystemRootDetectionBlocked(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context, KEY_SYSTEM_ROOT_DETECTION, enabled, SETTINGS_SYSTEM_ROOT_DETECTION,
-        )
+        setSyncedBooleanPreference(context, KEY_SYSTEM_ROOT_DETECTION, enabled)
     }
 
-    fun isSystemRootDetectionBlockedXposed(): Boolean = readXposedBoolean(
-        SETTINGS_SYSTEM_ROOT_DETECTION, KEY_SYSTEM_ROOT_DETECTION, false,
-    )
+    fun isSystemRootDetectionBlockedXposed(): Boolean =
+        LspXposedReads.boolean(KEY_SYSTEM_ROOT_DETECTION, false)
 
     private const val KEY_SETTINGS_TITLE_COLLAPSED = "settings_title_collapsed"
-    private const val SETTINGS_TITLE_COLLAPSED = "oost_$KEY_SETTINGS_TITLE_COLLAPSED"
 
     fun isSettingsTitleCollapsedEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_SETTINGS_TITLE_COLLAPSED, false)
 
     fun setSettingsTitleCollapsedEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context, KEY_SETTINGS_TITLE_COLLAPSED, enabled, SETTINGS_TITLE_COLLAPSED,
-        )
+        setSyncedBooleanPreference(context, KEY_SETTINGS_TITLE_COLLAPSED, enabled)
     }
 
-    fun isSettingsTitleCollapsedEnabledXposed(): Boolean = readXposedBoolean(
-        SETTINGS_TITLE_COLLAPSED, KEY_SETTINGS_TITLE_COLLAPSED, false,
-    )
+    fun isSettingsTitleCollapsedEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_SETTINGS_TITLE_COLLAPSED, false)
 
     internal const val KEY_SETTINGS_APP_INFO_CARD = "settings_app_info_card"
-    private const val SETTINGS_APP_INFO_CARD = "oost_$KEY_SETTINGS_APP_INFO_CARD"
 
     fun isSettingsAppInfoCardEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_SETTINGS_APP_INFO_CARD, false)
 
     fun setSettingsAppInfoCardEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(context, KEY_SETTINGS_APP_INFO_CARD, enabled, SETTINGS_APP_INFO_CARD)
+        setSyncedBooleanPreference(context, KEY_SETTINGS_APP_INFO_CARD, enabled)
     }
 
-    fun isSettingsAppInfoCardEnabledXposed(): Boolean = readXposedBoolean(
-        SETTINGS_APP_INFO_CARD, KEY_SETTINGS_APP_INFO_CARD, false,
-    )
+    fun isSettingsAppInfoCardEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_SETTINGS_APP_INFO_CARD, false)
 
     private const val KEY_AOSP_BACK_PANEL = "systemui_aosp_back_panel"
-    private const val SETTINGS_AOSP_BACK_PANEL = "oost_$KEY_AOSP_BACK_PANEL"
 
     fun isAospBackPanelEnabled(context: Context): Boolean {
         val style = LspPreferenceStore.prefs(context).getInt(BackGestureSettings.STYLE, -1)
@@ -80,64 +62,50 @@ object LspConfig {
             BackGestureSettings.set(context, BackGestureSettings.STYLE, if (enabled) 0 else 1)
             return
         }
-        setSyncedBooleanPreference(context, KEY_AOSP_BACK_PANEL, enabled, SETTINGS_AOSP_BACK_PANEL)
+        setSyncedBooleanPreference(context, KEY_AOSP_BACK_PANEL, enabled)
     }
 
     fun isAospBackPanelEnabledXposed(): Boolean {
-        val style = com.mi.onextbox.lsp.compat.HookConfigSnapshot.int(BackGestureSettings.STYLE, -1) ?: -1
+        val style = HookConfigSnapshot.int(BackGestureSettings.STYLE, -1) ?: -1
         if (style in 0..2) return style == 0
-        return readXposedBoolean(
-            SETTINGS_AOSP_BACK_PANEL, KEY_AOSP_BACK_PANEL, false,
-        )
+        return LspXposedReads.boolean(KEY_AOSP_BACK_PANEL, false)
     }
 
     internal const val KEY_ROUND_NOTIFICATION_CLEAR_BUTTON = "systemui_round_notification_clear_button"
-    private const val SETTINGS_ROUND_NOTIFICATION_CLEAR_BUTTON = "oost_$KEY_ROUND_NOTIFICATION_CLEAR_BUTTON"
 
     fun isRoundNotificationClearButtonEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_ROUND_NOTIFICATION_CLEAR_BUTTON, false)
 
     fun setRoundNotificationClearButtonEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(context, KEY_ROUND_NOTIFICATION_CLEAR_BUTTON, enabled,
-            SETTINGS_ROUND_NOTIFICATION_CLEAR_BUTTON)
+        setSyncedBooleanPreference(context, KEY_ROUND_NOTIFICATION_CLEAR_BUTTON, enabled)
     }
 
-    fun isRoundNotificationClearButtonEnabledXposed(): Boolean = readXposedBoolean(
-        SETTINGS_ROUND_NOTIFICATION_CLEAR_BUTTON, KEY_ROUND_NOTIFICATION_CLEAR_BUTTON, false,
-    )
+    fun isRoundNotificationClearButtonEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_ROUND_NOTIFICATION_CLEAR_BUTTON, false)
 
-    private const val KEY_FLUID_CLOUD_BATTERY = "systemui_fluid_cloud_battery"
-    private const val SETTINGS_FLUID_CLOUD_BATTERY = "oost_$KEY_FLUID_CLOUD_BATTERY"
+    internal const val KEY_FLUID_CLOUD_BATTERY = "systemui_fluid_cloud_battery"
 
     fun isFluidCloudBatteryEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_FLUID_CLOUD_BATTERY, false)
 
     fun setFluidCloudBatteryEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context, KEY_FLUID_CLOUD_BATTERY, enabled, SETTINGS_FLUID_CLOUD_BATTERY,
-        )
+        setSyncedBooleanPreference(context, KEY_FLUID_CLOUD_BATTERY, enabled)
     }
 
-    fun isFluidCloudBatteryEnabledXposed(): Boolean = readXposedBoolean(
-        SETTINGS_FLUID_CLOUD_BATTERY, KEY_FLUID_CLOUD_BATTERY, false,
-    )
+    fun isFluidCloudBatteryEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_FLUID_CLOUD_BATTERY, false)
 
     internal const val KEY_FLUID_CLOUD_MATERIAL = "systemui_fluid_cloud_unified_material"
-    private const val SETTINGS_FLUID_CLOUD_MATERIAL = "oost_$KEY_FLUID_CLOUD_MATERIAL"
 
     fun isFluidCloudMaterialEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_FLUID_CLOUD_MATERIAL, false)
 
     fun setFluidCloudMaterialEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(context, KEY_FLUID_CLOUD_MATERIAL, enabled, SETTINGS_FLUID_CLOUD_MATERIAL)
+        setSyncedBooleanPreference(context, KEY_FLUID_CLOUD_MATERIAL, enabled)
     }
 
-    fun isFluidCloudMaterialEnabledXposed(): Boolean = readXposedBoolean(
-        SETTINGS_FLUID_CLOUD_MATERIAL, KEY_FLUID_CLOUD_MATERIAL, false,
-    )
-
-    private const val KEY_KEYBOARD_MATERIAL_UNLOCK = "keyboard_material_unlock"
-    private const val SETTINGS_KEYBOARD_MATERIAL_UNLOCK = "oost_$KEY_KEYBOARD_MATERIAL_UNLOCK"
+    fun isFluidCloudMaterialEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_FLUID_CLOUD_MATERIAL, false)
 
     fun isKeyboardMaterialUnlocked(context: Context): Boolean =
         KeyboardFeatureSettings.enabled(context, KeyboardFeatureSettings.Option.Material)
@@ -148,9 +116,6 @@ object LspConfig {
     fun isKeyboardMaterialUnlockedXposed(): Boolean =
         KeyboardFeatureSettings.enabledXposed(KeyboardFeatureSettings.Option.Material)
 
-    private const val KEY_KEYBOARD_FLAG_EMOJI = "keyboard_flag_emoji"
-    private const val SETTINGS_KEYBOARD_FLAG_EMOJI = "oost_$KEY_KEYBOARD_FLAG_EMOJI"
-
     fun isKeyboardFlagEmojiEnabled(context: Context): Boolean =
         KeyboardFeatureSettings.enabled(context, KeyboardFeatureSettings.Option.FlagEmoji)
 
@@ -160,9 +125,6 @@ object LspConfig {
     fun isKeyboardFlagEmojiEnabledXposed(): Boolean =
         KeyboardFeatureSettings.enabledXposed(KeyboardFeatureSettings.Option.FlagEmoji)
 
-    private const val KEY_KEYBOARD_BOTTOM_LIFT_FIX = "keyboard_bottom_lift_fix"
-    private const val SETTINGS_KEYBOARD_BOTTOM_LIFT_FIX = "oost_$KEY_KEYBOARD_BOTTOM_LIFT_FIX"
-
     fun isKeyboardBottomLiftFixEnabled(context: Context): Boolean =
         KeyboardFeatureSettings.enabled(context, KeyboardFeatureSettings.Option.BottomLift)
 
@@ -171,9 +133,6 @@ object LspConfig {
 
     fun isKeyboardBottomLiftFixEnabledXposed(): Boolean =
         KeyboardFeatureSettings.enabledXposed(KeyboardFeatureSettings.Option.BottomLift)
-
-    private const val KEY_KEYBOARD_HIDE_DISMISS = "keyboard_hide_dismiss"
-    private const val SETTINGS_KEYBOARD_HIDE_DISMISS = "oost_$KEY_KEYBOARD_HIDE_DISMISS"
 
     fun isKeyboardDismissHidden(context: Context): Boolean =
         KeyboardFeatureSettings.enabled(context, KeyboardFeatureSettings.Option.HideDismiss)
@@ -191,21 +150,18 @@ object LspConfig {
         BlockCloudNetworkRules("traffic_block_cloud_network_rules"),
         ShowHiddenControls("traffic_show_hidden_controls"),
         RoamingBackgroundMode("traffic_roaming_background_mode"),
-        RemoveDefaultLimit("traffic_remove_default_limit");
-
-        val settingsKey get() = "oost_$key"
+        RemoveDefaultLimit("traffic_remove_default_limit"),
     }
 
     fun isTrafficFeatureEnabled(context: Context, feature: TrafficFeature): Boolean =
         LspPreferenceStore.readBoolean(context, feature.key, false)
 
     fun setTrafficFeatureEnabled(context: Context, feature: TrafficFeature, enabled: Boolean) {
-        setSyncedBooleanPreference(context, feature.key, enabled, feature.settingsKey)
+        setSyncedBooleanPreference(context, feature.key, enabled)
     }
 
-    fun isTrafficFeatureEnabledXposed(feature: TrafficFeature): Boolean = readXposedBoolean(
-        feature.settingsKey, feature.key, false,
-    )
+    fun isTrafficFeatureEnabledXposed(feature: TrafficFeature): Boolean =
+        LspXposedReads.boolean(feature.key, false)
 
     enum class BatteryFeature(val key: String) {
         ShowCycleCount("show_battery_cycle_count"),
@@ -222,22 +178,17 @@ object LspConfig {
             val information = listOf(ShowCycleCount, ShowHealthStatus, ShowFullChargeCapacity,
                 ShowRatedCapacity, ShowTypicalCapacity, ShowCalculatedHealth)
         }
-
-        val settingsKey get() = "oost_$key"
     }
 
     fun isBatteryFeatureEnabled(context: Context, feature: BatteryFeature): Boolean =
         LspPreferenceStore.readBoolean(context, feature.key, false)
 
     fun setBatteryFeatureEnabled(context: Context, feature: BatteryFeature, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context, feature.key, enabled, feature.settingsKey,
-        )
+        setSyncedBooleanPreference(context, feature.key, enabled)
     }
 
-    fun isBatteryFeatureEnabledXposed(feature: BatteryFeature): Boolean = readXposedBoolean(
-        feature.settingsKey, feature.key, false,
-    )
+    fun isBatteryFeatureEnabledXposed(feature: BatteryFeature): Boolean =
+        LspXposedReads.boolean(feature.key, false)
 
     enum class NetworkSpeedFeature(val key: String) {
         CustomRefreshInterval("systemui_network_speed_refresh_second"),
@@ -246,156 +197,106 @@ object LspConfig {
         SingleLine("systemui_network_speed_single_line"),
         FollowSystemFontWeight("systemui_network_speed_follow_font_weight"),
         CustomFontSize("systemui_network_speed_custom_font_size"),
-        HideLowSpeed("systemui_network_speed_hide_low_speed");
-
-        val settingsKey get() = "oost_$key"
+        HideLowSpeed("systemui_network_speed_hide_low_speed"),
     }
 
     fun isNetworkSpeedFeatureEnabled(context: Context, feature: NetworkSpeedFeature): Boolean =
         LspPreferenceStore.readBoolean(context, feature.key, false)
 
     fun setNetworkSpeedFeatureEnabled(context: Context, feature: NetworkSpeedFeature, enabled: Boolean) {
-        setSyncedBooleanPreference(context, feature.key, enabled, feature.settingsKey)
+        setSyncedBooleanPreference(context, feature.key, enabled)
     }
 
-    fun isNetworkSpeedFeatureEnabledXposed(feature: NetworkSpeedFeature): Boolean = readXposedBoolean(
-        feature.settingsKey, feature.key, false,
-    )
+    fun isNetworkSpeedFeatureEnabledXposed(feature: NetworkSpeedFeature): Boolean =
+        LspXposedReads.boolean(feature.key, false)
 
     enum class StatusBarInteractionFeature(val key: String) {
         DoubleTapToTop("systemui_double_tap_scroll_to_top"),
-        RemoveToTopWhitelist("systemui_scroll_to_top_whitelist_bypass");
-
-        val settingsKey get() = "oost_$key"
+        RemoveToTopWhitelist("systemui_scroll_to_top_whitelist_bypass"),
     }
 
     fun isStatusBarInteractionFeatureEnabled(context: Context, feature: StatusBarInteractionFeature): Boolean =
         LspPreferenceStore.readBoolean(context, feature.key, false)
 
     fun setStatusBarInteractionFeatureEnabled(context: Context, feature: StatusBarInteractionFeature, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context, feature.key, enabled, feature.settingsKey,
-        )
+        setSyncedBooleanPreference(context, feature.key, enabled)
     }
 
-    fun isStatusBarInteractionFeatureEnabledXposed(feature: StatusBarInteractionFeature): Boolean = readXposedBoolean(
-        feature.settingsKey, feature.key, false,
-    )
+    fun isStatusBarInteractionFeatureEnabledXposed(feature: StatusBarInteractionFeature): Boolean =
+        LspXposedReads.boolean(feature.key, false)
 
     private const val KEY_HIDE_DISCONNECTED_BLUETOOTH = "systemui_hide_disconnected_bluetooth"
-    private const val SETTINGS_HIDE_DISCONNECTED_BLUETOOTH = "oost_$KEY_HIDE_DISCONNECTED_BLUETOOTH"
 
     fun isHideDisconnectedBluetoothEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_HIDE_DISCONNECTED_BLUETOOTH, false)
 
     fun setHideDisconnectedBluetoothEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context, KEY_HIDE_DISCONNECTED_BLUETOOTH, enabled,
-            SETTINGS_HIDE_DISCONNECTED_BLUETOOTH,
-        )
+        setSyncedBooleanPreference(context, KEY_HIDE_DISCONNECTED_BLUETOOTH, enabled)
     }
 
-    fun isHideDisconnectedBluetoothEnabledXposed(): Boolean = readXposedBoolean(
-        SETTINGS_HIDE_DISCONNECTED_BLUETOOTH, KEY_HIDE_DISCONNECTED_BLUETOOTH, false,
-    )
+    fun isHideDisconnectedBluetoothEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_HIDE_DISCONNECTED_BLUETOOTH, false)
 
     private const val KEY_PERMANENT_CLOCK_SECONDS = "systemui_permanent_clock_seconds"
-    private const val SETTINGS_PERMANENT_CLOCK_SECONDS = "oost_$KEY_PERMANENT_CLOCK_SECONDS"
 
     fun isPermanentClockSecondsEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_PERMANENT_CLOCK_SECONDS, false)
 
     fun setPermanentClockSecondsEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context, KEY_PERMANENT_CLOCK_SECONDS, enabled, SETTINGS_PERMANENT_CLOCK_SECONDS,
-        )
+        setSyncedBooleanPreference(context, KEY_PERMANENT_CLOCK_SECONDS, enabled)
     }
 
-    fun isPermanentClockSecondsEnabledXposed(): Boolean = readXposedBoolean(
-        SETTINGS_PERMANENT_CLOCK_SECONDS, KEY_PERMANENT_CLOCK_SECONDS, false,
-    )
+    fun isPermanentClockSecondsEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_PERMANENT_CLOCK_SECONDS, false)
 
     private const val KEY_EXPRESS_NO_MINI_PROGRAM = "express_no_mini_program"
-    private const val SETTINGS_EXPRESS_NO_MINI_PROGRAM = "oost_$KEY_EXPRESS_NO_MINI_PROGRAM"
 
     fun isExpressNoMiniProgramEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_EXPRESS_NO_MINI_PROGRAM, false)
 
     fun setExpressNoMiniProgramEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context, KEY_EXPRESS_NO_MINI_PROGRAM, enabled, SETTINGS_EXPRESS_NO_MINI_PROGRAM,
-        )
+        setSyncedBooleanPreference(context, KEY_EXPRESS_NO_MINI_PROGRAM, enabled)
     }
 
-    fun isExpressNoMiniProgramEnabledXposed(): Boolean = readXposedBoolean(
-        SETTINGS_EXPRESS_NO_MINI_PROGRAM, KEY_EXPRESS_NO_MINI_PROGRAM, false,
-    )
+    fun isExpressNoMiniProgramEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_EXPRESS_NO_MINI_PROGRAM, false)
 
     internal const val KEY_IMMERSIVE_NAVIGATION = "immersive_navigation"
-    private const val SETTINGS_IMMERSIVE_NAVIGATION = "oost_$KEY_IMMERSIVE_NAVIGATION"
 
     fun isImmersiveNavigationEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_IMMERSIVE_NAVIGATION, false)
 
     fun setImmersiveNavigationEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_IMMERSIVE_NAVIGATION,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_IMMERSIVE_NAVIGATION,
-        )
+        setSyncedBooleanPreference(context, KEY_IMMERSIVE_NAVIGATION, enabled)
     }
 
-    fun isImmersiveNavigationEnabledXposed(): Boolean = readXposedBoolean(
-        settingsKey = SETTINGS_IMMERSIVE_NAVIGATION,
-        prefsKey = KEY_IMMERSIVE_NAVIGATION,
-        defaultValue = false,
-    )
+    fun isImmersiveNavigationEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_IMMERSIVE_NAVIGATION, false)
 
     internal const val KEY_NAVIGATION_HANDLE_CUSTOM_LENGTH = "navigation_handle_custom_length"
-    private const val SETTINGS_NAVIGATION_HANDLE_CUSTOM_LENGTH = "oost_$KEY_NAVIGATION_HANDLE_CUSTOM_LENGTH"
     private const val KEY_NAVIGATION_HANDLE_LENGTH_DP = "navigation_handle_length_dp"
-    private const val SETTINGS_NAVIGATION_HANDLE_LENGTH_DP = "oost_$KEY_NAVIGATION_HANDLE_LENGTH_DP"
     private const val KEY_NAVIGATION_HANDLE_OPACITY = "navigation_handle_opacity"
-    private const val SETTINGS_NAVIGATION_HANDLE_OPACITY = "oost_$KEY_NAVIGATION_HANDLE_OPACITY"
     internal const val KEY_NAVIGATION_HANDLE_AUTO_HIDE = "navigation_handle_auto_hide"
-    private const val SETTINGS_NAVIGATION_HANDLE_AUTO_HIDE = "oost_$KEY_NAVIGATION_HANDLE_AUTO_HIDE"
 
     fun isNavigationHandleAutoHideEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_NAVIGATION_HANDLE_AUTO_HIDE, false)
 
     fun setNavigationHandleAutoHideEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_NAVIGATION_HANDLE_AUTO_HIDE,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_NAVIGATION_HANDLE_AUTO_HIDE,
-        )
+        setSyncedBooleanPreference(context, KEY_NAVIGATION_HANDLE_AUTO_HIDE, enabled)
     }
 
-    fun isNavigationHandleAutoHideEnabledXposed(): Boolean = readXposedBoolean(
-        settingsKey = SETTINGS_NAVIGATION_HANDLE_AUTO_HIDE,
-        prefsKey = KEY_NAVIGATION_HANDLE_AUTO_HIDE,
-        defaultValue = false,
-    )
+    fun isNavigationHandleAutoHideEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_NAVIGATION_HANDLE_AUTO_HIDE, false)
 
     fun isNavigationHandleCustomLengthEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_NAVIGATION_HANDLE_CUSTOM_LENGTH, false)
 
     fun setNavigationHandleCustomLengthEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_NAVIGATION_HANDLE_CUSTOM_LENGTH,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_NAVIGATION_HANDLE_CUSTOM_LENGTH,
-        )
+        setSyncedBooleanPreference(context, KEY_NAVIGATION_HANDLE_CUSTOM_LENGTH, enabled)
     }
 
-    fun isNavigationHandleCustomLengthEnabledXposed(): Boolean = readXposedBoolean(
-        settingsKey = SETTINGS_NAVIGATION_HANDLE_CUSTOM_LENGTH,
-        prefsKey = KEY_NAVIGATION_HANDLE_CUSTOM_LENGTH,
-        defaultValue = false,
-    )
+    fun isNavigationHandleCustomLengthEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_NAVIGATION_HANDLE_CUSTOM_LENGTH, false)
 
     fun getNavigationHandleLengthDp(context: Context): Int = ImmersiveNavigationRules.normalizeLengthPreference(
         LspPreferenceStore.readInt(context, KEY_NAVIGATION_HANDLE_LENGTH_DP, ImmersiveNavigationRules.SYSTEM_DEFAULT),
@@ -405,15 +306,10 @@ object LspConfig {
         val lengthDp = ImmersiveNavigationRules.normalizeLengthPreference(valueDp)
         if (!prefs(context).edit().putInt(KEY_NAVIGATION_HANDLE_LENGTH_DP, lengthDp).commitOrReport()) return
         syncReadableState(context)
-        syncScalarState(
-            value = lengthDp.toString(),
-            settingsGlobalKey = SETTINGS_NAVIGATION_HANDLE_LENGTH_DP,
-        )
     }
 
     fun getNavigationHandleLengthDpXposed(): Int {
         val value = HookConfigSnapshot.int(KEY_NAVIGATION_HANDLE_LENGTH_DP, ImmersiveNavigationRules.SYSTEM_DEFAULT)
-            ?: readSettingsGlobalValue(SETTINGS_NAVIGATION_HANDLE_LENGTH_DP)?.toIntOrNull()
             ?: runCatching {
                 xposedPreferences.getInt(KEY_NAVIGATION_HANDLE_LENGTH_DP, ImmersiveNavigationRules.SYSTEM_DEFAULT)
             }.getOrDefault(ImmersiveNavigationRules.SYSTEM_DEFAULT)
@@ -428,65 +324,41 @@ object LspConfig {
         val opacity = ImmersiveNavigationRules.normalizeOpacity(value)
         if (!prefs(context).edit().putInt(KEY_NAVIGATION_HANDLE_OPACITY, opacity).commitOrReport()) return
         syncReadableState(context)
-        syncScalarState(
-            value = opacity.toString(),
-            settingsGlobalKey = SETTINGS_NAVIGATION_HANDLE_OPACITY,
-        )
     }
 
     fun getNavigationHandleOpacityXposed(): Int {
         val value = HookConfigSnapshot.int(KEY_NAVIGATION_HANDLE_OPACITY, ImmersiveNavigationRules.SYSTEM_DEFAULT)
-            ?: readSettingsGlobalValue(SETTINGS_NAVIGATION_HANDLE_OPACITY)?.toIntOrNull()
             ?: runCatching {
                 xposedPreferences.getInt(KEY_NAVIGATION_HANDLE_OPACITY, ImmersiveNavigationRules.SYSTEM_DEFAULT)
             }.getOrDefault(ImmersiveNavigationRules.SYSTEM_DEFAULT)
         return ImmersiveNavigationRules.normalizeOpacity(value)
     }
 
-    private const val KEY_FILE_MANAGER_HIDE_SECURE_ACCESS_TIP = "file_manager_hide_secure_access_tip"
-    private const val SETTINGS_FILE_MANAGER_HIDE_SECURE_ACCESS_TIP =
-        "oost_$KEY_FILE_MANAGER_HIDE_SECURE_ACCESS_TIP"
+    internal const val KEY_FILE_MANAGER_HIDE_SECURE_ACCESS_TIP = "file_manager_hide_secure_access_tip"
 
     fun isFileManagerHideSecureAccessTipEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_FILE_MANAGER_HIDE_SECURE_ACCESS_TIP, false)
 
     fun setFileManagerHideSecureAccessTipEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_FILE_MANAGER_HIDE_SECURE_ACCESS_TIP,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_FILE_MANAGER_HIDE_SECURE_ACCESS_TIP,
-        )
+        setSyncedBooleanPreference(context, KEY_FILE_MANAGER_HIDE_SECURE_ACCESS_TIP, enabled)
     }
 
-    fun isFileManagerHideSecureAccessTipEnabledXposed(): Boolean = readXposedBoolean(
-        settingsKey = SETTINGS_FILE_MANAGER_HIDE_SECURE_ACCESS_TIP,
-        prefsKey = KEY_FILE_MANAGER_HIDE_SECURE_ACCESS_TIP,
-        defaultValue = false,
-    )
+    fun isFileManagerHideSecureAccessTipEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_FILE_MANAGER_HIDE_SECURE_ACCESS_TIP, false)
 
     private const val KEY_FILE_MANAGER_NATIVE_PICKER = "file_manager_native_picker"
-    private const val SETTINGS_FILE_MANAGER_NATIVE_PICKER = "oost_$KEY_FILE_MANAGER_NATIVE_PICKER"
 
     fun isFileManagerNativePickerEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_FILE_MANAGER_NATIVE_PICKER, false)
 
     fun setFileManagerNativePickerEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_FILE_MANAGER_NATIVE_PICKER,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_FILE_MANAGER_NATIVE_PICKER,
-        )
+        setSyncedBooleanPreference(context, KEY_FILE_MANAGER_NATIVE_PICKER, enabled)
     }
 
-    fun isFileManagerNativePickerEnabledXposed(): Boolean = readXposedBoolean(
-        settingsKey = SETTINGS_FILE_MANAGER_NATIVE_PICKER,
-        prefsKey = KEY_FILE_MANAGER_NATIVE_PICKER,
-        defaultValue = false,
-    )
+    fun isFileManagerNativePickerEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_FILE_MANAGER_NATIVE_PICKER, false)
 
-    /** Independent small-window options share the normal backup/boot mirrors, no master gate. */
+    /** Independent small-window options have no master gate. */
     enum class SmallWindowFeature(val key: String) {
         WhiteBar("small_window_white_bar"),
         SafeEdgeInset("small_window_safe_edge_inset"),
@@ -497,34 +369,18 @@ object LspConfig {
         LargerSize("small_window_larger_size"),
         CompactCaption("small_window_compact_caption"),
         UnlimitedCount("small_window_unlimited_count"),
-        UnlimitedFrameRate("small_window_unlimited_frame_rate");
-
-        val settingsKey: String get() = "oost_$key"
+        UnlimitedFrameRate("small_window_unlimited_frame_rate"),
     }
 
     fun isSmallWindowFeatureEnabled(context: Context, feature: SmallWindowFeature): Boolean =
         LspPreferenceStore.readBoolean(context, feature.key, false)
 
     fun setSmallWindowFeatureEnabled(context: Context, feature: SmallWindowFeature, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = feature.key,
-            enabled = enabled,
-            settingsGlobalKey = feature.settingsKey,
-        )
+        setSyncedBooleanPreference(context, feature.key, enabled)
     }
 
-    fun isSmallWindowFeatureEnabledXposed(feature: SmallWindowFeature): Boolean {
-        HookConfigSnapshot.boolean(feature.key, false)?.let { return it }
-        readSettingsGlobalToggle(feature.settingsKey)?.let { return it }
-        return runCatching { xposedPreferences.getBoolean(feature.key, false) }.getOrDefault(false)
-    }
-
-    fun syncSmallWindowFeatures(context: Context) {
-        SmallWindowFeature.entries.forEach { feature ->
-            setSmallWindowFeatureEnabled(context, feature, prefs(context).getBoolean(feature.key, false))
-        }
-    }
+    fun isSmallWindowFeatureEnabledXposed(feature: SmallWindowFeature): Boolean =
+        LspXposedReads.boolean(feature.key, false)
 
     enum class LauncherFeature(val key: String) {
         RightmostCategories("launcher_rightmost_categories"),
@@ -548,29 +404,18 @@ object LspConfig {
         FreeFolder("launcher_free_folder"),
         ForceBlur("launcher_force_blur"),
         Dock("launcher_dock"),
-        DockBlur("launcher_dock_blur");
-
-        val settingsKey: String get() = "oost_$key"
+        DockBlur("launcher_dock_blur"),
     }
 
     fun isLauncherFeatureEnabled(context: Context, feature: LauncherFeature): Boolean =
         LspPreferenceStore.readBoolean(context, feature.key, false)
 
     fun setLauncherFeatureEnabled(context: Context, feature: LauncherFeature, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context, feature.key, enabled, feature.settingsKey,
-        )
+        setSyncedBooleanPreference(context, feature.key, enabled)
     }
 
-    fun isLauncherFeatureEnabledXposed(feature: LauncherFeature): Boolean = readXposedBoolean(
-        feature.settingsKey, feature.key, false,
-    )
-
-    fun syncLauncherFeatures(context: Context) {
-        LauncherFeature.entries.forEach { feature ->
-            setLauncherFeatureEnabled(context, feature, prefs(context).getBoolean(feature.key, false))
-        }
-    }
+    fun isLauncherFeatureEnabledXposed(feature: LauncherFeature): Boolean =
+        LspXposedReads.boolean(feature.key, false)
 
     enum class KeyguardFeature(val key: String) {
         GestureHandle("keyguard_gesture_handle"),
@@ -582,34 +427,20 @@ object LspConfig {
         ShufflePinKeys("keyguard_shuffle_pin_keys"),
         HidePasswordEmergency("keyguard_hide_password_emergency"),
         AodScreenshot("keyguard_aod_screenshot"),
-        ScreenOffRecording("keyguard_screen_off_recording");
-
-        val settingsKey: String get() = "oost_$key"
+        ScreenOffRecording("keyguard_screen_off_recording"),
     }
 
     fun isKeyguardFeatureEnabled(context: Context, feature: KeyguardFeature): Boolean =
         LspPreferenceStore.readBoolean(context, feature.key, false)
 
     fun setKeyguardFeatureEnabled(context: Context, feature: KeyguardFeature, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context, prefsKey = feature.key, enabled = enabled,
-            settingsGlobalKey = feature.settingsKey,
-        )
+        setSyncedBooleanPreference(context, feature.key, enabled)
     }
 
-    fun isKeyguardFeatureEnabledXposed(feature: KeyguardFeature): Boolean {
-        HookConfigSnapshot.boolean(feature.key, false)?.let { return it }
-        readSettingsGlobalToggle(feature.settingsKey)?.let { return it }
-        return runCatching { xposedPreferences.getBoolean(feature.key, false) }.getOrDefault(false)
-    }
+    fun isKeyguardFeatureEnabledXposed(feature: KeyguardFeature): Boolean =
+        LspXposedReads.boolean(feature.key, false)
 
-    fun syncKeyguardFeatures(context: Context) {
-        KeyguardFeature.entries.forEach { feature ->
-            setKeyguardFeatureEnabled(context, feature, prefs(context).getBoolean(feature.key, false))
-        }
-    }
-
-    /** Permission Manager features share the same API 102, boot and backup mirrors. */
+    /** Permission Manager features use the same API 102 preferences. */
     enum class PermissionFeature(val key: String) {
         OldAppStartDialog("permission_old_app_start_dialog"),
         AlwaysAllowAppStart("permission_always_allow_app_start"),
@@ -617,35 +448,19 @@ object LspConfig {
         DisableMaliciousAppIntercept("permission_disable_malicious_app_intercept"),
         ExportPermissionPages("permission_export_pages"),
         ExportPermissionToolbarFix("permission_export_toolbar_fix"),
-        NativePermissionDialogs("permission_native_dialogs");
-
-        val settingsKey: String get() = "oost_$key"
+        NativePermissionDialogs("permission_native_dialogs"),
     }
 
     fun isPermissionFeatureEnabled(context: Context, feature: PermissionFeature): Boolean =
         LspPreferenceStore.readBoolean(context, feature.key, false)
 
     fun setPermissionFeatureEnabled(context: Context, feature: PermissionFeature, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = feature.key,
-            enabled = enabled,
-            settingsGlobalKey = feature.settingsKey,
-        )
+        setSyncedBooleanPreference(context, feature.key, enabled)
     }
 
-    fun isPermissionFeatureEnabledXposed(feature: PermissionFeature): Boolean {
-        HookConfigSnapshot.boolean(feature.key, false)?.let { return it }
-        readSettingsGlobalToggle(feature.settingsKey)?.let { return it }
-        return xposedPreferences.getBoolean(feature.key, false)
-    }
+    fun isPermissionFeatureEnabledXposed(feature: PermissionFeature): Boolean =
+        LspXposedReads.boolean(feature.key, false)
 
-    fun syncPermissionFeatures(context: Context) {
-        PermissionFeature.entries.forEach { feature ->
-            setPermissionFeatureEnabled(context, feature, prefs(context).getBoolean(feature.key, false))
-        }
-    }
-    /** Notification removal options share the same API 102, boot and backup mirrors. */
     enum class NotificationRemovalFeature(val key: String) {
         Overlay("notify_remove_overlay"),
         Vpn("notify_remove_vpn"),
@@ -658,40 +473,25 @@ object LspConfig {
         DoNotDisturb("notify_remove_dnd"),
         HotspotPowerConsumption("notify_remove_hotspot"),
         MuteNotifications("notify_remove_mute"),
-        GtMode("notify_remove_gt");
-
-        val settingsKey: String get() = "oost_$key"
+        GtMode("notify_remove_gt"),
     }
 
     fun isNotificationRemovalEnabled(context: Context, feature: NotificationRemovalFeature): Boolean =
         LspPreferenceStore.readBoolean(context, feature.key, false)
 
     fun setNotificationRemovalEnabled(context: Context, feature: NotificationRemovalFeature, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = feature.key,
-            enabled = enabled,
-            settingsGlobalKey = feature.settingsKey,
-        )
+        setSyncedBooleanPreference(context, feature.key, enabled)
     }
 
-    fun isNotificationRemovalEnabledXposed(feature: NotificationRemovalFeature): Boolean {
-        HookConfigSnapshot.boolean(feature.key, false)?.let { return it }
-        readSettingsGlobalToggle(feature.settingsKey)?.let { return it }
-        return xposedPreferences.getBoolean(feature.key, false)
-    }
+    fun isNotificationRemovalEnabledXposed(feature: NotificationRemovalFeature): Boolean =
+        LspXposedReads.boolean(feature.key, false)
 
-    fun syncNotificationRemovalFeatures(context: Context) {
-        NotificationRemovalFeature.entries.forEach { feature ->
-            setNotificationRemovalEnabled(context, feature, prefs(context).getBoolean(feature.key, false))
-        }
-    }
     enum class InstallerFeature(val key: String, val defaultValue: Boolean = false) {
         Enabled("installer_enabled"),
         Uninstall("installer_intercept_uninstall"),
         Session("installer_intercept_session_install"),
         InterceptSystem("installer_intercept_system"),
-        RemoveDefaultAppPolicy("installer_remove_default_app_policy");
+        RemoveDefaultAppPolicy("installer_remove_default_app_policy"),
     }
 
     const val INSTALLER_PACKAGE = "installer_selected_package"
@@ -702,13 +502,11 @@ object LspConfig {
         prefs(context).getBoolean(feature.key, feature.defaultValue)
 
     fun setInstallerFeatureEnabled(context: Context, feature: InstallerFeature, enabled: Boolean) {
-        setSyncedBooleanPreference(context, feature.key, enabled, "oost_${feature.key}")
+        setSyncedBooleanPreference(context, feature.key, enabled)
     }
 
-    fun isInstallerFeatureEnabledXposed(feature: InstallerFeature): Boolean {
-        HookConfigSnapshot.boolean(feature.key, feature.defaultValue)?.let { return it }
-        return xposedPreferences.getBoolean(feature.key, feature.defaultValue)
-    }
+    fun isInstallerFeatureEnabledXposed(feature: InstallerFeature): Boolean =
+        LspXposedReads.boolean(feature.key, feature.defaultValue)
 
     fun installerText(context: Context, key: String): String = prefs(context).getString(key, "").orEmpty()
 
@@ -724,8 +522,7 @@ object LspConfig {
         syncReadableState(context)
     }
 
-    fun syncInstallerFeatures(context: Context) {
-        InstallerFeature.entries.forEach { setInstallerFeatureEnabled(context, it, isInstallerFeatureEnabled(context, it)) }
+    private fun refreshSystemInstaller(context: Context) {
         runCatching {
             val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(
                 android.net.Uri.parse("content://onextbox/choice.apk"), InstallerRoutingPolicy.APK_TYPE)
@@ -741,12 +538,10 @@ object LspConfig {
         }.onFailure { HookLog.w("ONextBox-Installer", "System installer discovery failed", it) }
     }
 
-    private const val KEY_NATIVE_NOTIFY_ICON = "native_notify_icon_enabled"
-    internal const val KEY_EXTREME_REFRESH_165 = "extreme_refresh_165_enabled"
+    internal const val KEY_NATIVE_NOTIFY_ICON = "native_notify_icon_enabled"
     private const val KEY_RECENT_TASK_RADIUS = "recent_task_radius_enabled"
     private const val KEY_AOD_ENHANCE = "aod_enhance_enabled"
     private const val KEY_ASSISTANT_POWER_MODE = "assistant_power_mode"
-    private const val KEY_ASSISTANT_GESTURE_CIRCLE = "assistant_gesture_circle_enabled"
     private const val KEY_ASSISTANT_GESTURE_CIRCLE_C17 = "assistant_gesture_circle_c17_enabled"
     private const val KEY_ASSISTANT_NATIVE_POWER = "assistant_native_power_enabled"
     private const val KEY_ASSISTANT_INTERNATIONAL_POWER_CHORD =
@@ -759,23 +554,22 @@ object LspConfig {
     private const val KEY_AOD_PANORAMIC_SUPPORT = "aod_panoramic_support"
     private const val KEY_AOD_SETTINGS_SWITCH = "aod_settings_switch"
     private const val KEY_AOD_SINGLE_CLICK_BLOCK = "aod_single_click_block"
-    private const val KEY_NATIVE_NOTIFICATION_BUBBLES = "native_notification_bubbles"
     internal const val KEY_SYSTEMUI_INTERNATIONAL_NETWORK_DISPLAY =
         "systemui_international_network_display"
     internal const val KEY_SYSTEMUI_HIDE_MOBILE_ROAMING_INDICATOR =
         "systemui_hide_mobile_roaming_indicator"
-    private const val KEY_SYSTEMUI_HIDE_NETWORK_ACTIVITY_INDICATOR =
+    internal const val KEY_SYSTEMUI_HIDE_NETWORK_ACTIVITY_INDICATOR =
         "systemui_hide_network_activity_indicator"
-    private const val KEY_SYSTEMUI_NATIVE_POWER_MENU = "systemui_native_power_menu"
-    private const val KEY_SYSTEMUI_INTERNATIONAL_NOTIFICATION_STYLE =
+    internal const val KEY_SYSTEMUI_NATIVE_POWER_MENU = "systemui_native_power_menu"
+    internal const val KEY_SYSTEMUI_INTERNATIONAL_NOTIFICATION_STYLE =
         "systemui_international_notification_style"
-    private const val KEY_SYSTEMUI_FORCE_TONAL_SPOT = "systemui_force_tonal_spot"
-    private const val KEY_SYSTEMUI_MONET_COLOR_SPEC_MODE = "systemui_monet_color_spec_mode"
+    internal const val KEY_SYSTEMUI_FORCE_TONAL_SPOT = "systemui_force_tonal_spot"
+    internal const val KEY_SYSTEMUI_MONET_COLOR_SPEC_MODE = "systemui_monet_color_spec_mode"
     private const val KEY_SYSTEMUI_HIDE_QS_EDIT = "systemui_hide_qs_edit"
     private const val KEY_SYSTEMUI_HIDE_QS_SETTINGS = "systemui_hide_qs_settings"
     private const val KEY_SYSTEMUI_HIDE_QS_TOP_CARRIER = "systemui_hide_qs_top_carrier"
     private const val KEY_SYSTEMUI_HIDE_QS_MORE = "systemui_hide_qs_more"
-    private const val KEY_SYSTEMUI_FORCE_NATIVE_CLIPBOARD_OVERLAY = "systemui_force_native_clipboard_overlay"
+    internal const val KEY_SYSTEMUI_FORCE_NATIVE_CLIPBOARD_OVERLAY = "systemui_force_native_clipboard_overlay"
     private const val KEY_SETTINGS_INTERNATIONAL = "settings_international_enabled"
     private const val KEY_SETTINGS_FORCE_APP_AUTO_START = "settings_force_app_auto_start"
     private const val KEY_SETTINGS_INTERNATIONAL_WALLET = "settings_international_wallet"
@@ -788,10 +582,10 @@ object LspConfig {
     internal const val KEY_SETTINGS_C15_ABOUT_LAYOUT = "settings_c15_about_layout"
     private const val KEY_SETTINGS_SKIP_SPECIAL_PERMISSION_RISK_CONFIRM = "settings_skip_special_permission_risk_confirm"
     private const val KEY_SETTINGS_RESTORE_APP_OPEN_BUTTON = "settings_restore_app_open_button"
-    private const val KEY_WALLPAPERS_RED_ONE_ENTRY = "wallpapers_red_one_entry"
+    internal const val KEY_WALLPAPERS_RED_ONE_ENTRY = "wallpapers_red_one_entry"
     internal const val KEY_SETTINGS_UNLOCK_REFRESH_RATE = "settings_unlock_refresh_rate"
     private const val KEY_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE = "settings_disable_adaptive_refresh_rate"
-    internal const val KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE =
+    internal const val RETIRED_GLOBAL_EXTREME_REFRESH_KEY =
         "settings_force_global_extreme_refresh_rate"
     private const val KEY_GMS_REGION_RESTRICTION_BYPASS = "gms_region_restriction_bypass"
     private const val KEY_ESIM_REGION_RESTRICTION_BYPASS = "esim_region_restriction_bypass"
@@ -804,137 +598,32 @@ object LspConfig {
         "mobile_network_hide_roaming_service"
     private const val KEY_MOBILE_NETWORK_HIDE_HIGH_DATA_SIM_CARD =
         "mobile_network_hide_high_data_sim_card"
-    private const val KEY_MOBILE_NETWORK_HIDE_SMART_CLOUD_ACCELERATION =
-        "mobile_network_hide_smart_cloud_acceleration"
     internal const val KEY_MOBILE_NETWORK_HIDE_PHONE_NUMBER =
         "mobile_network_hide_phone_number"
     private const val KEY_MOBILE_NETWORK_FORCE_CARRIER_OPTIONS =
         "mobile_network_force_carrier_options"
-    private const val KEY_APP_MARKET_REGION_RESTRICTION_BYPASS =
+    internal const val KEY_APP_MARKET_REGION_RESTRICTION_BYPASS =
         "app_market_region_restriction_bypass"
-    private const val KEY_APP_MARKET_REMOVE_SPLASH_RECOMMENDATIONS =
+    internal const val KEY_APP_MARKET_REMOVE_SPLASH_RECOMMENDATIONS =
         "app_market_remove_splash_recommendations"
     private const val KEY_APP_MARKET_REMOVE_UPDATE_DOWNLOAD_RECOMMENDATIONS =
         "app_market_remove_update_download_recommendations"
-    private const val KEY_APP_MARKET_REMOVE_MINE_RECOMMENDATIONS =
+    internal const val KEY_APP_MARKET_REMOVE_MINE_RECOMMENDATIONS =
         "app_market_remove_mine_recommendations"
-    private const val KEY_APP_MARKET_HIDE_SEARCH_HOME_RECOMMENDATIONS =
+    internal const val KEY_APP_MARKET_HIDE_SEARCH_HOME_RECOMMENDATIONS =
         "app_market_hide_search_home_recommendations"
-    private const val KEY_APP_MARKET_HIDE_SEARCH_RESULT_RECOMMENDATIONS =
+    internal const val KEY_APP_MARKET_HIDE_SEARCH_RESULT_RECOMMENDATIONS =
         "app_market_hide_search_result_recommendations"
-    private const val KEY_APP_MARKET_HIDE_DETAIL_RECOMMENDATIONS =
+    internal const val KEY_APP_MARKET_HIDE_DETAIL_RECOMMENDATIONS =
         "app_market_hide_detail_recommendations"
     private const val KEY_ATHENA_C17_SWIPE_UP_PROTECTION = "athena_c17_vpn_protection_enabled"
     private const val KEY_OK_GOOGLE_HOTWORD_COMPATIBILITY = "ok_google_hotword_compatibility_enabled"
     private const val KEY_LAUNCHER_HIDE_WIDGET_LABELS = "launcher_hide_widget_labels"
     private const val KEY_LAUNCHER_SEARCH_BAR_MODE = "launcher_taskbar_search_box"
     private const val KEY_LAUNCHER_SEARCH_COMPATIBILITY = "launcher_search_compatibility"
-    private const val FLAG_FILE_PATH_NATIVE_NOTIFY_ICON = "/data/local/oost_native_notify_icon.flag"
-    private const val FLAG_FILE_PATH_EXTREME_REFRESH_165 = "/data/local/oost_extreme_refresh_165.flag"
-    private const val FLAG_FILE_PATH_RECENT_TASK_RADIUS = "/data/local/oost_recent_task_radius.flag"
-    private const val FLAG_FILE_PATH_AOD_ENHANCE = "/data/local/oost_aod_enhance.flag"
-    private const val FLAG_FILE_PATH_NATIVE_NOTIFICATION_BUBBLES = "/data/local/oost_native_notification_bubbles.flag"
-    private const val LEGACY_FLAG_FILE_PATH_NATIVE_NOTIFY_ICON = "/data/local/tmp/oost_native_notify_icon.flag"
-    private const val LEGACY_FLAG_FILE_PATH_EXTREME_REFRESH_165 = "/data/local/tmp/oost_extreme_refresh_165.flag"
-    private const val LEGACY_FLAG_FILE_PATH_RECENT_TASK_RADIUS = "/data/local/tmp/oost_recent_task_radius.flag"
-    private const val LEGACY_FLAG_FILE_PATH_AOD_ENHANCE = "/data/local/tmp/oost_aod_enhance.flag"
-    private const val LEGACY_FLAG_FILE_PATH_NATIVE_NOTIFICATION_BUBBLES = "/data/local/tmp/oost_native_notification_bubbles.flag"
-    private const val SETTINGS_KEY_NATIVE_NOTIFY_ICON = "oost_native_notify_icon"
-    private const val SETTINGS_KEY_EXTREME_REFRESH_165 = "oost_extreme_refresh_165"
-    private const val SETTINGS_KEY_RECENT_TASK_RADIUS = "oost_recent_task_radius"
-    private const val SETTINGS_KEY_AOD_ENHANCE = "oost_aod_enhance"
-    private const val SETTINGS_KEY_ASSISTANT_POWER_MODE = "oost_assistant_power_mode"
-    private const val SETTINGS_KEY_ASSISTANT_GESTURE_CIRCLE = "oost_assistant_gesture_circle"
-    private const val SETTINGS_KEY_ASSISTANT_GESTURE_CIRCLE_C17 = "oost_assistant_gesture_circle_c17"
-    private const val SETTINGS_KEY_ASSISTANT_NATIVE_POWER = "oost_assistant_native_power"
-    private const val SETTINGS_KEY_ASSISTANT_INTERNATIONAL_POWER_CHORD =
-        "oost_assistant_international_power_chord"
-    private const val SETTINGS_KEY_ASSISTANT_NATIVE_CIRCLE = "oost_assistant_native_circle"
-    private const val SETTINGS_KEY_RECENT_TASK_RADIUS_DP = "oost_recent_task_radius_dp"
-    private const val SETTINGS_KEY_AOD_INIT_DARK_BRIGHTNESS = "oost_aod_init_dark_brightness"
-    private const val SETTINGS_KEY_AOD_INIT_BRIGHT_BRIGHTNESS = "oost_aod_init_bright_brightness"
-    private const val SETTINGS_KEY_AOD_RUNNING_BRIGHTNESS_MULTIPLIER = "oost_aod_running_brightness_multiplier"
-    private const val SETTINGS_KEY_AOD_PANORAMIC_SUPPORT = "oost_aod_panoramic_support"
-    private const val SETTINGS_KEY_AOD_SETTINGS_SWITCH = "oost_aod_settings_switch"
-    private const val SETTINGS_KEY_AOD_SINGLE_CLICK_BLOCK = "oost_aod_single_click_block"
-    private const val SETTINGS_KEY_NATIVE_NOTIFICATION_BUBBLES = "oost_native_notification_bubbles"
-    private const val SETTINGS_KEY_SYSTEMUI_INTERNATIONAL_NETWORK_DISPLAY =
-        "oost_systemui_international_network_display"
-    private const val SETTINGS_KEY_SYSTEMUI_HIDE_MOBILE_ROAMING_INDICATOR =
-        "oost_systemui_hide_mobile_roaming_indicator"
-    private const val SETTINGS_KEY_SYSTEMUI_HIDE_NETWORK_ACTIVITY_INDICATOR =
-        "oost_systemui_hide_network_activity_indicator"
-    private const val SETTINGS_KEY_SYSTEMUI_NATIVE_POWER_MENU =
-        "oost_systemui_native_power_menu"
-    private const val SETTINGS_KEY_SYSTEMUI_INTERNATIONAL_NOTIFICATION_STYLE =
-        "oost_systemui_international_notification_style"
-    private const val SETTINGS_KEY_SYSTEMUI_FORCE_TONAL_SPOT = "oost_systemui_force_tonal_spot"
-    private const val SETTINGS_KEY_SYSTEMUI_MONET_COLOR_SPEC_MODE =
-        "oost_systemui_monet_color_spec_mode"
-    private const val SETTINGS_KEY_SYSTEMUI_HIDE_QS_EDIT = "oost_systemui_hide_qs_edit"
-    private const val SETTINGS_KEY_SYSTEMUI_HIDE_QS_SETTINGS = "oost_systemui_hide_qs_settings"
-    private const val SETTINGS_KEY_SYSTEMUI_HIDE_QS_TOP_CARRIER = "oost_systemui_hide_qs_top_carrier"
-    private const val SETTINGS_KEY_SYSTEMUI_HIDE_QS_MORE = "oost_systemui_hide_qs_more"
-    private const val SETTINGS_KEY_SYSTEMUI_FORCE_NATIVE_CLIPBOARD_OVERLAY = "oost_systemui_force_native_clipboard_overlay"
-    private const val SETTINGS_KEY_SETTINGS_INTERNATIONAL = "oost_settings_international"
-    private const val SETTINGS_KEY_SETTINGS_FORCE_APP_AUTO_START = "oost_settings_force_app_auto_start"
-    private const val SETTINGS_KEY_SETTINGS_INTERNATIONAL_WALLET = "oost_settings_international_wallet"
-    private const val SETTINGS_KEY_SETTINGS_RESTORE_DOMESTIC_ABOUT_DEVICE =
-        "oost_settings_restore_domestic_about_device"
-    private const val SETTINGS_KEY_SETTINGS_RESTORE_DOMESTIC_AUXILIARY_FUNCTIONS =
-        "oost_settings_restore_domestic_auxiliary_functions"
-    private const val SETTINGS_KEY_SETTINGS_RESTORE_SMART_LOCK =
-        "oost_settings_restore_smart_lock"
-    private const val SETTINGS_KEY_SETTINGS_FORCE_GOOGLE_ENTRY = "oost_settings_force_google_entry"
-    private const val SETTINGS_KEY_SETTINGS_C15_ABOUT_LAYOUT = "oost_settings_c15_about_layout"
-    private const val SETTINGS_KEY_SETTINGS_SKIP_SPECIAL_PERMISSION_RISK_CONFIRM = "oost_settings_skip_special_permission_risk_confirm"
-    private const val SETTINGS_KEY_SETTINGS_RESTORE_APP_OPEN_BUTTON = "oost_settings_restore_app_open_button"
-    private const val SETTINGS_KEY_WALLPAPERS_RED_ONE_ENTRY = "oost_wallpapers_red_one_entry"
     internal const val SETTINGS_KEY_SETTINGS_UNLOCK_REFRESH_RATE = "oost_settings_unlock_refresh_rate"
-    private const val SETTINGS_KEY_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE = SettingsFixedRefreshRateRules.TOGGLE_KEY
-    internal const val SETTINGS_KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE =
+    private const val SETTINGS_KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE =
         "oost_settings_force_global_extreme_refresh_rate"
-    private const val SETTINGS_KEY_GMS_REGION_RESTRICTION_BYPASS = "oost_gms_region_restriction_bypass"
-    private const val SETTINGS_KEY_ESIM_REGION_RESTRICTION_BYPASS =
-        "oost_esim_region_restriction_bypass"
-    private const val SETTINGS_KEY_ESIM_CONFIRMATION_CODE_PROMPT =
-        "oost_esim_confirmation_code_prompt"
-    private const val SETTINGS_KEY_ESIM_REGION_RESTRICTION_OVERRIDE =
-        "oost_esim_region_restriction_override"
-    private const val SETTINGS_KEY_ESIM_PROFILE_LIMIT_BYPASS =
-        "oost_esim_profile_limit_bypass"
-    private const val SETTINGS_KEY_MOBILE_NETWORK_HIDE_AI_LINK_BOOST =
-        "oost_mobile_network_hide_ai_link_boost"
-    private const val SETTINGS_KEY_MOBILE_NETWORK_HIDE_ROAMING_SERVICE =
-        "oost_mobile_network_hide_roaming_service"
-    private const val SETTINGS_KEY_MOBILE_NETWORK_HIDE_HIGH_DATA_SIM_CARD =
-        "oost_mobile_network_hide_high_data_sim_card"
-    private const val SETTINGS_KEY_MOBILE_NETWORK_HIDE_SMART_CLOUD_ACCELERATION =
-        "oost_mobile_network_hide_smart_cloud_acceleration"
-    private const val SETTINGS_KEY_MOBILE_NETWORK_HIDE_PHONE_NUMBER =
-        "oost_mobile_network_hide_phone_number"
-    private const val SETTINGS_KEY_MOBILE_NETWORK_FORCE_CARRIER_OPTIONS =
-        "oost_mobile_network_force_carrier_options"
-    private const val SETTINGS_KEY_APP_MARKET_REGION_RESTRICTION_BYPASS =
-        "oost_app_market_region_restriction_bypass"
-    private const val SETTINGS_KEY_APP_MARKET_REMOVE_SPLASH_RECOMMENDATIONS =
-        "oost_app_market_remove_splash_recommendations"
-    private const val SETTINGS_KEY_APP_MARKET_REMOVE_UPDATE_DOWNLOAD_RECOMMENDATIONS =
-        "oost_app_market_remove_update_download_recommendations"
-    private const val SETTINGS_KEY_APP_MARKET_REMOVE_MINE_RECOMMENDATIONS =
-        "oost_app_market_remove_mine_recommendations"
-    private const val SETTINGS_KEY_APP_MARKET_HIDE_SEARCH_HOME_RECOMMENDATIONS =
-        "oost_app_market_hide_search_home_recommendations"
-    private const val SETTINGS_KEY_APP_MARKET_HIDE_SEARCH_RESULT_RECOMMENDATIONS =
-        "oost_app_market_hide_search_result_recommendations"
-    private const val SETTINGS_KEY_APP_MARKET_HIDE_DETAIL_RECOMMENDATIONS =
-        "oost_app_market_hide_detail_recommendations"
-    private const val SETTINGS_KEY_ATHENA_C17_SWIPE_UP_PROTECTION =
-        "oost_athena_c17_vpn_protection"
-    private const val SETTINGS_KEY_OK_GOOGLE_HOTWORD_COMPATIBILITY = "oost_ok_google_hotword_compatibility"
-    private const val SETTINGS_KEY_LAUNCHER_HIDE_WIDGET_LABELS = "oost_launcher_hide_widget_labels"
-    private const val SETTINGS_KEY_LAUNCHER_SEARCH_BAR_MODE = "oost_launcher_taskbar_search_box"
-    private const val SETTINGS_KEY_LAUNCHER_SEARCH_COMPATIBILITY = "oost_launcher_search_compatibility"
 
     // Missing feature preferences must never opt users into a Hook. Share these
     // defaults across UI snapshots, live readers, Hook fallbacks and explicit reset.
@@ -947,7 +636,6 @@ object LspConfig {
     private const val DEFAULT_AOD_PANORAMIC_SUPPORT = false
     private const val DEFAULT_AOD_SETTINGS_SWITCH = false
     private const val DEFAULT_AOD_SINGLE_CLICK_BLOCK = false
-    private const val DEFAULT_NATIVE_NOTIFICATION_BUBBLES = false
     private const val DEFAULT_SYSTEMUI_INTERNATIONAL_NETWORK_DISPLAY = false
     private const val DEFAULT_SYSTEMUI_HIDE_MOBILE_ROAMING_INDICATOR = false
     private const val DEFAULT_SYSTEMUI_HIDE_NETWORK_ACTIVITY_INDICATOR = false
@@ -976,7 +664,6 @@ object LspConfig {
     private const val DEFAULT_WALLPAPERS_RED_ONE_ENTRY = false
     private const val DEFAULT_SETTINGS_UNLOCK_REFRESH_RATE = false
     private const val DEFAULT_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE = false
-    private const val DEFAULT_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE = false
     private const val DEFAULT_GMS_REGION_RESTRICTION_BYPASS = false
     private const val DEFAULT_ESIM_REGION_RESTRICTION_BYPASS = false
     private const val DEFAULT_ESIM_CONFIRMATION_CODE_PROMPT = false
@@ -985,7 +672,6 @@ object LspConfig {
     private const val DEFAULT_MOBILE_NETWORK_HIDE_AI_LINK_BOOST = false
     private const val DEFAULT_MOBILE_NETWORK_HIDE_ROAMING_SERVICE = false
     private const val DEFAULT_MOBILE_NETWORK_HIDE_HIGH_DATA_SIM_CARD = false
-    private const val DEFAULT_MOBILE_NETWORK_HIDE_SMART_CLOUD_ACCELERATION = false
     private const val DEFAULT_MOBILE_NETWORK_HIDE_PHONE_NUMBER = false
     private const val DEFAULT_MOBILE_NETWORK_FORCE_CARRIER_OPTIONS = false
     private const val DEFAULT_APP_MARKET_REGION_RESTRICTION_BYPASS = false
@@ -1008,8 +694,6 @@ object LspConfig {
 
     data class UiSnapshot(
         val nativeNotifyIconEnabled: Boolean,
-        val nativeNotificationBubblesEnabled: Boolean,
-        val extremeRefresh165Enabled: Boolean,
         val recentTaskRadiusEnabled: Boolean,
         val recentTaskRadiusDp: Int,
         val aodEnhanceEnabled: Boolean,
@@ -1031,7 +715,6 @@ object LspConfig {
         val athenaC17SwipeUpProtectionEnabled: Boolean,
         val okGoogleHotwordCompatibilityEnabled: Boolean,
         val assistantPowerMode: Int,
-        val assistantGestureCircleEnabled: Boolean,
         val assistantGestureCircleC17Enabled: Boolean,
         val assistantNativePowerEnabled: Boolean,
         val assistantNativeCircleEnabled: Boolean,
@@ -1042,11 +725,6 @@ object LspConfig {
     internal fun readCachedUiSnapshot(prefs: SharedPreferences): UiSnapshot {
         return UiSnapshot(
             nativeNotifyIconEnabled = prefs.getBoolean(KEY_NATIVE_NOTIFY_ICON, DEFAULT_NATIVE_NOTIFY_ICON),
-            nativeNotificationBubblesEnabled = prefs.getBoolean(
-                KEY_NATIVE_NOTIFICATION_BUBBLES,
-                DEFAULT_NATIVE_NOTIFICATION_BUBBLES
-            ),
-            extremeRefresh165Enabled = prefs.getBoolean(KEY_EXTREME_REFRESH_165, false),
             recentTaskRadiusEnabled = prefs.getBoolean(KEY_RECENT_TASK_RADIUS, false),
             recentTaskRadiusDp = FeatureSliderRules.normalizeRadius(prefs.getInt(
                 KEY_RECENT_TASK_RADIUS_DP,
@@ -1128,10 +806,6 @@ object LspConfig {
                 KEY_ASSISTANT_POWER_MODE,
                 DEFAULT_ASSISTANT_POWER_MODE
             ).sanitizeAssistantPowerMode(),
-            assistantGestureCircleEnabled = prefs.getBoolean(
-                KEY_ASSISTANT_GESTURE_CIRCLE,
-                false
-            ),
             assistantGestureCircleC17Enabled = prefs.getBoolean(
                 KEY_ASSISTANT_GESTURE_CIRCLE_C17,
                 false
@@ -1150,8 +824,6 @@ object LspConfig {
     fun readSyncedUiSnapshot(context: Context): UiSnapshot {
         return UiSnapshot(
             nativeNotifyIconEnabled = isNativeNotifyIconEnabled(context),
-            nativeNotificationBubblesEnabled = isNativeNotificationBubblesEnabled(context),
-            extremeRefresh165Enabled = isExtremeRefresh165Enabled(context),
             recentTaskRadiusEnabled = isRecentTaskRadiusEnabled(context),
             recentTaskRadiusDp = getRecentTaskRadiusDp(context),
             aodEnhanceEnabled = isAodEnhanceEnabled(context),
@@ -1176,7 +848,6 @@ object LspConfig {
             athenaC17SwipeUpProtectionEnabled = isAthenaC17SwipeUpProtectionEnabled(context),
             okGoogleHotwordCompatibilityEnabled = isOkGoogleHotwordCompatibilityEnabled(context),
             assistantPowerMode = getAssistantPowerMode(context),
-            assistantGestureCircleEnabled = isAssistantGestureCircleEnabled(context),
             assistantGestureCircleC17Enabled = isAssistantGestureCircleC17Enabled(context),
             assistantNativePowerEnabled = isAssistantNativePowerEnabled(context),
             assistantNativeCircleEnabled = isAssistantNativeCircleEnabled(context),
@@ -1188,27 +859,7 @@ object LspConfig {
     }
 
     fun setNativeNotifyIconEnabled(context: Context, enabled: Boolean) {
-        if (!prefs(context).edit().putBoolean(KEY_NATIVE_NOTIFY_ICON, enabled).commitOrReport()) return
-        syncReadableState(context)
-        syncFlagState(
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_NATIVE_NOTIFY_ICON,
-            flagFilePath = FLAG_FILE_PATH_NATIVE_NOTIFY_ICON
-        )
-    }
-
-    fun isExtremeRefresh165Enabled(context: Context): Boolean {
-        return LspPreferenceStore.readBoolean(context, KEY_EXTREME_REFRESH_165, false)
-    }
-
-    fun setExtremeRefresh165Enabled(context: Context, enabled: Boolean) {
-        if (!prefs(context).edit().putBoolean(KEY_EXTREME_REFRESH_165, enabled).commitOrReport()) return
-        syncReadableState(context)
-        syncFlagState(
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_EXTREME_REFRESH_165,
-            flagFilePath = FLAG_FILE_PATH_EXTREME_REFRESH_165
-        )
+        setSyncedBooleanPreference(context, KEY_NATIVE_NOTIFY_ICON, enabled)
     }
 
     fun isRecentTaskRadiusEnabled(context: Context): Boolean {
@@ -1216,13 +867,7 @@ object LspConfig {
     }
 
     fun setRecentTaskRadiusEnabled(context: Context, enabled: Boolean) {
-        if (!prefs(context).edit().putBoolean(KEY_RECENT_TASK_RADIUS, enabled).commitOrReport()) return
-        syncReadableState(context)
-        syncFlagState(
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_RECENT_TASK_RADIUS,
-            flagFilePath = FLAG_FILE_PATH_RECENT_TASK_RADIUS
-        )
+        setSyncedBooleanPreference(context, KEY_RECENT_TASK_RADIUS, enabled)
     }
 
     fun isAodEnhanceEnabled(context: Context): Boolean {
@@ -1230,13 +875,7 @@ object LspConfig {
     }
 
     fun setAodEnhanceEnabled(context: Context, enabled: Boolean) {
-        if (!prefs(context).edit().putBoolean(KEY_AOD_ENHANCE, enabled).commitOrReport()) return
-        syncReadableState(context)
-        syncFlagState(
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_AOD_ENHANCE,
-            flagFilePath = FLAG_FILE_PATH_AOD_ENHANCE
-        )
+        setSyncedBooleanPreference(context, KEY_AOD_ENHANCE, enabled)
     }
 
     fun getAssistantPowerMode(context: Context): Int {
@@ -1247,23 +886,6 @@ object LspConfig {
         val normalized = mode.sanitizeAssistantPowerMode()
         if (!prefs(context).edit().putInt(KEY_ASSISTANT_POWER_MODE, normalized).commitOrReport()) return
         syncReadableState(context)
-        syncScalarState(
-            value = normalized.toString(),
-            settingsGlobalKey = SETTINGS_KEY_ASSISTANT_POWER_MODE
-        )
-    }
-
-    fun isAssistantGestureCircleEnabled(context: Context): Boolean {
-        return LspPreferenceStore.readBoolean(context, KEY_ASSISTANT_GESTURE_CIRCLE, false)
-    }
-
-    fun setAssistantGestureCircleEnabled(context: Context, enabled: Boolean) {
-        if (!prefs(context).edit().putBoolean(KEY_ASSISTANT_GESTURE_CIRCLE, enabled).commitOrReport()) return
-        syncReadableState(context)
-        syncScalarState(
-            value = if (enabled) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_ASSISTANT_GESTURE_CIRCLE
-        )
     }
 
     fun isAssistantGestureCircleC17Enabled(context: Context): Boolean {
@@ -1271,12 +893,7 @@ object LspConfig {
     }
 
     fun setAssistantGestureCircleC17Enabled(context: Context, enabled: Boolean) {
-        if (!prefs(context).edit().putBoolean(KEY_ASSISTANT_GESTURE_CIRCLE_C17, enabled).commitOrReport()) return
-        syncReadableState(context)
-        syncScalarState(
-            value = if (enabled) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_ASSISTANT_GESTURE_CIRCLE_C17
-        )
+        setSyncedBooleanPreference(context, KEY_ASSISTANT_GESTURE_CIRCLE_C17, enabled)
     }
 
     fun isAssistantNativePowerEnabled(context: Context): Boolean {
@@ -1284,12 +901,7 @@ object LspConfig {
     }
 
     fun setAssistantNativePowerEnabled(context: Context, enabled: Boolean) {
-        if (!prefs(context).edit().putBoolean(KEY_ASSISTANT_NATIVE_POWER, enabled).commitOrReport()) return
-        syncReadableState(context)
-        syncScalarState(
-            value = if (enabled) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_ASSISTANT_NATIVE_POWER,
-        )
+        setSyncedBooleanPreference(context, KEY_ASSISTANT_NATIVE_POWER, enabled)
     }
 
     fun isAssistantInternationalPowerChordEnabled(context: Context): Boolean {
@@ -1297,14 +909,7 @@ object LspConfig {
     }
 
     fun setAssistantInternationalPowerChordEnabled(context: Context, enabled: Boolean) {
-        if (!prefs(context).edit()
-            .putBoolean(KEY_ASSISTANT_INTERNATIONAL_POWER_CHORD, enabled)
-            .commitOrReport()) return
-        syncReadableState(context)
-        syncScalarState(
-            value = if (enabled) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_ASSISTANT_INTERNATIONAL_POWER_CHORD,
-        )
+        setSyncedBooleanPreference(context, KEY_ASSISTANT_INTERNATIONAL_POWER_CHORD, enabled)
     }
 
     fun isAssistantNativeCircleEnabled(context: Context): Boolean {
@@ -1312,12 +917,7 @@ object LspConfig {
     }
 
     fun setAssistantNativeCircleEnabled(context: Context, enabled: Boolean) {
-        if (!prefs(context).edit().putBoolean(KEY_ASSISTANT_NATIVE_CIRCLE, enabled).commitOrReport()) return
-        syncReadableState(context)
-        syncScalarState(
-            value = if (enabled) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_ASSISTANT_NATIVE_CIRCLE,
-        )
+        setSyncedBooleanPreference(context, KEY_ASSISTANT_NATIVE_CIRCLE, enabled)
     }
 
     fun getRecentTaskRadiusDp(context: Context): Int {
@@ -1330,10 +930,6 @@ object LspConfig {
         val normalized = FeatureSliderRules.normalizeRadius(value)
         if (!prefs(context).edit().putInt(KEY_RECENT_TASK_RADIUS_DP, normalized).commitOrReport()) return
         syncReadableState(context)
-        syncScalarState(
-            value = normalized.toString(),
-            settingsGlobalKey = SETTINGS_KEY_RECENT_TASK_RADIUS_DP
-        )
     }
 
     fun getAodInitDarkBrightness(context: Context): Int {
@@ -1346,10 +942,6 @@ object LspConfig {
         val normalized = FeatureSliderRules.normalizeBrightness(value)
         if (!prefs(context).edit().putInt(KEY_AOD_INIT_DARK_BRIGHTNESS, normalized).commitOrReport()) return
         syncReadableState(context)
-        syncScalarState(
-            value = normalized.toString(),
-            settingsGlobalKey = SETTINGS_KEY_AOD_INIT_DARK_BRIGHTNESS
-        )
     }
 
     fun getAodInitBrightBrightness(context: Context): Int {
@@ -1362,10 +954,6 @@ object LspConfig {
         val normalized = FeatureSliderRules.normalizeBrightness(value)
         if (!prefs(context).edit().putInt(KEY_AOD_INIT_BRIGHT_BRIGHTNESS, normalized).commitOrReport()) return
         syncReadableState(context)
-        syncScalarState(
-            value = normalized.toString(),
-            settingsGlobalKey = SETTINGS_KEY_AOD_INIT_BRIGHT_BRIGHTNESS
-        )
     }
 
     fun getAodRunningBrightnessMultiplier(context: Context): Float {
@@ -1381,10 +969,6 @@ object LspConfig {
         val normalized = FeatureSliderRules.normalizeMultiplier(value)
         if (!prefs(context).edit().putFloat(KEY_AOD_RUNNING_BRIGHTNESS_MULTIPLIER, normalized).commitOrReport()) return
         syncReadableState(context)
-        syncScalarState(
-            value = normalized.toString(),
-            settingsGlobalKey = SETTINGS_KEY_AOD_RUNNING_BRIGHTNESS_MULTIPLIER
-        )
     }
 
     fun isAodAllDayUnlockEnabled(context: Context): Boolean {
@@ -1401,14 +985,6 @@ object LspConfig {
                 .commitOrReport()
         ) return
         syncReadableState(context)
-        syncScalarState(
-            value = if (enabled) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_AOD_PANORAMIC_SUPPORT
-        )
-        syncScalarState(
-            value = if (enabled) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_AOD_SETTINGS_SWITCH
-        )
     }
 
     fun isAodSingleClickBlockEnabled(context: Context): Boolean {
@@ -1416,26 +992,7 @@ object LspConfig {
     }
 
     fun setAodSingleClickBlockEnabled(context: Context, enabled: Boolean) {
-        if (!prefs(context).edit().putBoolean(KEY_AOD_SINGLE_CLICK_BLOCK, enabled).commitOrReport()) return
-        syncReadableState(context)
-        syncScalarState(
-            value = if (enabled) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_AOD_SINGLE_CLICK_BLOCK
-        )
-    }
-
-    fun isNativeNotificationBubblesEnabled(context: Context): Boolean {
-        return LspPreferenceStore.readBoolean(context, KEY_NATIVE_NOTIFICATION_BUBBLES, DEFAULT_NATIVE_NOTIFICATION_BUBBLES)
-    }
-
-    fun setNativeNotificationBubblesEnabled(context: Context, enabled: Boolean) {
-        if (!prefs(context).edit().putBoolean(KEY_NATIVE_NOTIFICATION_BUBBLES, enabled).commitOrReport()) return
-        syncReadableState(context)
-        syncFlagState(
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_NATIVE_NOTIFICATION_BUBBLES,
-            flagFilePath = FLAG_FILE_PATH_NATIVE_NOTIFICATION_BUBBLES
-        )
+        setSyncedBooleanPreference(context, KEY_AOD_SINGLE_CLICK_BLOCK, enabled)
     }
 
     fun isSystemUiInternationalNetworkDisplayEnabled(context: Context): Boolean {
@@ -1443,12 +1000,7 @@ object LspConfig {
     }
 
     fun setSystemUiInternationalNetworkDisplayEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SYSTEMUI_INTERNATIONAL_NETWORK_DISPLAY,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_INTERNATIONAL_NETWORK_DISPLAY
-        )
+        setSyncedBooleanPreference(context, KEY_SYSTEMUI_INTERNATIONAL_NETWORK_DISPLAY, enabled)
     }
 
     fun isSystemUiHideMobileRoamingIndicatorEnabled(context: Context): Boolean {
@@ -1456,12 +1008,7 @@ object LspConfig {
     }
 
     fun setSystemUiHideMobileRoamingIndicatorEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SYSTEMUI_HIDE_MOBILE_ROAMING_INDICATOR,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_HIDE_MOBILE_ROAMING_INDICATOR
-        )
+        setSyncedBooleanPreference(context, KEY_SYSTEMUI_HIDE_MOBILE_ROAMING_INDICATOR, enabled)
     }
 
     fun isSystemUiHideNetworkActivityIndicatorEnabled(context: Context): Boolean {
@@ -1469,12 +1016,7 @@ object LspConfig {
     }
 
     fun setSystemUiHideNetworkActivityIndicatorEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SYSTEMUI_HIDE_NETWORK_ACTIVITY_INDICATOR,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_HIDE_NETWORK_ACTIVITY_INDICATOR,
-        )
+        setSyncedBooleanPreference(context, KEY_SYSTEMUI_HIDE_NETWORK_ACTIVITY_INDICATOR, enabled)
     }
 
     fun isSystemUiNativePowerMenuEnabled(context: Context): Boolean {
@@ -1482,27 +1024,15 @@ object LspConfig {
     }
 
     fun setSystemUiNativePowerMenuEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SYSTEMUI_NATIVE_POWER_MENU,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_NATIVE_POWER_MENU,
-        )
+        setSyncedBooleanPreference(context, KEY_SYSTEMUI_NATIVE_POWER_MENU, enabled)
     }
-
-
 
     fun isSystemUiInternationalNotificationStyleEnabled(context: Context): Boolean {
         return LspPreferenceStore.readBoolean(context, KEY_SYSTEMUI_INTERNATIONAL_NOTIFICATION_STYLE, DEFAULT_SYSTEMUI_INTERNATIONAL_NOTIFICATION_STYLE)
     }
 
     fun setSystemUiInternationalNotificationStyleEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SYSTEMUI_INTERNATIONAL_NOTIFICATION_STYLE,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_INTERNATIONAL_NOTIFICATION_STYLE
-        )
+        setSyncedBooleanPreference(context, KEY_SYSTEMUI_INTERNATIONAL_NOTIFICATION_STYLE, enabled)
     }
 
     fun isSystemUiForceTonalSpotEnabled(context: Context): Boolean {
@@ -1510,12 +1040,7 @@ object LspConfig {
     }
 
     fun setSystemUiForceTonalSpotEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SYSTEMUI_FORCE_TONAL_SPOT,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_FORCE_TONAL_SPOT,
-        )
+        setSyncedBooleanPreference(context, KEY_SYSTEMUI_FORCE_TONAL_SPOT, enabled)
     }
 
     fun getSystemUiMonetColorSpecMode(context: Context): Int {
@@ -1526,10 +1051,6 @@ object LspConfig {
         val normalized = mode.sanitizeSystemUiMonetColorSpecMode()
         if (!prefs(context).edit().putInt(KEY_SYSTEMUI_MONET_COLOR_SPEC_MODE, normalized).commitOrReport()) return
         syncReadableState(context)
-        syncScalarState(
-            value = normalized.toString(),
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_MONET_COLOR_SPEC_MODE,
-        )
     }
 
     fun isSystemUiHideQsEditEnabled(context: Context): Boolean {
@@ -1537,12 +1058,7 @@ object LspConfig {
     }
 
     fun setSystemUiHideQsEditEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SYSTEMUI_HIDE_QS_EDIT,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_HIDE_QS_EDIT
-        )
+        setSyncedBooleanPreference(context, KEY_SYSTEMUI_HIDE_QS_EDIT, enabled)
     }
 
     fun isSystemUiHideQsSettingsEnabled(context: Context): Boolean {
@@ -1550,12 +1066,7 @@ object LspConfig {
     }
 
     fun setSystemUiHideQsSettingsEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SYSTEMUI_HIDE_QS_SETTINGS,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_HIDE_QS_SETTINGS
-        )
+        setSyncedBooleanPreference(context, KEY_SYSTEMUI_HIDE_QS_SETTINGS, enabled)
     }
 
     fun isSystemUiHideQsTopCarrierEnabled(context: Context): Boolean {
@@ -1563,12 +1074,7 @@ object LspConfig {
     }
 
     fun setSystemUiHideQsTopCarrierEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SYSTEMUI_HIDE_QS_TOP_CARRIER,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_HIDE_QS_TOP_CARRIER
-        )
+        setSyncedBooleanPreference(context, KEY_SYSTEMUI_HIDE_QS_TOP_CARRIER, enabled)
     }
 
     fun isSystemUiHideQsMoreEnabled(context: Context): Boolean {
@@ -1576,12 +1082,7 @@ object LspConfig {
     }
 
     fun setSystemUiHideQsMoreEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SYSTEMUI_HIDE_QS_MORE,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_HIDE_QS_MORE
-        )
+        setSyncedBooleanPreference(context, KEY_SYSTEMUI_HIDE_QS_MORE, enabled)
     }
 
     fun isSystemUiForceNativeClipboardOverlayEnabled(context: Context): Boolean {
@@ -1589,12 +1090,7 @@ object LspConfig {
     }
 
     fun setSystemUiForceNativeClipboardOverlayEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SYSTEMUI_FORCE_NATIVE_CLIPBOARD_OVERLAY,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_FORCE_NATIVE_CLIPBOARD_OVERLAY
-        )
+        setSyncedBooleanPreference(context, KEY_SYSTEMUI_FORCE_NATIVE_CLIPBOARD_OVERLAY, enabled)
     }
 
     fun isSettingsInternationalEnabled(context: Context): Boolean {
@@ -1602,12 +1098,7 @@ object LspConfig {
     }
 
     fun setSettingsInternationalEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SETTINGS_INTERNATIONAL,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_INTERNATIONAL
-        )
+        setSyncedBooleanPreference(context, KEY_SETTINGS_INTERNATIONAL, enabled)
     }
 
     fun isSettingsForceAppAutoStartEnabled(context: Context): Boolean {
@@ -1615,12 +1106,7 @@ object LspConfig {
     }
 
     fun setSettingsForceAppAutoStartEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SETTINGS_FORCE_APP_AUTO_START,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_FORCE_APP_AUTO_START
-        )
+        setSyncedBooleanPreference(context, KEY_SETTINGS_FORCE_APP_AUTO_START, enabled)
     }
 
     fun isSettingsInternationalWalletEnabled(context: Context): Boolean {
@@ -1628,12 +1114,7 @@ object LspConfig {
     }
 
     fun setSettingsInternationalWalletEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SETTINGS_INTERNATIONAL_WALLET,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_INTERNATIONAL_WALLET
-        )
+        setSyncedBooleanPreference(context, KEY_SETTINGS_INTERNATIONAL_WALLET, enabled)
     }
 
     fun isSettingsRestoreDomesticAboutDeviceEnabled(context: Context): Boolean {
@@ -1645,43 +1126,23 @@ object LspConfig {
     }
 
     fun setSettingsRestoreDomesticAboutDeviceEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SETTINGS_RESTORE_DOMESTIC_ABOUT_DEVICE,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_RESTORE_DOMESTIC_ABOUT_DEVICE,
-        )
+        setSyncedBooleanPreference(context, KEY_SETTINGS_RESTORE_DOMESTIC_ABOUT_DEVICE, enabled)
     }
 
     fun setSettingsRestoreDomesticAuxiliaryFunctionsEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SETTINGS_RESTORE_DOMESTIC_AUXILIARY_FUNCTIONS,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_RESTORE_DOMESTIC_AUXILIARY_FUNCTIONS,
-        )
+        setSyncedBooleanPreference(context, KEY_SETTINGS_RESTORE_DOMESTIC_AUXILIARY_FUNCTIONS, enabled)
     }
 
     fun isSettingsSkipSpecialPermissionRiskConfirmEnabled(context: Context): Boolean = LspPreferenceStore.readBoolean(context, KEY_SETTINGS_SKIP_SPECIAL_PERMISSION_RISK_CONFIRM, DEFAULT_SETTINGS_SKIP_SPECIAL_PERMISSION_RISK_CONFIRM)
 
     fun setSettingsSkipSpecialPermissionRiskConfirmEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SETTINGS_SKIP_SPECIAL_PERMISSION_RISK_CONFIRM,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_SKIP_SPECIAL_PERMISSION_RISK_CONFIRM,
-        )
+        setSyncedBooleanPreference(context, KEY_SETTINGS_SKIP_SPECIAL_PERMISSION_RISK_CONFIRM, enabled)
     }
 
     fun isSettingsRestoreAppOpenButtonEnabled(context: Context): Boolean = LspPreferenceStore.readBoolean(context, KEY_SETTINGS_RESTORE_APP_OPEN_BUTTON, DEFAULT_SETTINGS_RESTORE_APP_OPEN_BUTTON)
 
     fun setSettingsRestoreAppOpenButtonEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SETTINGS_RESTORE_APP_OPEN_BUTTON,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_RESTORE_APP_OPEN_BUTTON,
-        )
+        setSyncedBooleanPreference(context, KEY_SETTINGS_RESTORE_APP_OPEN_BUTTON, enabled)
     }
 
     fun isSettingsC15AboutLayoutEnabled(context: Context): Boolean {
@@ -1689,23 +1150,13 @@ object LspConfig {
     }
 
     fun setSettingsC15AboutLayoutEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SETTINGS_C15_ABOUT_LAYOUT,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_C15_ABOUT_LAYOUT,
-        )
+        setSyncedBooleanPreference(context, KEY_SETTINGS_C15_ABOUT_LAYOUT, enabled)
     }
 
     fun isWallpapersRedOneEntryEnabled(context: Context): Boolean = LspPreferenceStore.readBoolean(context, KEY_WALLPAPERS_RED_ONE_ENTRY, DEFAULT_WALLPAPERS_RED_ONE_ENTRY)
 
     fun setWallpapersRedOneEntryEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_WALLPAPERS_RED_ONE_ENTRY,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_WALLPAPERS_RED_ONE_ENTRY,
-        )
+        setSyncedBooleanPreference(context, KEY_WALLPAPERS_RED_ONE_ENTRY, enabled)
     }
 
     fun isSettingsRefreshRateUnlocked(context: Context): Boolean {
@@ -1734,7 +1185,7 @@ object LspConfig {
         } else null
         if (!prefs(context).edit().putBoolean(KEY_SETTINGS_UNLOCK_REFRESH_RATE, enabled).commitOrReport()) return
         syncReadableState(context)
-        syncRefreshRateUnlockMirrors(enabled)
+        if (!syncRefreshRateSettings(context)) return
         // Do this only on an actual off -> on transition, never at boot synchronization or
         // while disabling. Later 90/120/extreme selections remain exclusively OEM menu actions.
         if (initialization != null && isSettingsRefreshRateUnlocked(context)) {
@@ -1748,39 +1199,45 @@ object LspConfig {
         }
     }
 
-    private fun syncRefreshRateUnlockMirrors(enabled: Boolean) {
-        val value = if (enabled) "1" else "0"
-        syncScalarState(
-            value = value,
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_UNLOCK_REFRESH_RATE,
-        )
-    }
-
-    fun isSettingsForceGlobalExtremeRefreshRateEnabled(context: Context): Boolean =
-        LspPreferenceStore.readBoolean(context, KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE,
-            DEFAULT_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE)
-
-    /** Separate from the 165 Hz menu unlock: applies the chosen extreme rate to every ordinary app. */
-    fun setSettingsForceGlobalExtremeRefreshRateEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE,
-        )
+    // Only these switches still have Settings.Global observers in system_server.
+    // An absent row already means off. Never materialize default values at startup.
+    private fun syncRefreshRateSettings(context: Context): Boolean {
+        val unlocked = isSettingsRefreshRateUnlocked(context)
+        val fixed = isSettingsDisableAdaptiveRefreshRateEnabled(context)
+        val commands = buildList {
+            fun update(key: String, enabled: Boolean, existingOnly: Boolean = false) {
+                val value = if (enabled) "1" else "0"
+                val current = runCatching { Settings.Global.getString(context.contentResolver, key) }
+                if (current.isSuccess) {
+                    val saved = current.getOrNull()
+                    if (saved == value || (saved == null && (!enabled || existingOnly))) return
+                    add("settings put global $key $value")
+                } else {
+                    // Some ROMs allow only shell to read custom global settings.
+                    val skip = if (!enabled || existingOnly) "null|$value" else value
+                    add(
+                        "saved=\$(settings get global $key) || exit 1\n" +
+                            "case \"\$saved\" in $skip) ;; null|0|1) settings put global $key $value ;; *) exit 1 ;; esac"
+                    )
+                }
+            }
+            update(SETTINGS_KEY_SETTINGS_UNLOCK_REFRESH_RATE, unlocked)
+            update(SettingsFixedRefreshRateRules.TOGGLE_KEY, fixed)
+            // A previous system_server generation can still be observing this row during upgrade.
+            update(SETTINGS_KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE, unlocked, existingOnly = true)
+        }
+        return executeSyncCommands("refresh-rate settings", commands)
     }
 
     fun isSettingsDisableAdaptiveRefreshRateEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE,
             DEFAULT_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE)
 
+    @Synchronized
     fun setSettingsDisableAdaptiveRefreshRateEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE,
-        )
+        if (!prefs(context).edit().putBoolean(KEY_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE, enabled).commitOrReport()) return
+        syncReadableState(context)
+        syncRefreshRateSettings(context)
     }
 
     fun isSettingsRestoreSmartLockEnabled(context: Context): Boolean {
@@ -1788,12 +1245,7 @@ object LspConfig {
     }
 
     fun setSettingsRestoreSmartLockEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SETTINGS_RESTORE_SMART_LOCK,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_RESTORE_SMART_LOCK,
-        )
+        setSyncedBooleanPreference(context, KEY_SETTINGS_RESTORE_SMART_LOCK, enabled)
     }
 
     fun isSettingsForceGoogleEntryEnabled(context: Context): Boolean {
@@ -1801,12 +1253,7 @@ object LspConfig {
     }
 
     fun setSettingsForceGoogleEntryEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_SETTINGS_FORCE_GOOGLE_ENTRY,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_FORCE_GOOGLE_ENTRY
-        )
+        setSyncedBooleanPreference(context, KEY_SETTINGS_FORCE_GOOGLE_ENTRY, enabled)
     }
 
     fun isGmsRegionRestrictionBypassEnabled(context: Context): Boolean {
@@ -1814,12 +1261,7 @@ object LspConfig {
     }
 
     fun setGmsRegionRestrictionBypassEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_GMS_REGION_RESTRICTION_BYPASS,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_GMS_REGION_RESTRICTION_BYPASS,
-        )
+        setSyncedBooleanPreference(context, KEY_GMS_REGION_RESTRICTION_BYPASS, enabled)
     }
 
     fun isEsimRegionRestrictionBypassEnabled(context: Context): Boolean {
@@ -1835,12 +1277,7 @@ object LspConfig {
         val effectiveEnabled = enabled && (
             hiddenOverrideEnabled || !isEsimRegionRestrictionCountryRestricted(context)
         )
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_ESIM_REGION_RESTRICTION_BYPASS,
-            enabled = effectiveEnabled,
-            settingsGlobalKey = SETTINGS_KEY_ESIM_REGION_RESTRICTION_BYPASS,
-        )
+        setSyncedBooleanPreference(context, KEY_ESIM_REGION_RESTRICTION_BYPASS, effectiveEnabled)
     }
 
     fun isEsimRegionRestrictionBypassAvailable(context: Context): Boolean {
@@ -1857,23 +1294,13 @@ object LspConfig {
     }
 
     fun setEsimRegionRestrictionOverrideEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_ESIM_REGION_RESTRICTION_OVERRIDE,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_ESIM_REGION_RESTRICTION_OVERRIDE,
-        )
+        setSyncedBooleanPreference(context, KEY_ESIM_REGION_RESTRICTION_OVERRIDE, enabled)
     }
 
     fun setEsimRegionRestrictionHiddenOverride(context: Context, enabled: Boolean) {
         if (enabled) {
             setEsimRegionRestrictionOverrideEnabled(context, true)
-            setSyncedBooleanPreference(
-                context = context,
-                prefsKey = KEY_ESIM_REGION_RESTRICTION_BYPASS,
-                enabled = true,
-                settingsGlobalKey = SETTINGS_KEY_ESIM_REGION_RESTRICTION_BYPASS,
-            )
+            setSyncedBooleanPreference(context, KEY_ESIM_REGION_RESTRICTION_BYPASS, true)
         } else {
             setEsimRegionRestrictionBypassEnabled(context, false)
             setEsimRegionRestrictionOverrideEnabled(context, false)
@@ -1885,12 +1312,7 @@ object LspConfig {
     }
 
     fun setEsimConfirmationCodePromptEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_ESIM_CONFIRMATION_CODE_PROMPT,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_ESIM_CONFIRMATION_CODE_PROMPT,
-        )
+        setSyncedBooleanPreference(context, KEY_ESIM_CONFIRMATION_CODE_PROMPT, enabled)
     }
 
     fun isEsimProfileLimitBypassEnabled(context: Context): Boolean {
@@ -1899,111 +1321,56 @@ object LspConfig {
 
     fun setEsimProfileLimitBypassEnabled(context: Context, enabled: Boolean) {
         if (enabled) LspFrameworkService.requestScopes(setOf("com.oplus.euicc", "com.android.phone"))
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_ESIM_PROFILE_LIMIT_BYPASS,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_ESIM_PROFILE_LIMIT_BYPASS,
-        )
+        setSyncedBooleanPreference(context, KEY_ESIM_PROFILE_LIMIT_BYPASS, enabled)
     }
 
     fun isMobileNetworkHideAiLinkBoostEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_MOBILE_NETWORK_HIDE_AI_LINK_BOOST, DEFAULT_MOBILE_NETWORK_HIDE_AI_LINK_BOOST)
 
     fun setMobileNetworkHideAiLinkBoostEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_MOBILE_NETWORK_HIDE_AI_LINK_BOOST,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_MOBILE_NETWORK_HIDE_AI_LINK_BOOST,
-        )
+        setSyncedBooleanPreference(context, KEY_MOBILE_NETWORK_HIDE_AI_LINK_BOOST, enabled)
     }
 
     fun isMobileNetworkHideRoamingServiceEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_MOBILE_NETWORK_HIDE_ROAMING_SERVICE, DEFAULT_MOBILE_NETWORK_HIDE_ROAMING_SERVICE)
 
     fun setMobileNetworkHideRoamingServiceEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_MOBILE_NETWORK_HIDE_ROAMING_SERVICE,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_MOBILE_NETWORK_HIDE_ROAMING_SERVICE,
-        )
+        setSyncedBooleanPreference(context, KEY_MOBILE_NETWORK_HIDE_ROAMING_SERVICE, enabled)
     }
 
     fun isMobileNetworkHideHighDataSimCardEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_MOBILE_NETWORK_HIDE_HIGH_DATA_SIM_CARD, DEFAULT_MOBILE_NETWORK_HIDE_HIGH_DATA_SIM_CARD)
 
     fun setMobileNetworkHideHighDataSimCardEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_MOBILE_NETWORK_HIDE_HIGH_DATA_SIM_CARD,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_MOBILE_NETWORK_HIDE_HIGH_DATA_SIM_CARD,
-        )
-    }
-
-    fun isMobileNetworkHideSmartCloudAccelerationEnabled(context: Context): Boolean =
-        LspPreferenceStore.readBoolean(context, KEY_MOBILE_NETWORK_HIDE_SMART_CLOUD_ACCELERATION, DEFAULT_MOBILE_NETWORK_HIDE_SMART_CLOUD_ACCELERATION)
-
-    fun setMobileNetworkHideSmartCloudAccelerationEnabled(
-        context: Context,
-        enabled: Boolean,
-    ) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_MOBILE_NETWORK_HIDE_SMART_CLOUD_ACCELERATION,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_MOBILE_NETWORK_HIDE_SMART_CLOUD_ACCELERATION,
-        )
+        setSyncedBooleanPreference(context, KEY_MOBILE_NETWORK_HIDE_HIGH_DATA_SIM_CARD, enabled)
     }
 
     fun isMobileNetworkHidePhoneNumberEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_MOBILE_NETWORK_HIDE_PHONE_NUMBER, DEFAULT_MOBILE_NETWORK_HIDE_PHONE_NUMBER)
 
     fun setMobileNetworkHidePhoneNumberEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_MOBILE_NETWORK_HIDE_PHONE_NUMBER,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_MOBILE_NETWORK_HIDE_PHONE_NUMBER,
-        )
+        setSyncedBooleanPreference(context, KEY_MOBILE_NETWORK_HIDE_PHONE_NUMBER, enabled)
     }
 
     fun isMobileNetworkForceCarrierOptionsEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_MOBILE_NETWORK_FORCE_CARRIER_OPTIONS, DEFAULT_MOBILE_NETWORK_FORCE_CARRIER_OPTIONS)
 
     fun setMobileNetworkForceCarrierOptionsEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_MOBILE_NETWORK_FORCE_CARRIER_OPTIONS,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_MOBILE_NETWORK_FORCE_CARRIER_OPTIONS,
-        )
+        setSyncedBooleanPreference(context, KEY_MOBILE_NETWORK_FORCE_CARRIER_OPTIONS, enabled)
     }
 
     fun isAppMarketRegionRestrictionBypassEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_APP_MARKET_REGION_RESTRICTION_BYPASS, DEFAULT_APP_MARKET_REGION_RESTRICTION_BYPASS)
 
     fun setAppMarketRegionRestrictionBypassEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_APP_MARKET_REGION_RESTRICTION_BYPASS,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_APP_MARKET_REGION_RESTRICTION_BYPASS,
-        )
+        setSyncedBooleanPreference(context, KEY_APP_MARKET_REGION_RESTRICTION_BYPASS, enabled)
     }
 
     fun isAppMarketRemoveSplashRecommendationsEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_APP_MARKET_REMOVE_SPLASH_RECOMMENDATIONS, DEFAULT_APP_MARKET_REMOVE_SPLASH_RECOMMENDATIONS)
 
     fun setAppMarketRemoveSplashRecommendationsEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_APP_MARKET_REMOVE_SPLASH_RECOMMENDATIONS,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_APP_MARKET_REMOVE_SPLASH_RECOMMENDATIONS,
-        )
+        setSyncedBooleanPreference(context, KEY_APP_MARKET_REMOVE_SPLASH_RECOMMENDATIONS, enabled)
     }
 
     fun isAppMarketRemoveUpdateDownloadRecommendationsEnabled(context: Context): Boolean =
@@ -2013,24 +1380,14 @@ object LspConfig {
         context: Context,
         enabled: Boolean,
     ) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_APP_MARKET_REMOVE_UPDATE_DOWNLOAD_RECOMMENDATIONS,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_APP_MARKET_REMOVE_UPDATE_DOWNLOAD_RECOMMENDATIONS,
-        )
+        setSyncedBooleanPreference(context, KEY_APP_MARKET_REMOVE_UPDATE_DOWNLOAD_RECOMMENDATIONS, enabled)
     }
 
     fun isAppMarketRemoveMineRecommendationsEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_APP_MARKET_REMOVE_MINE_RECOMMENDATIONS, DEFAULT_APP_MARKET_REMOVE_MINE_RECOMMENDATIONS)
 
     fun setAppMarketRemoveMineRecommendationsEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_APP_MARKET_REMOVE_MINE_RECOMMENDATIONS,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_APP_MARKET_REMOVE_MINE_RECOMMENDATIONS,
-        )
+        setSyncedBooleanPreference(context, KEY_APP_MARKET_REMOVE_MINE_RECOMMENDATIONS, enabled)
     }
 
     fun isAppMarketHideSearchHomeRecommendationsEnabled(context: Context): Boolean =
@@ -2040,12 +1397,7 @@ object LspConfig {
         context: Context,
         enabled: Boolean,
     ) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_APP_MARKET_HIDE_SEARCH_HOME_RECOMMENDATIONS,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_APP_MARKET_HIDE_SEARCH_HOME_RECOMMENDATIONS,
-        )
+        setSyncedBooleanPreference(context, KEY_APP_MARKET_HIDE_SEARCH_HOME_RECOMMENDATIONS, enabled)
     }
 
     fun isAppMarketHideSearchResultRecommendationsEnabled(context: Context): Boolean =
@@ -2055,24 +1407,14 @@ object LspConfig {
         context: Context,
         enabled: Boolean,
     ) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_APP_MARKET_HIDE_SEARCH_RESULT_RECOMMENDATIONS,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_APP_MARKET_HIDE_SEARCH_RESULT_RECOMMENDATIONS,
-        )
+        setSyncedBooleanPreference(context, KEY_APP_MARKET_HIDE_SEARCH_RESULT_RECOMMENDATIONS, enabled)
     }
 
     fun isAppMarketHideDetailRecommendationsEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_APP_MARKET_HIDE_DETAIL_RECOMMENDATIONS, DEFAULT_APP_MARKET_HIDE_DETAIL_RECOMMENDATIONS)
 
     fun setAppMarketHideDetailRecommendationsEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_APP_MARKET_HIDE_DETAIL_RECOMMENDATIONS,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_APP_MARKET_HIDE_DETAIL_RECOMMENDATIONS,
-        )
+        setSyncedBooleanPreference(context, KEY_APP_MARKET_HIDE_DETAIL_RECOMMENDATIONS, enabled)
     }
 
     /** Unified UI state backed by the existing per-surface switches for hook compatibility. */
@@ -2098,12 +1440,7 @@ object LspConfig {
     }
 
     fun setAthenaC17SwipeUpProtectionEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_ATHENA_C17_SWIPE_UP_PROTECTION,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_ATHENA_C17_SWIPE_UP_PROTECTION,
-        )
+        setSyncedBooleanPreference(context, KEY_ATHENA_C17_SWIPE_UP_PROTECTION, enabled)
     }
 
     fun isOkGoogleHotwordCompatibilityEnabled(context: Context): Boolean {
@@ -2111,12 +1448,7 @@ object LspConfig {
     }
 
     fun setOkGoogleHotwordCompatibilityEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_OK_GOOGLE_HOTWORD_COMPATIBILITY,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_OK_GOOGLE_HOTWORD_COMPATIBILITY,
-        )
+        setSyncedBooleanPreference(context, KEY_OK_GOOGLE_HOTWORD_COMPATIBILITY, enabled)
     }
 
     fun isLauncherHideWidgetLabelsEnabled(context: Context): Boolean {
@@ -2124,12 +1456,7 @@ object LspConfig {
     }
 
     fun setLauncherHideWidgetLabelsEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_LAUNCHER_HIDE_WIDGET_LABELS,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_LAUNCHER_HIDE_WIDGET_LABELS,
-        )
+        setSyncedBooleanPreference(context, KEY_LAUNCHER_HIDE_WIDGET_LABELS, enabled)
     }
 
     fun getLauncherSearchBarMode(context: Context): Int {
@@ -2149,22 +1476,13 @@ object LspConfig {
         val normalized = mode.sanitizeLauncherSearchBarMode()
         if (!prefs(context).edit().putInt(KEY_LAUNCHER_SEARCH_BAR_MODE, normalized).commitOrReport()) return
         syncReadableState(context)
-        syncScalarState(
-            value = normalized.toString(),
-            settingsGlobalKey = SETTINGS_KEY_LAUNCHER_SEARCH_BAR_MODE,
-        )
     }
 
     fun isLauncherSearchCompatibilityEnabled(context: Context): Boolean =
         LspPreferenceStore.readBoolean(context, KEY_LAUNCHER_SEARCH_COMPATIBILITY, false)
 
     fun setLauncherSearchCompatibilityEnabled(context: Context, enabled: Boolean) {
-        setSyncedBooleanPreference(
-            context = context,
-            prefsKey = KEY_LAUNCHER_SEARCH_COMPATIBILITY,
-            enabled = enabled,
-            settingsGlobalKey = SETTINGS_KEY_LAUNCHER_SEARCH_COMPATIBILITY,
-        )
+        setSyncedBooleanPreference(context, KEY_LAUNCHER_SEARCH_COMPATIBILITY, enabled)
     }
 
     @Synchronized
@@ -2174,731 +1492,217 @@ object LspConfig {
             "Failed to clear $PREFS_NAME"
         }
 
-        val batchedCommands = mutableListOf<String>()
-        syncCommandBatch.set(batchedCommands)
-        try {
-            SideKeySettings.save(context, false, SideKeyConfig())
-            setImmersiveNavigationEnabled(context, false)
-            setNavigationHandleCustomLengthEnabled(context, false)
-            setNavigationHandleLengthDp(context, ImmersiveNavigationRules.SYSTEM_DEFAULT)
-            setNavigationHandleOpacity(context, ImmersiveNavigationRules.SYSTEM_DEFAULT)
-            setNavigationHandleAutoHideEnabled(context, false)
-            setSettingsTitleCollapsedEnabled(context, false)
-            CouiDividerSettings.setEnabled(context, false)
-            SoftLightGlassSettings.setEnabled(context, false)
-            SettingsAppearanceSettings.setEnabled(context, SettingsAppearanceSettings.TITLE_LOCK, false)
-            CameraGallerySettings.set(context, false)
-            NativeFiveGaSettings.setEnabled(context, false)
-            ScreenTranslationSettings.keys.forEach { ScreenTranslationSettings.set(context, it, false) }
-            SmartSidebarSettings.keys.forEach { SmartSidebarSettings.set(context, it, false) }
-            InstallerCleanupSettings.reset(context)
-            SettingsAppearanceSettings.setEnabled(context, SettingsAppearanceSettings.ACCOUNT_SIZE, false)
-            SettingsAppearanceSettings.setPercent(context, SettingsAppearanceSettings.DEFAULT_PERCENT)
-            setSettingsAppInfoCardEnabled(context, false)
-            setSystemRootDetectionBlocked(context, false)
-            setExpressNoMiniProgramEnabled(context, false)
-            setFluidCloudBatteryEnabled(context, false)
-            setFluidCloudMaterialEnabled(context, false)
-            FluidCloudRecentsSettings.setEnabled(context, false)
-            StatusBarKeepSettings.setEnabled(context, false)
-            setRoundNotificationClearButtonEnabled(context, false)
-            setAospBackPanelEnabled(context, false)
-            BackGestureSettings.reset(context)
-            AospVolumeSettings.reset(context)
-            VolumeSafetyWarningSettings.set(context, false)
-            ScreenCaptureSettings.set(context, false)
-            LargeNetworkTypeSettings.set(context, false)
-            LargeNetworkTypeSettings.setSystemFont(context, false)
-            LargeNetworkTypeSettings.setBold(context, false)
-            LargeNetworkTypeSettings.setArtwork(context, false)
-            LargeNetworkTypeSettings.setLte(context, false)
-            LargeNetworkTypeSettings.setPosition(context, LargeNetworkPositionRules.RIGHT)
-            setHideDisconnectedBluetoothEnabled(context, false)
-            NetworkSpeedFeature.entries.forEach { setNetworkSpeedFeatureEnabled(context, it, false) }
-            StatusBarInteractionFeature.entries.forEach { setStatusBarInteractionFeatureEnabled(context, it, false) }
-            BatteryFeature.entries.forEach { setBatteryFeatureEnabled(context, it, false) }
-            TrafficFeature.entries.forEach { setTrafficFeatureEnabled(context, it, false) }
-            setPermanentClockSecondsEnabled(context, false)
-            ClockPeriodSettings.setEnabled(context, false)
-            ClockPeriodSettings.setCompact(context, false)
-            ClockPeriodSettings.setTabularDigits(context, false)
-            ClockPeriodSettings.setShade(context, false)
-            ClockPeriodSettings.setSecondsLocked(context, false)
-            SmallWindowFeature.entries.forEach { setSmallWindowFeatureEnabled(context, it, false) }
-            LauncherFeature.entries.forEach { setLauncherFeatureEnabled(context, it, false) }
-            KeyguardFeature.entries.forEach { setKeyguardFeatureEnabled(context, it, false) }
-            PermissionFeature.entries.forEach { setPermissionFeatureEnabled(context, it, false) }
-            NotificationRemovalFeature.entries.forEach { setNotificationRemovalEnabled(context, it, false) }
-            InstallerFeature.entries.forEach { setInstallerFeatureEnabled(context, it, it.defaultValue) }
-            setNativeNotifyIconEnabled(context, DEFAULT_NATIVE_NOTIFY_ICON)
-            setExtremeRefresh165Enabled(context, false)
-            setRecentTaskRadiusEnabled(context, false)
-            setAodEnhanceEnabled(context, false)
-            setAssistantPowerMode(context, DEFAULT_ASSISTANT_POWER_MODE)
-            setAssistantGestureCircleEnabled(context, false)
-            setAssistantGestureCircleC17Enabled(context, false)
-            setAssistantNativePowerEnabled(context, false)
-            setAssistantInternationalPowerChordEnabled(context, DEFAULT_ASSISTANT_INTERNATIONAL_POWER_CHORD)
-            setAssistantNativeCircleEnabled(context, false)
-            setRecentTaskRadiusDp(context, DEFAULT_RECENT_TASK_RADIUS_DP)
-            setAodInitDarkBrightness(context, DEFAULT_AOD_INIT_DARK_BRIGHTNESS)
-            setAodInitBrightBrightness(context, DEFAULT_AOD_INIT_BRIGHT_BRIGHTNESS)
-            setAodRunningBrightnessMultiplier(context, DEFAULT_AOD_RUNNING_BRIGHTNESS_MULTIPLIER)
-            setAodAllDayUnlockEnabled(context, DEFAULT_AOD_PANORAMIC_SUPPORT)
-            setAodSingleClickBlockEnabled(context, DEFAULT_AOD_SINGLE_CLICK_BLOCK)
-            setNativeNotificationBubblesEnabled(context, DEFAULT_NATIVE_NOTIFICATION_BUBBLES)
-            setSystemUiInternationalNetworkDisplayEnabled(
-                context,
-                DEFAULT_SYSTEMUI_INTERNATIONAL_NETWORK_DISPLAY,
-            )
-            setSystemUiHideMobileRoamingIndicatorEnabled(
-                context,
-                DEFAULT_SYSTEMUI_HIDE_MOBILE_ROAMING_INDICATOR,
-            )
-            setSystemUiHideNetworkActivityIndicatorEnabled(
-                context,
-                DEFAULT_SYSTEMUI_HIDE_NETWORK_ACTIVITY_INDICATOR,
-            )
-            setSystemUiNativePowerMenuEnabled(
-                context,
-                DEFAULT_SYSTEMUI_NATIVE_POWER_MENU,
-            )
-            setSystemUiInternationalNotificationStyleEnabled(
-                context,
-                DEFAULT_SYSTEMUI_INTERNATIONAL_NOTIFICATION_STYLE,
-            )
-            setSystemUiForceTonalSpotEnabled(context, DEFAULT_SYSTEMUI_FORCE_TONAL_SPOT)
-            setSystemUiMonetColorSpecMode(context, DEFAULT_SYSTEMUI_MONET_COLOR_SPEC_MODE)
-            setSystemUiHideQsEditEnabled(context, DEFAULT_SYSTEMUI_HIDE_QS_EDIT)
-            setSystemUiHideQsSettingsEnabled(context, DEFAULT_SYSTEMUI_HIDE_QS_SETTINGS)
-            setSystemUiHideQsTopCarrierEnabled(context, DEFAULT_SYSTEMUI_HIDE_QS_TOP_CARRIER)
-            setSystemUiHideQsMoreEnabled(context, DEFAULT_SYSTEMUI_HIDE_QS_MORE)
-            setSystemUiForceNativeClipboardOverlayEnabled(
-                context,
-                DEFAULT_SYSTEMUI_FORCE_NATIVE_CLIPBOARD_OVERLAY,
-            )
-            setSettingsInternationalEnabled(context, DEFAULT_SETTINGS_INTERNATIONAL)
-            setSettingsForceAppAutoStartEnabled(context, DEFAULT_SETTINGS_FORCE_APP_AUTO_START)
-            setSettingsInternationalWalletEnabled(context, DEFAULT_SETTINGS_INTERNATIONAL_WALLET)
-            setSettingsRestoreDomesticAboutDeviceEnabled(
-                context,
-                DEFAULT_SETTINGS_RESTORE_DOMESTIC_ABOUT_DEVICE,
-            )
-            setSettingsRestoreDomesticAuxiliaryFunctionsEnabled(
-                context,
-                DEFAULT_SETTINGS_RESTORE_DOMESTIC_AUXILIARY_FUNCTIONS,
-            )
-            setSettingsC15AboutLayoutEnabled(context, DEFAULT_SETTINGS_C15_ABOUT_LAYOUT)
-            setSettingsSkipSpecialPermissionRiskConfirmEnabled(context, DEFAULT_SETTINGS_SKIP_SPECIAL_PERMISSION_RISK_CONFIRM)
-            setSettingsRestoreAppOpenButtonEnabled(context, DEFAULT_SETTINGS_RESTORE_APP_OPEN_BUTTON)
-            setWallpapersRedOneEntryEnabled(context, DEFAULT_WALLPAPERS_RED_ONE_ENTRY)
-            setSettingsRefreshRateUnlocked(context, DEFAULT_SETTINGS_UNLOCK_REFRESH_RATE)
-            setSettingsDisableAdaptiveRefreshRateEnabled(context, DEFAULT_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE)
-            setSettingsForceGlobalExtremeRefreshRateEnabled(context, DEFAULT_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE)
-            setSettingsRestoreSmartLockEnabled(context, DEFAULT_SETTINGS_RESTORE_SMART_LOCK)
-            setSettingsForceGoogleEntryEnabled(context, DEFAULT_SETTINGS_FORCE_GOOGLE_ENTRY)
-            setGmsRegionRestrictionBypassEnabled(context, DEFAULT_GMS_REGION_RESTRICTION_BYPASS)
-            setEsimRegionRestrictionBypassEnabled(context, DEFAULT_ESIM_REGION_RESTRICTION_BYPASS)
-            setEsimConfirmationCodePromptEnabled(context, DEFAULT_ESIM_CONFIRMATION_CODE_PROMPT)
-            setEsimProfileLimitBypassEnabled(context, DEFAULT_ESIM_PROFILE_LIMIT_BYPASS)
-            setEsimRegionRestrictionOverrideEnabled(
-                context,
-                DEFAULT_ESIM_REGION_RESTRICTION_OVERRIDE,
-            )
-            setMobileNetworkHideAiLinkBoostEnabled(
-                context,
-                DEFAULT_MOBILE_NETWORK_HIDE_AI_LINK_BOOST,
-            )
-            setMobileNetworkHideRoamingServiceEnabled(
-                context,
-                DEFAULT_MOBILE_NETWORK_HIDE_ROAMING_SERVICE,
-            )
-            setMobileNetworkHideHighDataSimCardEnabled(
-                context,
-                DEFAULT_MOBILE_NETWORK_HIDE_HIGH_DATA_SIM_CARD,
-            )
-            setMobileNetworkHideSmartCloudAccelerationEnabled(
-                context,
-                DEFAULT_MOBILE_NETWORK_HIDE_SMART_CLOUD_ACCELERATION,
-            )
-            setMobileNetworkHidePhoneNumberEnabled(
-                context,
-                DEFAULT_MOBILE_NETWORK_HIDE_PHONE_NUMBER,
-            )
-            setMobileNetworkForceCarrierOptionsEnabled(
-                context,
-                DEFAULT_MOBILE_NETWORK_FORCE_CARRIER_OPTIONS,
-            )
-            setAppMarketRegionRestrictionBypassEnabled(
-                context,
-                DEFAULT_APP_MARKET_REGION_RESTRICTION_BYPASS,
-            )
-            setAppMarketRemoveSplashRecommendationsEnabled(
-                context,
-                DEFAULT_APP_MARKET_REMOVE_SPLASH_RECOMMENDATIONS,
-            )
-            setAppMarketRemoveUpdateDownloadRecommendationsEnabled(
-                context,
-                DEFAULT_APP_MARKET_REMOVE_UPDATE_DOWNLOAD_RECOMMENDATIONS,
-            )
-            setAppMarketRemoveMineRecommendationsEnabled(
-                context,
-                DEFAULT_APP_MARKET_REMOVE_MINE_RECOMMENDATIONS,
-            )
-            setAppMarketHideSearchHomeRecommendationsEnabled(
-                context,
-                DEFAULT_APP_MARKET_HIDE_SEARCH_HOME_RECOMMENDATIONS,
-            )
-            setAppMarketHideSearchResultRecommendationsEnabled(
-                context,
-                DEFAULT_APP_MARKET_HIDE_SEARCH_RESULT_RECOMMENDATIONS,
-            )
-            setAppMarketHideDetailRecommendationsEnabled(
-                context,
-                DEFAULT_APP_MARKET_HIDE_DETAIL_RECOMMENDATIONS,
-            )
-            setFileManagerHideSecureAccessTipEnabled(context, false)
-            setFileManagerNativePickerEnabled(context, false)
-            DefaultFileManagerSettings.setEnabled(context, false)
-            KeyboardFeatureSettings.reset(context)
-            setAthenaC17SwipeUpProtectionEnabled(
-                context,
-                DEFAULT_ATHENA_C17_SWIPE_UP_PROTECTION,
-            )
-            setOkGoogleHotwordCompatibilityEnabled(context, DEFAULT_OK_GOOGLE_HOTWORD_COMPATIBILITY)
-            setLauncherHideWidgetLabelsEnabled(context, DEFAULT_LAUNCHER_HIDE_WIDGET_LABELS)
-            setLauncherSearchBarMode(context, DEFAULT_LAUNCHER_SEARCH_BAR_MODE)
-            setLauncherSearchCompatibilityEnabled(context, false)
-        } finally {
-            syncCommandBatch.remove()
-        }
-        return executeSyncCommands("LSP reset", batchedCommands)
+        // Clear system_server state even if a later feature reset requires an unavailable service.
+        val refreshRateSynced = syncRefreshRateSettings(context)
+        SideKeySettings.save(context, false, SideKeyConfig())
+        setImmersiveNavigationEnabled(context, false)
+        setNavigationHandleCustomLengthEnabled(context, false)
+        setNavigationHandleLengthDp(context, ImmersiveNavigationRules.SYSTEM_DEFAULT)
+        setNavigationHandleOpacity(context, ImmersiveNavigationRules.SYSTEM_DEFAULT)
+        setNavigationHandleAutoHideEnabled(context, false)
+        setSettingsTitleCollapsedEnabled(context, false)
+        CouiDividerSettings.setEnabled(context, false)
+        SoftLightGlassSettings.setEnabled(context, false)
+        SettingsAppearanceSettings.setEnabled(context, SettingsAppearanceSettings.TITLE_LOCK, false)
+        CameraGallerySettings.set(context, false)
+        NativeFiveGaSettings.setEnabled(context, false)
+        ScreenTranslationSettings.keys.forEach { ScreenTranslationSettings.set(context, it, false) }
+        SmartSidebarSettings.keys.forEach { SmartSidebarSettings.set(context, it, false) }
+        InstallerCleanupSettings.reset(context)
+        SettingsAppearanceSettings.setEnabled(context, SettingsAppearanceSettings.ACCOUNT_SIZE, false)
+        SettingsAppearanceSettings.setPercent(context, SettingsAppearanceSettings.DEFAULT_PERCENT)
+        setSettingsAppInfoCardEnabled(context, false)
+        setSystemRootDetectionBlocked(context, false)
+        setExpressNoMiniProgramEnabled(context, false)
+        setFluidCloudBatteryEnabled(context, false)
+        setFluidCloudMaterialEnabled(context, false)
+        FluidCloudRecentsSettings.setEnabled(context, false)
+        StatusBarKeepSettings.setEnabled(context, false)
+        setRoundNotificationClearButtonEnabled(context, false)
+        setAospBackPanelEnabled(context, false)
+        BackGestureSettings.reset(context)
+        AospVolumeSettings.reset(context)
+        VolumeSafetyWarningSettings.set(context, false)
+        ScreenCaptureSettings.set(context, false)
+        LargeNetworkTypeSettings.set(context, false)
+        LargeNetworkTypeSettings.setSystemFont(context, false)
+        LargeNetworkTypeSettings.setBold(context, false)
+        LargeNetworkTypeSettings.setArtwork(context, false)
+        LargeNetworkTypeSettings.setLte(context, false)
+        LargeNetworkTypeSettings.setPosition(context, LargeNetworkPositionRules.RIGHT)
+        setHideDisconnectedBluetoothEnabled(context, false)
+        NetworkSpeedFeature.entries.forEach { setNetworkSpeedFeatureEnabled(context, it, false) }
+        StatusBarInteractionFeature.entries.forEach { setStatusBarInteractionFeatureEnabled(context, it, false) }
+        BatteryFeature.entries.forEach { setBatteryFeatureEnabled(context, it, false) }
+        TrafficFeature.entries.forEach { setTrafficFeatureEnabled(context, it, false) }
+        setPermanentClockSecondsEnabled(context, false)
+        ClockPeriodSettings.setEnabled(context, false)
+        ClockPeriodSettings.setCompact(context, false)
+        ClockPeriodSettings.setTabularDigits(context, false)
+        ClockPeriodSettings.setShade(context, false)
+        ClockPeriodSettings.setSecondsLocked(context, false)
+        SmallWindowFeature.entries.forEach { setSmallWindowFeatureEnabled(context, it, false) }
+        LauncherFeature.entries.forEach { setLauncherFeatureEnabled(context, it, false) }
+        KeyguardFeature.entries.forEach { setKeyguardFeatureEnabled(context, it, false) }
+        PermissionFeature.entries.forEach { setPermissionFeatureEnabled(context, it, false) }
+        NotificationRemovalFeature.entries.forEach { setNotificationRemovalEnabled(context, it, false) }
+        InstallerFeature.entries.forEach { setInstallerFeatureEnabled(context, it, it.defaultValue) }
+        setNativeNotifyIconEnabled(context, DEFAULT_NATIVE_NOTIFY_ICON)
+        setRecentTaskRadiusEnabled(context, false)
+        setAodEnhanceEnabled(context, false)
+        setAssistantPowerMode(context, DEFAULT_ASSISTANT_POWER_MODE)
+        setAssistantGestureCircleC17Enabled(context, false)
+        setAssistantNativePowerEnabled(context, false)
+        setAssistantInternationalPowerChordEnabled(context, DEFAULT_ASSISTANT_INTERNATIONAL_POWER_CHORD)
+        setAssistantNativeCircleEnabled(context, false)
+        setRecentTaskRadiusDp(context, DEFAULT_RECENT_TASK_RADIUS_DP)
+        setAodInitDarkBrightness(context, DEFAULT_AOD_INIT_DARK_BRIGHTNESS)
+        setAodInitBrightBrightness(context, DEFAULT_AOD_INIT_BRIGHT_BRIGHTNESS)
+        setAodRunningBrightnessMultiplier(context, DEFAULT_AOD_RUNNING_BRIGHTNESS_MULTIPLIER)
+        setAodAllDayUnlockEnabled(context, DEFAULT_AOD_PANORAMIC_SUPPORT)
+        setAodSingleClickBlockEnabled(context, DEFAULT_AOD_SINGLE_CLICK_BLOCK)
+        setSystemUiInternationalNetworkDisplayEnabled(
+            context,
+            DEFAULT_SYSTEMUI_INTERNATIONAL_NETWORK_DISPLAY,
+        )
+        setSystemUiHideMobileRoamingIndicatorEnabled(
+            context,
+            DEFAULT_SYSTEMUI_HIDE_MOBILE_ROAMING_INDICATOR,
+        )
+        setSystemUiHideNetworkActivityIndicatorEnabled(
+            context,
+            DEFAULT_SYSTEMUI_HIDE_NETWORK_ACTIVITY_INDICATOR,
+        )
+        setSystemUiNativePowerMenuEnabled(
+            context,
+            DEFAULT_SYSTEMUI_NATIVE_POWER_MENU,
+        )
+        setSystemUiInternationalNotificationStyleEnabled(
+            context,
+            DEFAULT_SYSTEMUI_INTERNATIONAL_NOTIFICATION_STYLE,
+        )
+        setSystemUiForceTonalSpotEnabled(context, DEFAULT_SYSTEMUI_FORCE_TONAL_SPOT)
+        setSystemUiMonetColorSpecMode(context, DEFAULT_SYSTEMUI_MONET_COLOR_SPEC_MODE)
+        setSystemUiHideQsEditEnabled(context, DEFAULT_SYSTEMUI_HIDE_QS_EDIT)
+        setSystemUiHideQsSettingsEnabled(context, DEFAULT_SYSTEMUI_HIDE_QS_SETTINGS)
+        setSystemUiHideQsTopCarrierEnabled(context, DEFAULT_SYSTEMUI_HIDE_QS_TOP_CARRIER)
+        setSystemUiHideQsMoreEnabled(context, DEFAULT_SYSTEMUI_HIDE_QS_MORE)
+        setSystemUiForceNativeClipboardOverlayEnabled(
+            context,
+            DEFAULT_SYSTEMUI_FORCE_NATIVE_CLIPBOARD_OVERLAY,
+        )
+        setSettingsInternationalEnabled(context, DEFAULT_SETTINGS_INTERNATIONAL)
+        setSettingsForceAppAutoStartEnabled(context, DEFAULT_SETTINGS_FORCE_APP_AUTO_START)
+        setSettingsInternationalWalletEnabled(context, DEFAULT_SETTINGS_INTERNATIONAL_WALLET)
+        setSettingsRestoreDomesticAboutDeviceEnabled(
+            context,
+            DEFAULT_SETTINGS_RESTORE_DOMESTIC_ABOUT_DEVICE,
+        )
+        setSettingsRestoreDomesticAuxiliaryFunctionsEnabled(
+            context,
+            DEFAULT_SETTINGS_RESTORE_DOMESTIC_AUXILIARY_FUNCTIONS,
+        )
+        setSettingsC15AboutLayoutEnabled(context, DEFAULT_SETTINGS_C15_ABOUT_LAYOUT)
+        setSettingsSkipSpecialPermissionRiskConfirmEnabled(context, DEFAULT_SETTINGS_SKIP_SPECIAL_PERMISSION_RISK_CONFIRM)
+        setSettingsRestoreAppOpenButtonEnabled(context, DEFAULT_SETTINGS_RESTORE_APP_OPEN_BUTTON)
+        setWallpapersRedOneEntryEnabled(context, DEFAULT_WALLPAPERS_RED_ONE_ENTRY)
+        setSettingsRestoreSmartLockEnabled(context, DEFAULT_SETTINGS_RESTORE_SMART_LOCK)
+        setSettingsForceGoogleEntryEnabled(context, DEFAULT_SETTINGS_FORCE_GOOGLE_ENTRY)
+        setGmsRegionRestrictionBypassEnabled(context, DEFAULT_GMS_REGION_RESTRICTION_BYPASS)
+        setEsimRegionRestrictionBypassEnabled(context, DEFAULT_ESIM_REGION_RESTRICTION_BYPASS)
+        setEsimConfirmationCodePromptEnabled(context, DEFAULT_ESIM_CONFIRMATION_CODE_PROMPT)
+        setEsimProfileLimitBypassEnabled(context, DEFAULT_ESIM_PROFILE_LIMIT_BYPASS)
+        setEsimRegionRestrictionOverrideEnabled(
+            context,
+            DEFAULT_ESIM_REGION_RESTRICTION_OVERRIDE,
+        )
+        setMobileNetworkHideAiLinkBoostEnabled(
+            context,
+            DEFAULT_MOBILE_NETWORK_HIDE_AI_LINK_BOOST,
+        )
+        setMobileNetworkHideRoamingServiceEnabled(
+            context,
+            DEFAULT_MOBILE_NETWORK_HIDE_ROAMING_SERVICE,
+        )
+        setMobileNetworkHideHighDataSimCardEnabled(
+            context,
+            DEFAULT_MOBILE_NETWORK_HIDE_HIGH_DATA_SIM_CARD,
+        )
+        setMobileNetworkHidePhoneNumberEnabled(
+            context,
+            DEFAULT_MOBILE_NETWORK_HIDE_PHONE_NUMBER,
+        )
+        setMobileNetworkForceCarrierOptionsEnabled(
+            context,
+            DEFAULT_MOBILE_NETWORK_FORCE_CARRIER_OPTIONS,
+        )
+        setAppMarketRegionRestrictionBypassEnabled(
+            context,
+            DEFAULT_APP_MARKET_REGION_RESTRICTION_BYPASS,
+        )
+        setAppMarketRemoveSplashRecommendationsEnabled(
+            context,
+            DEFAULT_APP_MARKET_REMOVE_SPLASH_RECOMMENDATIONS,
+        )
+        setAppMarketRemoveUpdateDownloadRecommendationsEnabled(
+            context,
+            DEFAULT_APP_MARKET_REMOVE_UPDATE_DOWNLOAD_RECOMMENDATIONS,
+        )
+        setAppMarketRemoveMineRecommendationsEnabled(
+            context,
+            DEFAULT_APP_MARKET_REMOVE_MINE_RECOMMENDATIONS,
+        )
+        setAppMarketHideSearchHomeRecommendationsEnabled(
+            context,
+            DEFAULT_APP_MARKET_HIDE_SEARCH_HOME_RECOMMENDATIONS,
+        )
+        setAppMarketHideSearchResultRecommendationsEnabled(
+            context,
+            DEFAULT_APP_MARKET_HIDE_SEARCH_RESULT_RECOMMENDATIONS,
+        )
+        setAppMarketHideDetailRecommendationsEnabled(
+            context,
+            DEFAULT_APP_MARKET_HIDE_DETAIL_RECOMMENDATIONS,
+        )
+        setFileManagerHideSecureAccessTipEnabled(context, false)
+        setFileManagerNativePickerEnabled(context, false)
+        DefaultFileManagerSettings.setEnabled(context, false)
+        KeyboardFeatureSettings.reset(context)
+        setAthenaC17SwipeUpProtectionEnabled(
+            context,
+            DEFAULT_ATHENA_C17_SWIPE_UP_PROTECTION,
+        )
+        setOkGoogleHotwordCompatibilityEnabled(context, DEFAULT_OK_GOOGLE_HOTWORD_COMPATIBILITY)
+        setLauncherHideWidgetLabelsEnabled(context, DEFAULT_LAUNCHER_HIDE_WIDGET_LABELS)
+        setLauncherSearchBarMode(context, DEFAULT_LAUNCHER_SEARCH_BAR_MODE)
+        setLauncherSearchCompatibilityEnabled(context, false)
+        syncReadableState(context)
+        return refreshRateSynced
     }
 
     @Synchronized
     fun syncTogglesForBoot(context: Context): Boolean {
-        val nativeEnabled = isNativeNotifyIconEnabled(context)
-        val extremeRefresh165Enabled = isExtremeRefresh165Enabled(context)
-        val recentTaskRadiusEnabled = isRecentTaskRadiusEnabled(context)
-        val aodEnhanceEnabled = isAodEnhanceEnabled(context)
-        val assistantPowerMode = getAssistantPowerMode(context)
-        val assistantGestureCircleEnabled = isAssistantGestureCircleEnabled(context)
-        val assistantGestureCircleC17Enabled = isAssistantGestureCircleC17Enabled(context)
-        val assistantNativePowerEnabled = isAssistantNativePowerEnabled(context)
-        val assistantInternationalPowerChordEnabled =
-            isAssistantInternationalPowerChordEnabled(context)
-        val assistantNativeCircleEnabled = isAssistantNativeCircleEnabled(context)
-        val recentTaskRadiusDp = getRecentTaskRadiusDp(context)
-        val aodInitDarkBrightness = getAodInitDarkBrightness(context)
-        val aodInitBrightBrightness = getAodInitBrightBrightness(context)
-        val aodRunningMultiplier = getAodRunningBrightnessMultiplier(context)
-        val aodAllDayUnlock = isAodAllDayUnlockEnabled(context)
-        val aodSingleClickBlock = isAodSingleClickBlockEnabled(context)
-        val nativeNotificationBubbles = isNativeNotificationBubblesEnabled(context)
-        val systemUiInternationalNetworkDisplay =
-            isSystemUiInternationalNetworkDisplayEnabled(context)
-        val systemUiHideMobileRoamingIndicator =
-            isSystemUiHideMobileRoamingIndicatorEnabled(context)
-        val systemUiHideNetworkActivityIndicator =
-            isSystemUiHideNetworkActivityIndicatorEnabled(context)
-        val systemUiNativePowerMenu = isSystemUiNativePowerMenuEnabled(context)
-        val systemUiInternationalNotificationStyle =
-            isSystemUiInternationalNotificationStyleEnabled(context)
-        val systemUiForceTonalSpot = isSystemUiForceTonalSpotEnabled(context)
-        val systemUiMonetColorSpecMode = getSystemUiMonetColorSpecMode(context)
-        val systemUiHideQsEdit = isSystemUiHideQsEditEnabled(context)
-        val systemUiHideQsSettings = isSystemUiHideQsSettingsEnabled(context)
-        val systemUiHideQsTopCarrier = isSystemUiHideQsTopCarrierEnabled(context)
-        val systemUiHideQsMore = isSystemUiHideQsMoreEnabled(context)
-        val systemUiForceNativeClipboardOverlay = isSystemUiForceNativeClipboardOverlayEnabled(context)
-        val settingsInternational = isSettingsInternationalEnabled(context)
-        val settingsForceAppAutoStart = isSettingsForceAppAutoStartEnabled(context)
-        val settingsInternationalWallet = isSettingsInternationalWalletEnabled(context)
-        val settingsRestoreDomesticAboutDevice =
-            isSettingsRestoreDomesticAboutDeviceEnabled(context)
-        val settingsRestoreDomesticAuxiliaryFunctions =
-            isSettingsRestoreDomesticAuxiliaryFunctionsEnabled(context)
-        val settingsC15AboutLayout = isSettingsC15AboutLayoutEnabled(context)
-        val settingsSkipSpecialPermissionRiskConfirm = isSettingsSkipSpecialPermissionRiskConfirmEnabled(context)
-        val settingsRestoreAppOpenButton = isSettingsRestoreAppOpenButtonEnabled(context)
-        val wallpapersRedOneEntry = isWallpapersRedOneEntryEnabled(context)
-        val settingsUnlockRefreshRate = isSettingsRefreshRateUnlocked(context)
-        val settingsDisableAdaptiveRefreshRate = isSettingsDisableAdaptiveRefreshRateEnabled(context)
-        val settingsForceGlobalExtremeRefreshRate = isSettingsForceGlobalExtremeRefreshRateEnabled(context)
-        val settingsRestoreSmartLock = isSettingsRestoreSmartLockEnabled(context)
-        val settingsForceGoogleEntry = isSettingsForceGoogleEntryEnabled(context)
-        val gmsRegionRestrictionBypass = isGmsRegionRestrictionBypassEnabled(context)
-        val esimRegionRestrictionBypass = isEsimRegionRestrictionBypassEnabled(context)
-        val esimConfirmationCodePrompt = isEsimConfirmationCodePromptEnabled(context)
-        val esimProfileLimitBypass = isEsimProfileLimitBypassEnabled(context)
-        val esimRegionRestrictionOverride = isEsimRegionRestrictionOverrideEnabled(context)
-        val mobileNetworkHideAiLinkBoost = isMobileNetworkHideAiLinkBoostEnabled(context)
-        val mobileNetworkHideRoamingService =
-            isMobileNetworkHideRoamingServiceEnabled(context)
-        val mobileNetworkHideHighDataSimCard =
-            isMobileNetworkHideHighDataSimCardEnabled(context)
-        val mobileNetworkHideSmartCloudAcceleration =
-            isMobileNetworkHideSmartCloudAccelerationEnabled(context)
-        val mobileNetworkHidePhoneNumber =
-            isMobileNetworkHidePhoneNumberEnabled(context)
-        val mobileNetworkForceCarrierOptions =
-            isMobileNetworkForceCarrierOptionsEnabled(context)
-        val appMarketRegionRestrictionBypass =
-            isAppMarketRegionRestrictionBypassEnabled(context)
-        val appMarketRemoveSplashRecommendations =
-            isAppMarketRemoveSplashRecommendationsEnabled(context)
-        val appMarketRemoveUpdateDownloadRecommendations =
-            isAppMarketRemoveUpdateDownloadRecommendationsEnabled(context)
-        val appMarketRemoveMineRecommendations =
-            isAppMarketRemoveMineRecommendationsEnabled(context)
-        val appMarketHideSearchHomeRecommendations =
-            isAppMarketHideSearchHomeRecommendationsEnabled(context)
-        val appMarketHideSearchResultRecommendations =
-            isAppMarketHideSearchResultRecommendationsEnabled(context)
-        val appMarketHideDetailRecommendations =
-            isAppMarketHideDetailRecommendationsEnabled(context)
-        val fileManagerHideSecureAccessTip = isFileManagerHideSecureAccessTipEnabled(context)
-        val fileManagerNativePicker = isFileManagerNativePickerEnabled(context)
-        val athenaC17SwipeUpProtection = isAthenaC17SwipeUpProtectionEnabled(context)
-        val okGoogleHotwordCompatibility = isOkGoogleHotwordCompatibilityEnabled(context)
-        val launcherHideWidgetLabels = isLauncherHideWidgetLabelsEnabled(context)
-        val launcherSearchBarMode = getLauncherSearchBarMode(context)
-        val launcherSearchCompatibility = isLauncherSearchCompatibilityEnabled(context)
+        getLauncherSearchBarMode(context) // Migrate the old Boolean setting on upgrade.
+        refreshSystemInstaller(context)
         syncReadableState(context)
-        val batchedCommands = mutableListOf<String>()
-        syncCommandBatch.set(batchedCommands)
-        try {
-        syncScalarState(
-            value = if (isImmersiveNavigationEnabled(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_IMMERSIVE_NAVIGATION,
-        )
-        syncScalarState(
-            value = if (isNavigationHandleCustomLengthEnabled(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_NAVIGATION_HANDLE_CUSTOM_LENGTH,
-        )
-        syncScalarState(
-            value = getNavigationHandleLengthDp(context).toString(),
-            settingsGlobalKey = SETTINGS_NAVIGATION_HANDLE_LENGTH_DP,
-        )
-        syncScalarState(
-            value = getNavigationHandleOpacity(context).toString(),
-            settingsGlobalKey = SETTINGS_NAVIGATION_HANDLE_OPACITY,
-        )
-        syncScalarState(
-            value = if (isNavigationHandleAutoHideEnabled(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_NAVIGATION_HANDLE_AUTO_HIDE,
-        )
-        syncPermissionFeatures(context)
-        syncScalarState(
-            value = if (isSystemRootDetectionBlocked(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_SYSTEM_ROOT_DETECTION,
-        )
-        syncScalarState(
-            value = if (isSettingsTitleCollapsedEnabled(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_TITLE_COLLAPSED,
-        )
-        syncScalarState(
-            value = if (isSettingsAppInfoCardEnabled(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_APP_INFO_CARD,
-        )
-        syncScalarState(
-            value = if (isExpressNoMiniProgramEnabled(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_EXPRESS_NO_MINI_PROGRAM,
-        )
-        syncSmallWindowFeatures(context)
-        syncLauncherFeatures(context)
-        syncScalarState(
-            value = if (isFluidCloudBatteryEnabled(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_FLUID_CLOUD_BATTERY,
-        )
-        syncScalarState(
-            value = if (isFluidCloudMaterialEnabled(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_FLUID_CLOUD_MATERIAL,
-        )
-        syncScalarState(
-            value = if (isRoundNotificationClearButtonEnabled(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_ROUND_NOTIFICATION_CLEAR_BUTTON,
-        )
-        syncScalarState(
-            value = if (isAospBackPanelEnabled(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_AOSP_BACK_PANEL,
-        )
-        syncScalarState(
-            value = if (isHideDisconnectedBluetoothEnabled(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_HIDE_DISCONNECTED_BLUETOOTH,
-        )
-        syncKeyguardFeatures(context)
-        syncScalarState(
-            value = if (isKeyboardMaterialUnlocked(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEYBOARD_MATERIAL_UNLOCK,
-        )
-        syncScalarState(
-            value = if (isKeyboardFlagEmojiEnabled(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEYBOARD_FLAG_EMOJI,
-        )
-        syncScalarState(
-            value = if (isKeyboardBottomLiftFixEnabled(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEYBOARD_BOTTOM_LIFT_FIX,
-        )
-        syncScalarState(
-            value = if (isKeyboardDismissHidden(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEYBOARD_HIDE_DISMISS,
-        )
-        TrafficFeature.entries.forEach { feature ->
-            syncScalarState(
-                value = if (isTrafficFeatureEnabled(context, feature)) "1" else "0",
-                settingsGlobalKey = feature.settingsKey,
-            )
-        }
-        BatteryFeature.entries.forEach { feature ->
-            syncScalarState(
-                value = if (isBatteryFeatureEnabled(context, feature)) "1" else "0",
-                settingsGlobalKey = feature.settingsKey,
-            )
-        }
-        NetworkSpeedFeature.entries.forEach { feature ->
-            syncScalarState(
-                value = if (isNetworkSpeedFeatureEnabled(context, feature)) "1" else "0",
-                settingsGlobalKey = feature.settingsKey,
-            )
-        }
-        StatusBarInteractionFeature.entries.forEach { feature ->
-            syncScalarState(
-                value = if (isStatusBarInteractionFeatureEnabled(context, feature)) "1" else "0",
-                settingsGlobalKey = feature.settingsKey,
-            )
-        }
-        syncScalarState(
-            value = if (isPermanentClockSecondsEnabled(context)) "1" else "0",
-            settingsGlobalKey = SETTINGS_PERMANENT_CLOCK_SECONDS,
-        )
-        syncNotificationRemovalFeatures(context)
-        syncInstallerFeatures(context)
-        syncFlagState(
-            enabled = nativeEnabled,
-            settingsGlobalKey = SETTINGS_KEY_NATIVE_NOTIFY_ICON,
-            flagFilePath = FLAG_FILE_PATH_NATIVE_NOTIFY_ICON
-        )
-        syncFlagState(
-            enabled = extremeRefresh165Enabled,
-            settingsGlobalKey = SETTINGS_KEY_EXTREME_REFRESH_165,
-            flagFilePath = FLAG_FILE_PATH_EXTREME_REFRESH_165
-        )
-        syncFlagState(
-            enabled = recentTaskRadiusEnabled,
-            settingsGlobalKey = SETTINGS_KEY_RECENT_TASK_RADIUS,
-            flagFilePath = FLAG_FILE_PATH_RECENT_TASK_RADIUS
-        )
-        syncFlagState(
-            enabled = aodEnhanceEnabled,
-            settingsGlobalKey = SETTINGS_KEY_AOD_ENHANCE,
-            flagFilePath = FLAG_FILE_PATH_AOD_ENHANCE
-        )
-        syncScalarState(
-            value = assistantPowerMode.toString(),
-            settingsGlobalKey = SETTINGS_KEY_ASSISTANT_POWER_MODE
-        )
-        syncScalarState(
-            value = if (assistantGestureCircleEnabled) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_ASSISTANT_GESTURE_CIRCLE
-        )
-        syncScalarState(
-            value = if (assistantGestureCircleC17Enabled) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_ASSISTANT_GESTURE_CIRCLE_C17
-        )
-        syncScalarState(
-            value = if (assistantNativePowerEnabled) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_ASSISTANT_NATIVE_POWER,
-        )
-        syncScalarState(
-            value = if (assistantInternationalPowerChordEnabled) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_ASSISTANT_INTERNATIONAL_POWER_CHORD,
-        )
-        syncScalarState(
-            value = if (assistantNativeCircleEnabled) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_ASSISTANT_NATIVE_CIRCLE,
-        )
-        syncScalarState(
-            value = recentTaskRadiusDp.toString(),
-            settingsGlobalKey = SETTINGS_KEY_RECENT_TASK_RADIUS_DP
-        )
-        syncScalarState(
-            value = aodInitDarkBrightness.toString(),
-            settingsGlobalKey = SETTINGS_KEY_AOD_INIT_DARK_BRIGHTNESS
-        )
-        syncScalarState(
-            value = aodInitBrightBrightness.toString(),
-            settingsGlobalKey = SETTINGS_KEY_AOD_INIT_BRIGHT_BRIGHTNESS
-        )
-        syncScalarState(
-            value = aodRunningMultiplier.toString(),
-            settingsGlobalKey = SETTINGS_KEY_AOD_RUNNING_BRIGHTNESS_MULTIPLIER
-        )
-        syncScalarState(
-            value = if (aodAllDayUnlock) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_AOD_PANORAMIC_SUPPORT
-        )
-        syncScalarState(
-            value = if (aodAllDayUnlock) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_AOD_SETTINGS_SWITCH
-        )
-        syncScalarState(
-            value = if (aodSingleClickBlock) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_AOD_SINGLE_CLICK_BLOCK
-        )
-        syncFlagState(
-            enabled = nativeNotificationBubbles,
-            settingsGlobalKey = SETTINGS_KEY_NATIVE_NOTIFICATION_BUBBLES,
-            flagFilePath = FLAG_FILE_PATH_NATIVE_NOTIFICATION_BUBBLES
-        )
-        syncScalarState(
-            value = if (systemUiInternationalNetworkDisplay) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_INTERNATIONAL_NETWORK_DISPLAY
-        )
-        syncScalarState(
-            value = if (systemUiHideMobileRoamingIndicator) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_HIDE_MOBILE_ROAMING_INDICATOR
-        )
-        syncScalarState(
-            value = if (systemUiHideNetworkActivityIndicator) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_HIDE_NETWORK_ACTIVITY_INDICATOR,
-        )
-        syncScalarState(
-            value = if (systemUiNativePowerMenu) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_NATIVE_POWER_MENU,
-        )
-        syncScalarState(
-            value = if (systemUiInternationalNotificationStyle) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_INTERNATIONAL_NOTIFICATION_STYLE
-        )
-        syncScalarState(
-            value = if (systemUiForceTonalSpot) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_FORCE_TONAL_SPOT,
-        )
-        syncScalarState(
-            value = systemUiMonetColorSpecMode.toString(),
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_MONET_COLOR_SPEC_MODE,
-        )
-        syncScalarState(
-            value = if (systemUiHideQsEdit) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_HIDE_QS_EDIT
-        )
-        syncScalarState(
-            value = if (systemUiHideQsSettings) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_HIDE_QS_SETTINGS
-        )
-        syncScalarState(
-            value = if (systemUiHideQsTopCarrier) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_HIDE_QS_TOP_CARRIER
-        )
-        syncScalarState(
-            value = if (systemUiHideQsMore) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_HIDE_QS_MORE
-        )
-        syncScalarState(
-            value = if (systemUiForceNativeClipboardOverlay) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SYSTEMUI_FORCE_NATIVE_CLIPBOARD_OVERLAY
-        )
-        syncScalarState(
-            value = if (settingsInternational) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_INTERNATIONAL
-        )
-        syncScalarState(
-            value = if (settingsForceAppAutoStart) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_FORCE_APP_AUTO_START
-        )
-        syncScalarState(
-            value = if (settingsInternationalWallet) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_INTERNATIONAL_WALLET
-        )
-        syncScalarState(
-            value = if (settingsRestoreDomesticAboutDevice) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_RESTORE_DOMESTIC_ABOUT_DEVICE,
-        )
-        syncScalarState(
-            value = if (settingsRestoreDomesticAuxiliaryFunctions) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_RESTORE_DOMESTIC_AUXILIARY_FUNCTIONS,
-        )
-        syncScalarState(
-            value = if (settingsSkipSpecialPermissionRiskConfirm) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_SKIP_SPECIAL_PERMISSION_RISK_CONFIRM,
-        )
-        syncScalarState(
-            value = if (settingsRestoreAppOpenButton) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_RESTORE_APP_OPEN_BUTTON,
-        )
-        syncScalarState(
-            value = if (settingsC15AboutLayout) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_C15_ABOUT_LAYOUT,
-        )
-        syncScalarState(
-            value = if (wallpapersRedOneEntry) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_WALLPAPERS_RED_ONE_ENTRY,
-        )
-        syncRefreshRateUnlockMirrors(settingsUnlockRefreshRate)
-        syncScalarState(
-            value = if (settingsForceGlobalExtremeRefreshRate) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE,
-        )
-        syncScalarState(
-            value = if (settingsDisableAdaptiveRefreshRate) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE,
-        )
-        syncScalarState(
-            value = if (settingsRestoreSmartLock) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_RESTORE_SMART_LOCK,
-        )
-        syncScalarState(
-            value = if (settingsForceGoogleEntry) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_SETTINGS_FORCE_GOOGLE_ENTRY
-        )
-        syncScalarState(
-            value = if (gmsRegionRestrictionBypass) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_GMS_REGION_RESTRICTION_BYPASS,
-        )
-        syncScalarState(
-            value = if (esimRegionRestrictionBypass) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_ESIM_REGION_RESTRICTION_BYPASS,
-        )
-        syncScalarState(
-            value = if (esimConfirmationCodePrompt) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_ESIM_CONFIRMATION_CODE_PROMPT,
-        )
-        syncScalarState(
-            value = if (esimProfileLimitBypass) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_ESIM_PROFILE_LIMIT_BYPASS,
-        )
-        syncScalarState(
-            value = if (esimRegionRestrictionOverride) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_ESIM_REGION_RESTRICTION_OVERRIDE,
-        )
-        syncScalarState(
-            value = if (mobileNetworkHideAiLinkBoost) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_MOBILE_NETWORK_HIDE_AI_LINK_BOOST,
-        )
-        syncScalarState(
-            value = if (mobileNetworkHideRoamingService) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_MOBILE_NETWORK_HIDE_ROAMING_SERVICE,
-        )
-        syncScalarState(
-            value = if (mobileNetworkHideHighDataSimCard) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_MOBILE_NETWORK_HIDE_HIGH_DATA_SIM_CARD,
-        )
-        syncScalarState(
-            value = if (mobileNetworkHideSmartCloudAcceleration) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_MOBILE_NETWORK_HIDE_SMART_CLOUD_ACCELERATION,
-        )
-        syncScalarState(
-            value = if (mobileNetworkHidePhoneNumber) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_MOBILE_NETWORK_HIDE_PHONE_NUMBER,
-        )
-        syncScalarState(
-            value = if (mobileNetworkForceCarrierOptions) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_MOBILE_NETWORK_FORCE_CARRIER_OPTIONS,
-        )
-        syncScalarState(
-            value = if (appMarketRegionRestrictionBypass) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_APP_MARKET_REGION_RESTRICTION_BYPASS,
-        )
-        syncScalarState(
-            value = if (appMarketRemoveSplashRecommendations) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_APP_MARKET_REMOVE_SPLASH_RECOMMENDATIONS,
-        )
-        syncScalarState(
-            value = if (appMarketRemoveUpdateDownloadRecommendations) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_APP_MARKET_REMOVE_UPDATE_DOWNLOAD_RECOMMENDATIONS,
-        )
-        syncScalarState(
-            value = if (appMarketRemoveMineRecommendations) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_APP_MARKET_REMOVE_MINE_RECOMMENDATIONS,
-        )
-        syncScalarState(
-            value = if (appMarketHideSearchHomeRecommendations) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_APP_MARKET_HIDE_SEARCH_HOME_RECOMMENDATIONS,
-        )
-        syncScalarState(
-            value = if (appMarketHideSearchResultRecommendations) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_APP_MARKET_HIDE_SEARCH_RESULT_RECOMMENDATIONS,
-        )
-        syncScalarState(
-            value = if (appMarketHideDetailRecommendations) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_APP_MARKET_HIDE_DETAIL_RECOMMENDATIONS,
-        )
-        syncScalarState(
-            value = if (fileManagerHideSecureAccessTip) "1" else "0",
-            settingsGlobalKey = SETTINGS_FILE_MANAGER_HIDE_SECURE_ACCESS_TIP,
-        )
-        syncScalarState(
-            value = if (fileManagerNativePicker) "1" else "0",
-            settingsGlobalKey = SETTINGS_FILE_MANAGER_NATIVE_PICKER,
-        )
-        syncScalarState(
-            value = if (athenaC17SwipeUpProtection) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_ATHENA_C17_SWIPE_UP_PROTECTION,
-        )
-        syncScalarState(
-            value = if (okGoogleHotwordCompatibility) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_OK_GOOGLE_HOTWORD_COMPATIBILITY,
-        )
-        syncScalarState(
-            value = if (launcherHideWidgetLabels) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_LAUNCHER_HIDE_WIDGET_LABELS,
-        )
-        syncScalarState(
-            value = launcherSearchBarMode.toString(),
-            settingsGlobalKey = SETTINGS_KEY_LAUNCHER_SEARCH_BAR_MODE,
-        )
-        syncScalarState(
-            value = if (launcherSearchCompatibility) "1" else "0",
-            settingsGlobalKey = SETTINGS_KEY_LAUNCHER_SEARCH_COMPATIBILITY,
-        )
-            // Removes every remaining property mirror, retired features included; nothing re-adds them.
-            batchedCommands.add(LspPropertyMirror.sweepCommand())
-            // Removes the Settings.Global copies that no hook reads any more, retired features included.
-            batchedCommands.add(LspSettingsGlobalMirror.sweepCommand())
-        } finally {
-            syncCommandBatch.remove()
-        }
-        return executeSyncCommands("LSP boot sync", batchedCommands)
+        return syncRefreshRateSettings(context)
     }
 
     fun syncReadableState(context: Context) {
         ModernXposedPreferenceSync.syncNow(context)
     }
 
-    /**
-     * Hook-side toggle lookup shared by the legacy mirrored features. Order matters and must stay:
-     * snapshot, Settings.Global, flag files, then Xposed preferences.
-     */
-    private fun readXposedToggle(
-        key: String,
-        defaultValue: Boolean,
-        settingsKey: String,
-        vararg flagFiles: String,
-    ): Boolean {
-        HookConfigSnapshot.boolean(key, defaultValue)?.let { return it }
-        readSettingsGlobalToggle(settingsKey)?.let { return it }
-        for (path in flagFiles) readFlagFile(path)?.let { return it }
-        return runCatching { xposedPreferences.getBoolean(key, defaultValue) }.getOrDefault(defaultValue)
-    }
-
     fun isNativeNotifyIconEnabledXposed(): Boolean =
-        readXposedToggle(KEY_NATIVE_NOTIFY_ICON, DEFAULT_NATIVE_NOTIFY_ICON, SETTINGS_KEY_NATIVE_NOTIFY_ICON, FLAG_FILE_PATH_NATIVE_NOTIFY_ICON, LEGACY_FLAG_FILE_PATH_NATIVE_NOTIFY_ICON)
-
-    fun isExtremeRefresh165EnabledXposed(): Boolean =
-        readXposedToggle(KEY_EXTREME_REFRESH_165, false, SETTINGS_KEY_EXTREME_REFRESH_165, FLAG_FILE_PATH_EXTREME_REFRESH_165, LEGACY_FLAG_FILE_PATH_EXTREME_REFRESH_165)
+        LspXposedReads.boolean(KEY_NATIVE_NOTIFY_ICON, DEFAULT_NATIVE_NOTIFY_ICON)
 
     fun isRecentTaskRadiusEnabledXposed(): Boolean =
-        readXposedToggle(KEY_RECENT_TASK_RADIUS, false, SETTINGS_KEY_RECENT_TASK_RADIUS, FLAG_FILE_PATH_RECENT_TASK_RADIUS, LEGACY_FLAG_FILE_PATH_RECENT_TASK_RADIUS)
+        LspXposedReads.boolean(KEY_RECENT_TASK_RADIUS, false)
 
     fun isAodEnhanceEnabledXposed(): Boolean =
-        readXposedToggle(KEY_AOD_ENHANCE, false, SETTINGS_KEY_AOD_ENHANCE, FLAG_FILE_PATH_AOD_ENHANCE, LEGACY_FLAG_FILE_PATH_AOD_ENHANCE)
+        LspXposedReads.boolean(KEY_AOD_ENHANCE, false)
 
     fun getAssistantPowerModeXposed(): Int {
         HookConfigSnapshot.int(KEY_ASSISTANT_POWER_MODE, DEFAULT_ASSISTANT_POWER_MODE)?.let {
-            return it.sanitizeAssistantPowerMode()
-        }
-        readSettingsGlobalValue(SETTINGS_KEY_ASSISTANT_POWER_MODE)?.toIntOrNull()?.let {
             return it.sanitizeAssistantPowerMode()
         }
         return runCatching {
@@ -2907,26 +1711,22 @@ object LspConfig {
         }.getOrDefault(DEFAULT_ASSISTANT_POWER_MODE).sanitizeAssistantPowerMode()
     }
 
-    fun isAssistantGestureCircleEnabledXposed(): Boolean =
-        readXposedToggle(KEY_ASSISTANT_GESTURE_CIRCLE, false, SETTINGS_KEY_ASSISTANT_GESTURE_CIRCLE)
-
     fun isAssistantGestureCircleC17EnabledXposed(): Boolean =
-        readXposedToggle(KEY_ASSISTANT_GESTURE_CIRCLE_C17, false, SETTINGS_KEY_ASSISTANT_GESTURE_CIRCLE_C17)
+        LspXposedReads.boolean(KEY_ASSISTANT_GESTURE_CIRCLE_C17, false)
 
     fun isAssistantNativePowerEnabledXposed(): Boolean =
-        readXposedToggle(KEY_ASSISTANT_NATIVE_POWER, false, SETTINGS_KEY_ASSISTANT_NATIVE_POWER)
+        LspXposedReads.boolean(KEY_ASSISTANT_NATIVE_POWER, false)
 
     fun isAssistantInternationalPowerChordEnabledXposed(): Boolean =
-        readXposedToggle(KEY_ASSISTANT_INTERNATIONAL_POWER_CHORD, DEFAULT_ASSISTANT_INTERNATIONAL_POWER_CHORD, SETTINGS_KEY_ASSISTANT_INTERNATIONAL_POWER_CHORD)
+        LspXposedReads.boolean(KEY_ASSISTANT_INTERNATIONAL_POWER_CHORD, DEFAULT_ASSISTANT_INTERNATIONAL_POWER_CHORD)
 
     fun isAssistantNativeCircleEnabledXposed(): Boolean =
-        readXposedToggle(KEY_ASSISTANT_NATIVE_CIRCLE, false, SETTINGS_KEY_ASSISTANT_NATIVE_CIRCLE)
+        LspXposedReads.boolean(KEY_ASSISTANT_NATIVE_CIRCLE, false)
 
     fun getRecentTaskRadiusDpXposed(): Float {
         HookConfigSnapshot.int(KEY_RECENT_TASK_RADIUS_DP, DEFAULT_RECENT_TASK_RADIUS_DP)?.let {
             return FeatureSliderRules.normalizeRadius(it.toFloat())
         }
-        readSettingsGlobalValue(SETTINGS_KEY_RECENT_TASK_RADIUS_DP)?.toFloatOrNull()?.let { return FeatureSliderRules.normalizeRadius(it) }
         return FeatureSliderRules.normalizeRadius(runCatching {
             val prefs = xposedPreferences
             prefs.getInt(KEY_RECENT_TASK_RADIUS_DP, DEFAULT_RECENT_TASK_RADIUS_DP).toFloat()
@@ -2937,7 +1737,6 @@ object LspConfig {
         HookConfigSnapshot.int(KEY_AOD_INIT_DARK_BRIGHTNESS, DEFAULT_AOD_INIT_DARK_BRIGHTNESS)?.let {
             return FeatureSliderRules.normalizeBrightness(it)
         }
-        readSettingsGlobalValue(SETTINGS_KEY_AOD_INIT_DARK_BRIGHTNESS)?.toIntOrNull()?.let { return FeatureSliderRules.normalizeBrightness(it) }
         return FeatureSliderRules.normalizeBrightness(runCatching {
             val prefs = xposedPreferences
             prefs.getInt(KEY_AOD_INIT_DARK_BRIGHTNESS, DEFAULT_AOD_INIT_DARK_BRIGHTNESS)
@@ -2948,7 +1747,6 @@ object LspConfig {
         HookConfigSnapshot.int(KEY_AOD_INIT_BRIGHT_BRIGHTNESS, DEFAULT_AOD_INIT_BRIGHT_BRIGHTNESS)?.let {
             return FeatureSliderRules.normalizeBrightness(it)
         }
-        readSettingsGlobalValue(SETTINGS_KEY_AOD_INIT_BRIGHT_BRIGHTNESS)?.toIntOrNull()?.let { return FeatureSliderRules.normalizeBrightness(it) }
         return FeatureSliderRules.normalizeBrightness(runCatching {
             val prefs = xposedPreferences
             prefs.getInt(KEY_AOD_INIT_BRIGHT_BRIGHTNESS, DEFAULT_AOD_INIT_BRIGHT_BRIGHTNESS)
@@ -2960,7 +1758,6 @@ object LspConfig {
             KEY_AOD_RUNNING_BRIGHTNESS_MULTIPLIER,
             DEFAULT_AOD_RUNNING_BRIGHTNESS_MULTIPLIER,
         )?.let { return FeatureSliderRules.normalizeMultiplier(it) }
-        readSettingsGlobalValue(SETTINGS_KEY_AOD_RUNNING_BRIGHTNESS_MULTIPLIER)?.toFloatOrNull()?.let { return FeatureSliderRules.normalizeMultiplier(it) }
         return FeatureSliderRules.normalizeMultiplier(runCatching {
             val prefs = xposedPreferences
             prefs.getFloat(
@@ -2974,92 +1771,50 @@ object LspConfig {
         return readAodPanoramicSupportEnabledXposed() && readAodSettingsSupportEnabledXposed()
     }
 
-    private fun readAodPanoramicSupportEnabledXposed(): Boolean {
-        HookConfigSnapshot.boolean(
-            KEY_AOD_PANORAMIC_SUPPORT,
-            DEFAULT_AOD_PANORAMIC_SUPPORT,
-        )?.let { return it }
-        readSettingsGlobalToggle(SETTINGS_KEY_AOD_PANORAMIC_SUPPORT)?.let { return it }
-        return runCatching {
-            val prefs = xposedPreferences
-            prefs.getBoolean(KEY_AOD_PANORAMIC_SUPPORT, DEFAULT_AOD_PANORAMIC_SUPPORT)
-        }.getOrDefault(DEFAULT_AOD_PANORAMIC_SUPPORT)
-    }
+    private fun readAodPanoramicSupportEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_AOD_PANORAMIC_SUPPORT, DEFAULT_AOD_PANORAMIC_SUPPORT)
 
-    private fun readAodSettingsSupportEnabledXposed(): Boolean {
-        HookConfigSnapshot.boolean(KEY_AOD_SETTINGS_SWITCH, DEFAULT_AOD_SETTINGS_SWITCH)?.let {
-            return it
-        }
-        readSettingsGlobalToggle(SETTINGS_KEY_AOD_SETTINGS_SWITCH)?.let { return it }
-        return runCatching {
-            val prefs = xposedPreferences
-            prefs.getBoolean(KEY_AOD_SETTINGS_SWITCH, DEFAULT_AOD_SETTINGS_SWITCH)
-        }.getOrDefault(DEFAULT_AOD_SETTINGS_SWITCH)
-    }
+    private fun readAodSettingsSupportEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_AOD_SETTINGS_SWITCH, DEFAULT_AOD_SETTINGS_SWITCH)
 
     fun isAodSingleClickBlockEnabledXposed(): Boolean =
-        readXposedToggle(KEY_AOD_SINGLE_CLICK_BLOCK, DEFAULT_AOD_SINGLE_CLICK_BLOCK, SETTINGS_KEY_AOD_SINGLE_CLICK_BLOCK)
+        LspXposedReads.boolean(KEY_AOD_SINGLE_CLICK_BLOCK, DEFAULT_AOD_SINGLE_CLICK_BLOCK)
 
-    fun isNativeNotificationBubblesEnabledXposed(): Boolean =
-        readXposedToggle(KEY_NATIVE_NOTIFICATION_BUBBLES, DEFAULT_NATIVE_NOTIFICATION_BUBBLES, SETTINGS_KEY_NATIVE_NOTIFICATION_BUBBLES, FLAG_FILE_PATH_NATIVE_NOTIFICATION_BUBBLES, LEGACY_FLAG_FILE_PATH_NATIVE_NOTIFICATION_BUBBLES)
-
-    fun isSystemUiInternationalNetworkDisplayEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SYSTEMUI_INTERNATIONAL_NETWORK_DISPLAY,
-            prefsKey = KEY_SYSTEMUI_INTERNATIONAL_NETWORK_DISPLAY,
-            defaultValue = DEFAULT_SYSTEMUI_INTERNATIONAL_NETWORK_DISPLAY
+    fun isSystemUiInternationalNetworkDisplayEnabledXposed(): Boolean =
+        LspXposedReads.boolean(
+            KEY_SYSTEMUI_INTERNATIONAL_NETWORK_DISPLAY,
+            DEFAULT_SYSTEMUI_INTERNATIONAL_NETWORK_DISPLAY,
         )
-    }
 
-    fun isSystemUiHideMobileRoamingIndicatorEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SYSTEMUI_HIDE_MOBILE_ROAMING_INDICATOR,
-            prefsKey = KEY_SYSTEMUI_HIDE_MOBILE_ROAMING_INDICATOR,
-            defaultValue = DEFAULT_SYSTEMUI_HIDE_MOBILE_ROAMING_INDICATOR
+    fun isSystemUiHideMobileRoamingIndicatorEnabledXposed(): Boolean =
+        LspXposedReads.boolean(
+            KEY_SYSTEMUI_HIDE_MOBILE_ROAMING_INDICATOR,
+            DEFAULT_SYSTEMUI_HIDE_MOBILE_ROAMING_INDICATOR,
         )
-    }
 
-    fun isSystemUiHideNetworkActivityIndicatorEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SYSTEMUI_HIDE_NETWORK_ACTIVITY_INDICATOR,
-            prefsKey = KEY_SYSTEMUI_HIDE_NETWORK_ACTIVITY_INDICATOR,
-            defaultValue = DEFAULT_SYSTEMUI_HIDE_NETWORK_ACTIVITY_INDICATOR,
+    fun isSystemUiHideNetworkActivityIndicatorEnabledXposed(): Boolean =
+        LspXposedReads.boolean(
+            KEY_SYSTEMUI_HIDE_NETWORK_ACTIVITY_INDICATOR,
+            DEFAULT_SYSTEMUI_HIDE_NETWORK_ACTIVITY_INDICATOR,
         )
-    }
 
-    fun isSystemUiNativePowerMenuEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SYSTEMUI_NATIVE_POWER_MENU,
-            prefsKey = KEY_SYSTEMUI_NATIVE_POWER_MENU,
-            defaultValue = DEFAULT_SYSTEMUI_NATIVE_POWER_MENU,
+    fun isSystemUiNativePowerMenuEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_SYSTEMUI_NATIVE_POWER_MENU, DEFAULT_SYSTEMUI_NATIVE_POWER_MENU)
+
+    fun isSystemUiInternationalNotificationStyleEnabledXposed(): Boolean =
+        LspXposedReads.boolean(
+            KEY_SYSTEMUI_INTERNATIONAL_NOTIFICATION_STYLE,
+            DEFAULT_SYSTEMUI_INTERNATIONAL_NOTIFICATION_STYLE,
         )
-    }
 
-
-    fun isSystemUiInternationalNotificationStyleEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SYSTEMUI_INTERNATIONAL_NOTIFICATION_STYLE,
-            prefsKey = KEY_SYSTEMUI_INTERNATIONAL_NOTIFICATION_STYLE,
-            defaultValue = DEFAULT_SYSTEMUI_INTERNATIONAL_NOTIFICATION_STYLE
-        )
-    }
-
-    fun isSystemUiForceTonalSpotEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SYSTEMUI_FORCE_TONAL_SPOT,
-            prefsKey = KEY_SYSTEMUI_FORCE_TONAL_SPOT,
-            defaultValue = DEFAULT_SYSTEMUI_FORCE_TONAL_SPOT,
-        )
-    }
+    fun isSystemUiForceTonalSpotEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_SYSTEMUI_FORCE_TONAL_SPOT, DEFAULT_SYSTEMUI_FORCE_TONAL_SPOT)
 
     fun getSystemUiMonetColorSpecModeXposed(): Int {
         HookConfigSnapshot.int(
             KEY_SYSTEMUI_MONET_COLOR_SPEC_MODE,
             DEFAULT_SYSTEMUI_MONET_COLOR_SPEC_MODE,
         )?.let { return it.sanitizeSystemUiMonetColorSpecMode() }
-        readSettingsGlobalValue(SETTINGS_KEY_SYSTEMUI_MONET_COLOR_SPEC_MODE)
-            ?.toIntOrNull()
-            ?.let { return it.sanitizeSystemUiMonetColorSpecMode() }
         return runCatching {
             xposedPreferences.getInt(
                 KEY_SYSTEMUI_MONET_COLOR_SPEC_MODE,
@@ -3069,306 +1824,172 @@ object LspConfig {
             .sanitizeSystemUiMonetColorSpecMode()
     }
 
-    fun isSystemUiHideQsEditEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SYSTEMUI_HIDE_QS_EDIT,
-            prefsKey = KEY_SYSTEMUI_HIDE_QS_EDIT,
-            defaultValue = DEFAULT_SYSTEMUI_HIDE_QS_EDIT
-        )
-    }
+    fun isSystemUiHideQsEditEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_SYSTEMUI_HIDE_QS_EDIT, DEFAULT_SYSTEMUI_HIDE_QS_EDIT)
 
-    fun isSystemUiHideQsSettingsEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SYSTEMUI_HIDE_QS_SETTINGS,
-            prefsKey = KEY_SYSTEMUI_HIDE_QS_SETTINGS,
-            defaultValue = DEFAULT_SYSTEMUI_HIDE_QS_SETTINGS
-        )
-    }
+    fun isSystemUiHideQsSettingsEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_SYSTEMUI_HIDE_QS_SETTINGS, DEFAULT_SYSTEMUI_HIDE_QS_SETTINGS)
 
-    fun isSystemUiHideQsTopCarrierEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SYSTEMUI_HIDE_QS_TOP_CARRIER,
-            prefsKey = KEY_SYSTEMUI_HIDE_QS_TOP_CARRIER,
-            defaultValue = DEFAULT_SYSTEMUI_HIDE_QS_TOP_CARRIER
-        )
-    }
+    fun isSystemUiHideQsTopCarrierEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_SYSTEMUI_HIDE_QS_TOP_CARRIER, DEFAULT_SYSTEMUI_HIDE_QS_TOP_CARRIER)
 
-    fun isSystemUiHideQsMoreEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SYSTEMUI_HIDE_QS_MORE,
-            prefsKey = KEY_SYSTEMUI_HIDE_QS_MORE,
-            defaultValue = DEFAULT_SYSTEMUI_HIDE_QS_MORE
-        )
-    }
+    fun isSystemUiHideQsMoreEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_SYSTEMUI_HIDE_QS_MORE, DEFAULT_SYSTEMUI_HIDE_QS_MORE)
 
-    fun isSystemUiForceNativeClipboardOverlayEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SYSTEMUI_FORCE_NATIVE_CLIPBOARD_OVERLAY,
-            prefsKey = KEY_SYSTEMUI_FORCE_NATIVE_CLIPBOARD_OVERLAY,
-            defaultValue = DEFAULT_SYSTEMUI_FORCE_NATIVE_CLIPBOARD_OVERLAY
+    fun isSystemUiForceNativeClipboardOverlayEnabledXposed(): Boolean =
+        LspXposedReads.boolean(
+            KEY_SYSTEMUI_FORCE_NATIVE_CLIPBOARD_OVERLAY,
+            DEFAULT_SYSTEMUI_FORCE_NATIVE_CLIPBOARD_OVERLAY,
         )
-    }
 
-    fun isSettingsForceGoogleEntryEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SETTINGS_FORCE_GOOGLE_ENTRY,
-            prefsKey = KEY_SETTINGS_FORCE_GOOGLE_ENTRY,
-            defaultValue = DEFAULT_SETTINGS_FORCE_GOOGLE_ENTRY
-        )
-    }
+    fun isSettingsForceGoogleEntryEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_SETTINGS_FORCE_GOOGLE_ENTRY, DEFAULT_SETTINGS_FORCE_GOOGLE_ENTRY)
 
     fun isSettingsForceAppAutoStartEnabledXposed(): Boolean {
-        return isSettingsInternationalEnabledXposed() && readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SETTINGS_FORCE_APP_AUTO_START,
-            prefsKey = KEY_SETTINGS_FORCE_APP_AUTO_START,
-            defaultValue = DEFAULT_SETTINGS_FORCE_APP_AUTO_START
-        )
+        return isSettingsInternationalEnabledXposed() && LspXposedReads.boolean(KEY_SETTINGS_FORCE_APP_AUTO_START, DEFAULT_SETTINGS_FORCE_APP_AUTO_START)
     }
 
     fun isSettingsInternationalWalletEnabledXposed(): Boolean {
-        return isSettingsInternationalEnabledXposed() && readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SETTINGS_INTERNATIONAL_WALLET,
-            prefsKey = KEY_SETTINGS_INTERNATIONAL_WALLET,
-            defaultValue = DEFAULT_SETTINGS_INTERNATIONAL_WALLET
-        )
+        return isSettingsInternationalEnabledXposed() && LspXposedReads.boolean(KEY_SETTINGS_INTERNATIONAL_WALLET, DEFAULT_SETTINGS_INTERNATIONAL_WALLET)
     }
 
     fun isSettingsRestoreDomesticAboutDeviceEnabledXposed(): Boolean {
-        return isSettingsInternationalEnabledXposed() && readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SETTINGS_RESTORE_DOMESTIC_ABOUT_DEVICE,
-            prefsKey = KEY_SETTINGS_RESTORE_DOMESTIC_ABOUT_DEVICE,
-            defaultValue = DEFAULT_SETTINGS_RESTORE_DOMESTIC_ABOUT_DEVICE,
+        return isSettingsInternationalEnabledXposed() && LspXposedReads.boolean(
+            KEY_SETTINGS_RESTORE_DOMESTIC_ABOUT_DEVICE,
+            DEFAULT_SETTINGS_RESTORE_DOMESTIC_ABOUT_DEVICE,
         )
     }
 
     fun isSettingsRestoreDomesticAuxiliaryFunctionsEnabledXposed(): Boolean {
-        return isSettingsInternationalEnabledXposed() && readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SETTINGS_RESTORE_DOMESTIC_AUXILIARY_FUNCTIONS,
-            prefsKey = KEY_SETTINGS_RESTORE_DOMESTIC_AUXILIARY_FUNCTIONS,
-            defaultValue = DEFAULT_SETTINGS_RESTORE_DOMESTIC_AUXILIARY_FUNCTIONS,
+        return isSettingsInternationalEnabledXposed() && LspXposedReads.boolean(
+            KEY_SETTINGS_RESTORE_DOMESTIC_AUXILIARY_FUNCTIONS,
+            DEFAULT_SETTINGS_RESTORE_DOMESTIC_AUXILIARY_FUNCTIONS,
         )
     }
 
-    fun isSettingsSkipSpecialPermissionRiskConfirmEnabledXposed(): Boolean = readXposedBooleanWithFallback(
-        settingsKey = SETTINGS_KEY_SETTINGS_SKIP_SPECIAL_PERMISSION_RISK_CONFIRM,
-        prefsKey = KEY_SETTINGS_SKIP_SPECIAL_PERMISSION_RISK_CONFIRM,
-        defaultValue = DEFAULT_SETTINGS_SKIP_SPECIAL_PERMISSION_RISK_CONFIRM,
-    )
-
-    fun isSettingsRestoreAppOpenButtonEnabledXposed(): Boolean = readXposedBooleanWithFallback(
-        settingsKey = SETTINGS_KEY_SETTINGS_RESTORE_APP_OPEN_BUTTON,
-        prefsKey = KEY_SETTINGS_RESTORE_APP_OPEN_BUTTON,
-        defaultValue = DEFAULT_SETTINGS_RESTORE_APP_OPEN_BUTTON,
-    )
-
-    fun isSettingsC15AboutLayoutEnabledXposed(): Boolean {
-        return readXposedBooleanWithFallback(
-            settingsKey = SETTINGS_KEY_SETTINGS_C15_ABOUT_LAYOUT,
-            prefsKey = KEY_SETTINGS_C15_ABOUT_LAYOUT,
-            defaultValue = DEFAULT_SETTINGS_C15_ABOUT_LAYOUT,
+    fun isSettingsSkipSpecialPermissionRiskConfirmEnabledXposed(): Boolean = LspXposedReads.boolean(
+            KEY_SETTINGS_SKIP_SPECIAL_PERMISSION_RISK_CONFIRM,
+            DEFAULT_SETTINGS_SKIP_SPECIAL_PERMISSION_RISK_CONFIRM,
         )
-    }
 
-    fun isWallpapersRedOneEntryEnabledXposed(): Boolean = readXposedBooleanWithFallback(
-        settingsKey = SETTINGS_KEY_WALLPAPERS_RED_ONE_ENTRY,
-        prefsKey = KEY_WALLPAPERS_RED_ONE_ENTRY,
-        defaultValue = DEFAULT_WALLPAPERS_RED_ONE_ENTRY,
-    )
+    fun isSettingsRestoreAppOpenButtonEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_SETTINGS_RESTORE_APP_OPEN_BUTTON, DEFAULT_SETTINGS_RESTORE_APP_OPEN_BUTTON)
 
-    fun isSettingsRefreshRateUnlockedXposed(): Boolean {
-        return readXposedBooleanWithFallback(
-            settingsKey = SETTINGS_KEY_SETTINGS_UNLOCK_REFRESH_RATE,
-            prefsKey = KEY_SETTINGS_UNLOCK_REFRESH_RATE,
-            defaultValue = DEFAULT_SETTINGS_UNLOCK_REFRESH_RATE,
-        )
-    }
+    fun isSettingsC15AboutLayoutEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_SETTINGS_C15_ABOUT_LAYOUT, DEFAULT_SETTINGS_C15_ABOUT_LAYOUT)
 
-    fun isSettingsDisableAdaptiveRefreshRateEnabledXposed(): Boolean = readXposedBooleanWithFallback(
-        settingsKey = SETTINGS_KEY_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE,
-        prefsKey = KEY_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE,
-        defaultValue = DEFAULT_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE,
-    )
+    fun isWallpapersRedOneEntryEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_WALLPAPERS_RED_ONE_ENTRY, DEFAULT_WALLPAPERS_RED_ONE_ENTRY)
+
+    fun isSettingsRefreshRateUnlockedXposed(): Boolean =
+        LspXposedReads.boolean(KEY_SETTINGS_UNLOCK_REFRESH_RATE, DEFAULT_SETTINGS_UNLOCK_REFRESH_RATE)
+
+    fun isSettingsDisableAdaptiveRefreshRateEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE, DEFAULT_SETTINGS_DISABLE_ADAPTIVE_REFRESH_RATE)
 
     fun isSettingsRestoreSmartLockEnabledXposed(): Boolean {
-        return isSettingsInternationalEnabledXposed() && readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SETTINGS_RESTORE_SMART_LOCK,
-            prefsKey = KEY_SETTINGS_RESTORE_SMART_LOCK,
-            defaultValue = DEFAULT_SETTINGS_RESTORE_SMART_LOCK,
-        )
+        return isSettingsInternationalEnabledXposed() && LspXposedReads.boolean(KEY_SETTINGS_RESTORE_SMART_LOCK, DEFAULT_SETTINGS_RESTORE_SMART_LOCK)
     }
 
-    fun isSettingsInternationalEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_SETTINGS_INTERNATIONAL,
-            prefsKey = KEY_SETTINGS_INTERNATIONAL,
-            defaultValue = DEFAULT_SETTINGS_INTERNATIONAL
-        )
-    }
+    fun isSettingsInternationalEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_SETTINGS_INTERNATIONAL, DEFAULT_SETTINGS_INTERNATIONAL)
 
-    fun isGmsRegionRestrictionBypassEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_GMS_REGION_RESTRICTION_BYPASS,
-            prefsKey = KEY_GMS_REGION_RESTRICTION_BYPASS,
-            defaultValue = DEFAULT_GMS_REGION_RESTRICTION_BYPASS,
-        )
-    }
+    fun isGmsRegionRestrictionBypassEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_GMS_REGION_RESTRICTION_BYPASS, DEFAULT_GMS_REGION_RESTRICTION_BYPASS)
 
-    fun isEsimRegionRestrictionBypassEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_ESIM_REGION_RESTRICTION_BYPASS,
-            prefsKey = KEY_ESIM_REGION_RESTRICTION_BYPASS,
-            defaultValue = DEFAULT_ESIM_REGION_RESTRICTION_BYPASS,
-        )
-    }
+    fun isEsimRegionRestrictionBypassEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_ESIM_REGION_RESTRICTION_BYPASS, DEFAULT_ESIM_REGION_RESTRICTION_BYPASS)
 
-    fun isEsimConfirmationCodePromptEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_ESIM_CONFIRMATION_CODE_PROMPT,
-            prefsKey = KEY_ESIM_CONFIRMATION_CODE_PROMPT,
+    fun isEsimConfirmationCodePromptEnabledXposed(): Boolean =
+        LspXposedReads.boolean(
+            KEY_ESIM_CONFIRMATION_CODE_PROMPT,
             // Older builds coupled the prompt to region bypass. Use that value only as the
             // migration default; once this setting is written it is fully independent.
-            defaultValue = isEsimRegionRestrictionBypassEnabledXposed(),
+            isEsimRegionRestrictionBypassEnabledXposed(),
         )
-    }
 
-    fun isEsimRegionRestrictionOverrideEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_ESIM_REGION_RESTRICTION_OVERRIDE,
-            prefsKey = KEY_ESIM_REGION_RESTRICTION_OVERRIDE,
-            defaultValue = DEFAULT_ESIM_REGION_RESTRICTION_OVERRIDE,
-        )
-    }
+    fun isEsimRegionRestrictionOverrideEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_ESIM_REGION_RESTRICTION_OVERRIDE, DEFAULT_ESIM_REGION_RESTRICTION_OVERRIDE)
 
-    fun isEsimProfileLimitBypassEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_ESIM_PROFILE_LIMIT_BYPASS,
-            prefsKey = KEY_ESIM_PROFILE_LIMIT_BYPASS,
-            defaultValue = DEFAULT_ESIM_PROFILE_LIMIT_BYPASS,
-        )
-    }
+    fun isEsimProfileLimitBypassEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_ESIM_PROFILE_LIMIT_BYPASS, DEFAULT_ESIM_PROFILE_LIMIT_BYPASS)
 
     fun isMobileNetworkHideAiLinkBoostEnabledXposed(): Boolean =
-        readXposedBoolean(
-            settingsKey = SETTINGS_KEY_MOBILE_NETWORK_HIDE_AI_LINK_BOOST,
-            prefsKey = KEY_MOBILE_NETWORK_HIDE_AI_LINK_BOOST,
-            defaultValue = DEFAULT_MOBILE_NETWORK_HIDE_AI_LINK_BOOST,
-        )
+        LspXposedReads.boolean(KEY_MOBILE_NETWORK_HIDE_AI_LINK_BOOST, DEFAULT_MOBILE_NETWORK_HIDE_AI_LINK_BOOST)
 
     fun isMobileNetworkHideRoamingServiceEnabledXposed(): Boolean =
-        readXposedBoolean(
-            settingsKey = SETTINGS_KEY_MOBILE_NETWORK_HIDE_ROAMING_SERVICE,
-            prefsKey = KEY_MOBILE_NETWORK_HIDE_ROAMING_SERVICE,
-            defaultValue = DEFAULT_MOBILE_NETWORK_HIDE_ROAMING_SERVICE,
-        )
+        LspXposedReads.boolean(KEY_MOBILE_NETWORK_HIDE_ROAMING_SERVICE, DEFAULT_MOBILE_NETWORK_HIDE_ROAMING_SERVICE)
 
     fun isMobileNetworkHideHighDataSimCardEnabledXposed(): Boolean =
-        readXposedBoolean(
-            settingsKey = SETTINGS_KEY_MOBILE_NETWORK_HIDE_HIGH_DATA_SIM_CARD,
-            prefsKey = KEY_MOBILE_NETWORK_HIDE_HIGH_DATA_SIM_CARD,
-            defaultValue = DEFAULT_MOBILE_NETWORK_HIDE_HIGH_DATA_SIM_CARD,
-        )
-
-    fun isMobileNetworkHideSmartCloudAccelerationEnabledXposed(): Boolean =
-        readXposedBoolean(
-            settingsKey = SETTINGS_KEY_MOBILE_NETWORK_HIDE_SMART_CLOUD_ACCELERATION,
-            prefsKey = KEY_MOBILE_NETWORK_HIDE_SMART_CLOUD_ACCELERATION,
-            defaultValue = DEFAULT_MOBILE_NETWORK_HIDE_SMART_CLOUD_ACCELERATION,
+        LspXposedReads.boolean(
+            KEY_MOBILE_NETWORK_HIDE_HIGH_DATA_SIM_CARD,
+            DEFAULT_MOBILE_NETWORK_HIDE_HIGH_DATA_SIM_CARD,
         )
 
     fun isMobileNetworkHidePhoneNumberEnabledXposed(): Boolean =
-        readXposedBoolean(
-            settingsKey = SETTINGS_KEY_MOBILE_NETWORK_HIDE_PHONE_NUMBER,
-            prefsKey = KEY_MOBILE_NETWORK_HIDE_PHONE_NUMBER,
-            defaultValue = DEFAULT_MOBILE_NETWORK_HIDE_PHONE_NUMBER,
-        )
+        LspXposedReads.boolean(KEY_MOBILE_NETWORK_HIDE_PHONE_NUMBER, DEFAULT_MOBILE_NETWORK_HIDE_PHONE_NUMBER)
 
     fun isMobileNetworkForceCarrierOptionsEnabledXposed(): Boolean =
-        readXposedBoolean(
-            settingsKey = SETTINGS_KEY_MOBILE_NETWORK_FORCE_CARRIER_OPTIONS,
-            prefsKey = KEY_MOBILE_NETWORK_FORCE_CARRIER_OPTIONS,
-            defaultValue = DEFAULT_MOBILE_NETWORK_FORCE_CARRIER_OPTIONS,
+        LspXposedReads.boolean(
+            KEY_MOBILE_NETWORK_FORCE_CARRIER_OPTIONS,
+            DEFAULT_MOBILE_NETWORK_FORCE_CARRIER_OPTIONS,
         )
 
     fun isAppMarketRegionRestrictionBypassEnabledXposed(): Boolean =
-        readXposedBoolean(
-            settingsKey = SETTINGS_KEY_APP_MARKET_REGION_RESTRICTION_BYPASS,
-            prefsKey = KEY_APP_MARKET_REGION_RESTRICTION_BYPASS,
-            defaultValue = DEFAULT_APP_MARKET_REGION_RESTRICTION_BYPASS,
+        LspXposedReads.boolean(
+            KEY_APP_MARKET_REGION_RESTRICTION_BYPASS,
+            DEFAULT_APP_MARKET_REGION_RESTRICTION_BYPASS,
         )
 
     fun isAppMarketRemoveSplashRecommendationsEnabledXposed(): Boolean =
-        readXposedBoolean(
-            settingsKey = SETTINGS_KEY_APP_MARKET_REMOVE_SPLASH_RECOMMENDATIONS,
-            prefsKey = KEY_APP_MARKET_REMOVE_SPLASH_RECOMMENDATIONS,
-            defaultValue = DEFAULT_APP_MARKET_REMOVE_SPLASH_RECOMMENDATIONS,
+        LspXposedReads.boolean(
+            KEY_APP_MARKET_REMOVE_SPLASH_RECOMMENDATIONS,
+            DEFAULT_APP_MARKET_REMOVE_SPLASH_RECOMMENDATIONS,
         )
 
     fun isAppMarketRemoveUpdateDownloadRecommendationsEnabledXposed(): Boolean =
-        readXposedBoolean(
-            settingsKey = SETTINGS_KEY_APP_MARKET_REMOVE_UPDATE_DOWNLOAD_RECOMMENDATIONS,
-            prefsKey = KEY_APP_MARKET_REMOVE_UPDATE_DOWNLOAD_RECOMMENDATIONS,
-            defaultValue = DEFAULT_APP_MARKET_REMOVE_UPDATE_DOWNLOAD_RECOMMENDATIONS,
+        LspXposedReads.boolean(
+            KEY_APP_MARKET_REMOVE_UPDATE_DOWNLOAD_RECOMMENDATIONS,
+            DEFAULT_APP_MARKET_REMOVE_UPDATE_DOWNLOAD_RECOMMENDATIONS,
         )
 
     fun isAppMarketRemoveMineRecommendationsEnabledXposed(): Boolean =
-        readXposedBoolean(
-            settingsKey = SETTINGS_KEY_APP_MARKET_REMOVE_MINE_RECOMMENDATIONS,
-            prefsKey = KEY_APP_MARKET_REMOVE_MINE_RECOMMENDATIONS,
-            defaultValue = DEFAULT_APP_MARKET_REMOVE_MINE_RECOMMENDATIONS,
+        LspXposedReads.boolean(
+            KEY_APP_MARKET_REMOVE_MINE_RECOMMENDATIONS,
+            DEFAULT_APP_MARKET_REMOVE_MINE_RECOMMENDATIONS,
         )
 
     fun isAppMarketHideSearchHomeRecommendationsEnabledXposed(): Boolean =
-        readXposedBoolean(
-            settingsKey = SETTINGS_KEY_APP_MARKET_HIDE_SEARCH_HOME_RECOMMENDATIONS,
-            prefsKey = KEY_APP_MARKET_HIDE_SEARCH_HOME_RECOMMENDATIONS,
-            defaultValue = DEFAULT_APP_MARKET_HIDE_SEARCH_HOME_RECOMMENDATIONS,
+        LspXposedReads.boolean(
+            KEY_APP_MARKET_HIDE_SEARCH_HOME_RECOMMENDATIONS,
+            DEFAULT_APP_MARKET_HIDE_SEARCH_HOME_RECOMMENDATIONS,
         )
 
     fun isAppMarketHideSearchResultRecommendationsEnabledXposed(): Boolean =
-        readXposedBooleanWithFallback(
-            settingsKey = SETTINGS_KEY_APP_MARKET_HIDE_SEARCH_RESULT_RECOMMENDATIONS,
-            prefsKey = KEY_APP_MARKET_HIDE_SEARCH_RESULT_RECOMMENDATIONS,
-            defaultValue = DEFAULT_APP_MARKET_HIDE_SEARCH_RESULT_RECOMMENDATIONS,
+        LspXposedReads.boolean(
+            KEY_APP_MARKET_HIDE_SEARCH_RESULT_RECOMMENDATIONS,
+            DEFAULT_APP_MARKET_HIDE_SEARCH_RESULT_RECOMMENDATIONS,
         )
 
     fun isAppMarketHideDetailRecommendationsEnabledXposed(): Boolean =
-        readXposedBooleanWithFallback(
-            settingsKey = SETTINGS_KEY_APP_MARKET_HIDE_DETAIL_RECOMMENDATIONS,
-            prefsKey = KEY_APP_MARKET_HIDE_DETAIL_RECOMMENDATIONS,
-            defaultValue = DEFAULT_APP_MARKET_HIDE_DETAIL_RECOMMENDATIONS,
+        LspXposedReads.boolean(
+            KEY_APP_MARKET_HIDE_DETAIL_RECOMMENDATIONS,
+            DEFAULT_APP_MARKET_HIDE_DETAIL_RECOMMENDATIONS,
         )
 
-    fun isAthenaC17SwipeUpProtectionEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_ATHENA_C17_SWIPE_UP_PROTECTION,
-            prefsKey = KEY_ATHENA_C17_SWIPE_UP_PROTECTION,
-            defaultValue = DEFAULT_ATHENA_C17_SWIPE_UP_PROTECTION,
-        )
-    }
+    fun isAthenaC17SwipeUpProtectionEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_ATHENA_C17_SWIPE_UP_PROTECTION, DEFAULT_ATHENA_C17_SWIPE_UP_PROTECTION)
 
-    fun isOkGoogleHotwordCompatibilityEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_OK_GOOGLE_HOTWORD_COMPATIBILITY,
-            prefsKey = KEY_OK_GOOGLE_HOTWORD_COMPATIBILITY,
-            defaultValue = DEFAULT_OK_GOOGLE_HOTWORD_COMPATIBILITY,
-        )
-    }
+    fun isOkGoogleHotwordCompatibilityEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_OK_GOOGLE_HOTWORD_COMPATIBILITY, DEFAULT_OK_GOOGLE_HOTWORD_COMPATIBILITY)
 
-    fun isLauncherHideWidgetLabelsEnabledXposed(): Boolean {
-        return readXposedBoolean(
-            settingsKey = SETTINGS_KEY_LAUNCHER_HIDE_WIDGET_LABELS,
-            prefsKey = KEY_LAUNCHER_HIDE_WIDGET_LABELS,
-            defaultValue = DEFAULT_LAUNCHER_HIDE_WIDGET_LABELS,
-        )
-    }
+    fun isLauncherHideWidgetLabelsEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_LAUNCHER_HIDE_WIDGET_LABELS, DEFAULT_LAUNCHER_HIDE_WIDGET_LABELS)
 
     fun getLauncherSearchBarModeXposed(): Int {
         HookConfigSnapshot.int(KEY_LAUNCHER_SEARCH_BAR_MODE, Int.MIN_VALUE)
             ?.takeIf { it != Int.MIN_VALUE }
             ?.let { return it.sanitizeLauncherSearchBarMode() }
-        readSettingsGlobalValue(SETTINGS_KEY_LAUNCHER_SEARCH_BAR_MODE)?.toIntOrNull()?.let {
-            return it.sanitizeLauncherSearchBarMode()
-        }
         return runCatching {
             xposedPreferences.getInt(
                 KEY_LAUNCHER_SEARCH_BAR_MODE,
@@ -3377,37 +1998,13 @@ object LspConfig {
         }.getOrDefault(DEFAULT_LAUNCHER_SEARCH_BAR_MODE).sanitizeLauncherSearchBarMode()
     }
 
-    fun isLauncherSearchCompatibilityEnabledXposed(): Boolean = readXposedBoolean(
-        settingsKey = SETTINGS_KEY_LAUNCHER_SEARCH_COMPATIBILITY,
-        prefsKey = KEY_LAUNCHER_SEARCH_COMPATIBILITY,
-        defaultValue = false,
-    )
+    fun isLauncherSearchCompatibilityEnabledXposed(): Boolean =
+        LspXposedReads.boolean(KEY_LAUNCHER_SEARCH_COMPATIBILITY, false)
 
-    internal fun setSyncedBooleanPreference(
-        context: Context,
-        prefsKey: String,
-        enabled: Boolean,
-        settingsGlobalKey: String
-    ) {
+    internal fun setSyncedBooleanPreference(context: Context, prefsKey: String, enabled: Boolean) {
         if (!prefs(context).edit().putBoolean(prefsKey, enabled).commitOrReport()) return
         syncReadableState(context)
-        syncScalarState(
-            value = if (enabled) "1" else "0",
-            settingsGlobalKey = settingsGlobalKey
-        )
     }
-
-    private fun getStringSet(context: Context, key: String): Set<String> {
-        return prefs(context).getStringSet(key, emptySet()).orEmpty()
-    }
-
-    private fun readXposedBoolean(settingsKey: String,
-        prefsKey: String, defaultValue: Boolean): Boolean =
-        LspXposedReads.boolean(settingsKey, prefsKey, defaultValue)
-
-    private fun readXposedBooleanWithFallback(settingsKey: String,
-        prefsKey: String, defaultValue: Boolean): Boolean =
-        LspXposedReads.boolean(settingsKey, prefsKey, defaultValue)
 
     private fun Int.sanitizeAssistantPowerMode(): Int {
         return when (this) {
@@ -3435,76 +2032,5 @@ object LspConfig {
         }
     }
 
-    private fun syncFlagState(
-        enabled: Boolean,
-        settingsGlobalKey: String,
-        flagFilePath: String
-    ) {
-        val value = if (enabled) "1" else "0"
-        val legacyFlagPath = when (flagFilePath) {
-            FLAG_FILE_PATH_NATIVE_NOTIFY_ICON -> LEGACY_FLAG_FILE_PATH_NATIVE_NOTIFY_ICON
-            FLAG_FILE_PATH_EXTREME_REFRESH_165 -> LEGACY_FLAG_FILE_PATH_EXTREME_REFRESH_165
-            FLAG_FILE_PATH_RECENT_TASK_RADIUS -> LEGACY_FLAG_FILE_PATH_RECENT_TASK_RADIUS
-            FLAG_FILE_PATH_AOD_ENHANCE -> LEGACY_FLAG_FILE_PATH_AOD_ENHANCE
-            FLAG_FILE_PATH_NATIVE_NOTIFICATION_BUBBLES -> LEGACY_FLAG_FILE_PATH_NATIVE_NOTIFICATION_BUBBLES
-            else -> null
-        }
-        runCatching {
-            val directCommands = settingsGlobalCommands(settingsGlobalKey, value) + listOf(
-                    "echo $value > $flagFilePath",
-                    "chmod 644 $flagFilePath"
-                ) +
-                if (legacyFlagPath != null) {
-                    listOf(
-                        "echo $value > $legacyFlagPath",
-                        "chmod 644 $legacyFlagPath"
-                    )
-                } else {
-                    emptyList()
-                }
-            syncCommandBatch.get()?.let { batch ->
-                batch.addAll(directCommands)
-                return@runCatching
-            }
-            executeSyncCommands("LSP sync toggle:$settingsGlobalKey", directCommands)
-        }.onFailure { ConfigSyncStatus.failed(settingsGlobalKey) }
-    }
-
-    private fun syncScalarState(
-        value: String,
-        settingsGlobalKey: String,
-        textFilePath: String? = null
-    ) {
-        runCatching {
-            val textFileCommands = if (textFilePath != null) {
-                listOf(
-                    "printf %s ${shellQuote(value)} > $textFilePath",
-                    "chmod 644 $textFilePath"
-                )
-            } else {
-                emptyList()
-            }
-            val directCommands = settingsGlobalCommands(settingsGlobalKey, shellQuote(value)) +
-                textFileCommands
-            if (directCommands.isEmpty()) return@runCatching
-            syncCommandBatch.get()?.let { batch ->
-                batch.addAll(directCommands)
-                return@runCatching
-            }
-            executeSyncCommands("LSP sync scalar:$settingsGlobalKey", directCommands)
-        }.onFailure { ConfigSyncStatus.failed(settingsGlobalKey) }
-    }
-
-    /** Only keys that hooks read straight from Settings.Global are still copied there. */
-    private fun settingsGlobalCommands(settingsGlobalKey: String, value: String): List<String> =
-        if (LspSettingsGlobalMirror.keeps(settingsGlobalKey)) {
-            listOf("settings put global $settingsGlobalKey $value")
-        } else {
-            emptyList()
-        }
-
     private fun executeSyncCommands(tag: String, commands: List<String>): Boolean = LspMirrorCommands.execute(tag, commands)
-
-    private fun shellQuote(value: String): String = LspMirrorCommands.quote(value)
-
 }

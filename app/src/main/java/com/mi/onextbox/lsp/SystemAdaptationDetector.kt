@@ -10,20 +10,7 @@ internal object SystemAdaptationDetector {
             runCatching { Build.DISPLAY }.getOrNull(),
         )
     }
-    @Volatile private var processVersion: SystemAdaptationVersion? = null
+    val supported: Boolean get() = detected == SystemAdaptationVersion.ColorOs17
 
-    fun current(): SystemAdaptationVersion = processVersion ?: detected ?: SystemAdaptationVersion.ColorOs17
-
-    /** Resolve before installing hooks; never switch adapters after a generation has started. */
-    @Synchronized
-    fun initialize(packageName: String, loader: ClassLoader): SystemAdaptationVersion {
-        processVersion?.let { return it }
-        val version = SystemAdaptationDetection.resolve(detected) { candidate ->
-            packageName == "com.android.launcher" && LauncherSearchTargets.forVersion(candidate).isAvailable(loader)
-        }
-        processVersion = version
-        HookLog.i("ONextBox-Adaptation", "${version.label}: " +
-            if (detected != null) "detected from system version" else "API probe/default for $packageName")
-        return version
-    }
+    fun current(): SystemAdaptationVersion = detected ?: SystemAdaptationVersion.Unsupported
 }

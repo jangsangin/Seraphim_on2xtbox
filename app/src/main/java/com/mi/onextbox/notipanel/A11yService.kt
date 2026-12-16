@@ -82,6 +82,14 @@ class A11yService : AccessibilityService() {
         var onConnectionChanged: (() -> Unit)? = null
         fun addListener(l: (Boolean) -> Unit) { listeners += l }
         fun removeListener(l: (Boolean) -> Unit) { listeners -= l }
+
+        /** 화면 끄기: 접근성 → 실패 시 루트 */
+        fun lockScreen(): Boolean {
+            if (instance?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true) return true
+            return runCatching {
+                Runtime.getRuntime().exec(arrayOf("su", "-c", "input keyevent 223")).waitFor() == 0
+            }.getOrDefault(false)
+        }
     }
 
     private var homePkgs = setOf<String>()

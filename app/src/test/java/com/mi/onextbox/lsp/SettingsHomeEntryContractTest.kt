@@ -29,8 +29,7 @@ class SettingsHomeEntryContractTest {
         assertTrue(group.contains("FeatureAnimatedGroup(animateChanges = true)"))
         assertEquals(2, Regex("SettingsWindowDropdownPreference\\(").findAll(group).count())
         assertTrue(group.contains("row(\"icon-style\", visible = options.enabled)"))
-        assertEquals(2, Regex("SettingsToggleRow\\(").findAll(group).count())
-        assertTrue(group.contains("row(\"addon\", visible = options.enabled)"))
+        assertEquals(1, Regex("SettingsToggleRow\\(").findAll(group).count())
         assertTrue(group.contains("row(\"hide-launcher-icon\")"))
         assertFalse(group.contains("setting_hide_module_icon_summary"))
         assertTrue(group.contains("FeatureSettingWriteQueue.application.enqueue"))
@@ -58,7 +57,9 @@ class SettingsHomeEntryContractTest {
         assertTrue(hooks.contains("Intent.makeMainActivity"))
         assertTrue(hooks.contains("ModernHookRegistry.unhookPrefix(prefix)"))
         assertTrue(hooks.contains("HotReloadLifecycle.register(STATE_KEY"))
-        assertTrue(hooks.contains("detach = { fragments.keys.toList().forEach(::remove) }"))
+        val cleanup = hooks.substringAfter("detach = {").substringBefore("restore =")
+        assertTrue(cleanup.contains("fragments.keys.toList().forEach(::remove)"))
+        assertTrue(cleanup.contains("fragments.clear()"))
         listOf("setOnPreferenceClickListener", "setReplacement", "RootShell", "killProcess").forEach {
             assertFalse(it, hooks.contains(it))
         }

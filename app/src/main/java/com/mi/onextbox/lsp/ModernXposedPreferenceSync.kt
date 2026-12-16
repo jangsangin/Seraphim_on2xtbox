@@ -91,6 +91,7 @@ object ModernXposedPreferenceSync : XposedServiceHelper.OnServiceListener {
 
     /** Call off the main thread. Consent is accepted only after framework persistence succeeds. */
     fun setBooleanAndSync(context: Context, key: String, value: Boolean) {
+        require(publishablePreference(key)) { "Retired or reserved preference: $key" }
         val started = System.nanoTime()
         initialize(context)
         // Serialize with every full mirror copy so an older copy cannot overwrite this choice.
@@ -116,6 +117,7 @@ object ModernXposedPreferenceSync : XposedServiceHelper.OnServiceListener {
 
     /** Persist enum selections with the same serialized confirmation as Boolean preferences. */
     fun setIntAndSync(context: Context, key: String, value: Int) {
+        require(publishablePreference(key)) { "Retired or reserved preference: $key" }
         val started = System.nanoTime()
         initialize(context)
         initializer.submit {
@@ -139,6 +141,7 @@ object ModernXposedPreferenceSync : XposedServiceHelper.OnServiceListener {
     }
 
     fun setStringAndSync(context: Context, key: String, value: String) {
+        require(publishablePreference(key)) { "Retired or reserved preference: $key" }
         val started = System.nanoTime()
         initialize(context)
         initializer.submit {
@@ -197,6 +200,9 @@ object ModernXposedPreferenceSync : XposedServiceHelper.OnServiceListener {
                         SideKeySettings.enforceDisabled(it)
                         AospUiSettings.enforcePaused(it)
                         GoogleMessagesConfig.removeRetiredPreferences(it)
+                        if (it.contains(LspConfig.RETIRED_GLOBAL_EXTREME_REFRESH_KEY)) {
+                            check(it.edit().remove(LspConfig.RETIRED_GLOBAL_EXTREME_REFRESH_KEY).commit())
+                        }
                         if (it.contains("mcs_push_monitor_enabled")) {
                             check(it.edit().remove("mcs_push_monitor_enabled").commit())
                         }

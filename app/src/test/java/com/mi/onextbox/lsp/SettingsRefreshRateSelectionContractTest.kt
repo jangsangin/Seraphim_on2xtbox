@@ -8,53 +8,32 @@ import org.junit.Test
 class SettingsRefreshRateSelectionContractTest {
     @Test fun initializesOnlyOnEnableAndSynchronizesTheToggleBeforeChangingNativeMode() {
         val setter = source("LspConfig").substringAfter("fun setSettingsRefreshRateUnlocked(")
-            .substringBefore("private fun syncRefreshRateUnlockMirrors(")
+            .substringBefore("private fun syncRefreshRateSettings(")
         assertTrue(setter.contains("if (enabled && !wasEnabled)"))
         assertTrue(setter.contains("initialization != null && isSettingsRefreshRateUnlocked(context)"))
-        assertTrue(setter.indexOf("syncRefreshRateUnlockMirrors(enabled)") in 0 until setter.indexOf("executeSyncCommands("))
+        assertTrue(setter.indexOf("syncRefreshRateSettings(context)") in 0 until setter.indexOf("executeSyncCommands("))
         assertTrue(setter.indexOf("CHOICE_KEY} \${initialization.choiceHertz}") < setter.indexOf("MODE_KEY} \$mode"))
         assertFalse(setter.contains("getGameExceedRefreshRate"))
     }
 
-    @Test fun backupKeepsBothVisibleRefreshRateSwitches() {
-        val unlock = LspConfig.KEY_SETTINGS_UNLOCK_REFRESH_RATE
-        val global = LspConfig.KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE
+    @Test fun importingOldRefreshRateSwitchesKeepsOnlyTheVisibleSelection() {
+        val visible = LspConfig.KEY_SETTINGS_UNLOCK_REFRESH_RATE
+        val old = LspConfig.RETIRED_GLOBAL_EXTREME_REFRESH_KEY
         for (selection in listOf(false, true)) {
-            val saved = mapOf(unlock to selection, global to !selection)
-            assertEquals(saved, saved.filterKeys(ConfigBackup::includePreference))
+            val restored = mapOf(visible to selection, old to !selection).filterKeys(ConfigBackup::includePreference)
+            assertEquals(mapOf(visible to selection), restored)
         }
-    }
-
-    @Test fun globalExtremeRateHasItsOwnSwitchSeparateFromTheMenuUnlock() {
-        val config = source("LspConfig")
-        val mirrors = config.substringAfter("private fun syncRefreshRateUnlockMirrors(")
-            .substringBefore("fun isSettingsForceGlobalExtremeRefreshRateEnabled(")
-        assertFalse(mirrors.contains("SETTINGS_KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE"))
-        val boot = config.substringAfter("fun syncTogglesForBoot(").substringBefore("fun syncReadableState(")
-        assertTrue(boot.contains("isSettingsForceGlobalExtremeRefreshRateEnabled(context)"))
-        assertTrue(boot.contains("settingsGlobalKey = SETTINGS_KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE"))
-    }
-
-    @Test fun idleDropAndMaxLabelFollowThe165HzSwitchOnTopOfTheMenuUnlock() {
-        val settings = source("Refresh165Settings")
-        assertTrue(settings.contains("enabledXposed() && LspConfig.isSettingsRefreshRateUnlockedXposed()"))
-        assertTrue(settings.contains("LspConfig.setSettingsRefreshRateUnlocked(context, true)"))
-        val idle = source("RefreshRateIdleHooker")
-        assertTrue(idle.contains("Refresh165Settings.KEY"))
-        assertTrue(idle.contains("Refresh165Settings.activeXposed()"))
-        val label = source("SettingsRefreshRateLabel")
-        assertFalse(label.contains("isSettingsRefreshRateUnlockedXposed"))
-        assertTrue(label.contains("Refresh165Settings.activeXposed()"))
+        assertTrue(mapOf(old to true).filterKeys(ConfigBackup::includePreference).isEmpty())
     }
 
     @Test fun bootAndHotReloadUseTheMenuSwitchWithoutChangingTheNativeSelection() {
         val config = source("LspConfig")
         val boot = config.substringAfter("fun syncTogglesForBoot(").substringBefore("fun syncReadableState(")
-        assertTrue(boot.contains("val settingsUnlockRefreshRate = isSettingsRefreshRateUnlocked(context)"))
-        assertTrue(boot.contains("syncRefreshRateUnlockMirrors(settingsUnlockRefreshRate)"))
+        assertTrue(config.contains("val unlocked = isSettingsRefreshRateUnlocked(context)"))
+        assertTrue(boot.contains("return syncRefreshRateSettings(context)"))
         assertFalse(boot.contains("SettingsRefreshRateSelectionRules.initializeOnEnable"))
         val hook = source("SettingsGlobalExtremeRefreshRateHooker")
-        assertTrue(hook.contains("TOGGLE_KEY = LspConfig.SETTINGS_KEY_SETTINGS_FORCE_GLOBAL_EXTREME_REFRESH_RATE"))
+        assertTrue(hook.contains("TOGGLE_KEY = LspConfig.SETTINGS_KEY_SETTINGS_UNLOCK_REFRESH_RATE"))
         assertTrue(hook.contains("Settings.Global.getUriFor(TOGGLE_KEY)"))
         assertTrue(hook.contains("Settings.Global.getInt(resolver, TOGGLE_KEY, 0)"))
     }
@@ -62,7 +41,7 @@ class SettingsRefreshRateSelectionContractTest {
     @Test fun legacyReadingIsBlockedBeforeOemCanWrite144AndOtherModesUseOriginalLogic() {
         val hook = source("SettingsRefreshRateSelectionHooker")
             .substringAfter("prefix + \"default-high\"").substringBefore("prefix + \"persisted-choice\"")
-        assertTrue(hook.contains("override fun beforeHookedMethod"))
+        assertTrue(hook.contains("before = fun(param: HookCall)"))
         assertTrue(hook.contains("LspConfig.isSettingsRefreshRateUnlockedXposed(), requestedMode"))
         assertTrue(hook.contains("param.result = SettingsRefreshRateSelectionRules.DEFAULT_HIGH_MODE"))
     }

@@ -38,18 +38,13 @@ internal object SafeModeRuntime {
             val previous = runCatching {
                 val json = JSONObject(storage.openRead().use { it.readBytes().toString(Charsets.UTF_8) })
                 val times = json.optJSONArray("crashes") ?: JSONArray()
-                val starts = json.optJSONArray("starts") ?: JSONArray()
-                SafeModePolicy.State(json.getString("boot"), List(times.length()) { times.getLong(it) }, json.optBoolean("blocked"),
-                    List(starts.length()) { starts.getLong(it) })
+                SafeModePolicy.State(json.getString("boot"), List(times.length()) { times.getLong(it) }, json.optBoolean("blocked"))
             }.getOrNull()
-            val wasBlocked = previous?.takeIf { it.boot == boot }?.blocked == true
-            state = SafeModePolicy.start(SafeModePolicy.forBoot(previous, boot), SystemClock.elapsedRealtime())
-            if (state!!.blocked && !wasBlocked) Log.w("ONextBox-SafeMode", "$scope restarted ${state!!.starts.size} times in " +
-                "${SafeModePolicy.WINDOW_MS / 1000}s; feature hooks blocked until reboot")
+            state = SafeModePolicy.forBoot(previous, boot)
             file = storage
             automaticBlocked = state!!.blocked
             save()
-            RuntimeDiagnostics.event("safe_mode", scope, if (automaticBlocked) "Automatic protection active (starts=${state!!.starts.size}, crashes=${state!!.crashes.size}); reboot to clear" else "Crash protection ready")
+            RuntimeDiagnostics.event("safe_mode", scope, if (automaticBlocked) "Automatic protection active; reboot to clear" else "Crash protection ready")
             val handler = com.mi.onextbox.lsp.HostClassLookup.load("com.android.internal.os.RuntimeInit\$KillApplicationHandler")
             val method = handler.getDeclaredMethod("uncaughtException", Thread::class.java, Throwable::class.java)
             method.isAccessible = true
@@ -76,7 +71,7 @@ internal object SafeModeRuntime {
         val current = state ?: return
         val storage = file ?: return
         val json = JSONObject().put("boot", current.boot).put("blocked", current.blocked)
-            .put("crashes", JSONArray(current.crashes)).put("starts", JSONArray(current.starts))
+            .put("crashes", JSONArray(current.crashes))
         val output = storage.startWrite()
         try {
             output.write(json.toString().toByteArray(Charsets.UTF_8))

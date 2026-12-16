@@ -108,30 +108,16 @@ class NotiPanelContractTest {
         assertTrue(a11y.contains("\"\${c.packageName}/\${A11yService::class.java.name}\""))
     }
 
-    // This fork keeps the panel's permissions across reboots: besides the manual settings action, the
-    // boot receiver and the panel start re-enable them (secure settings when granted, else root).
-    @Test fun permissionsAreRestoredManuallyAndAfterReboot() {
+    @Test fun onlyTheManualSettingsActionCanRestorePermissions() {
         val page = file(pagePath).readText()
         val manualAction = page.substringAfter("title = stringResource(R.string.np_perm_fix)")
             .substringBefore("SettingsSection(")
         assertTrue(manualAction.substringAfter("onClick = {").contains("PermissionFixer.restore(context)"))
-        val restorers = setOf("NotiPanelPage.kt", "BootReceiver.kt", "OverlayService.kt")
         for (src in sourceFiles()) {
             val text = src.readText()
-            if (src.name !in restorers) {
-                assertFalse("Automatic permission restoration in ${src.name}", text.contains("PermissionFixer.restore"))
-            }
-            if (src.name != "PermissionFixer.kt") {
-                assertFalse("Unexpected secure settings grant in ${src.name}", text.contains("Settings.Secure.putString("))
-            }
+            assertFalse("Automatic permission restoration in ${src.name}", text.contains("PermissionFixer.restore"))
+            assertFalse("Unexpected secure settings grant in ${src.name}", text.contains("Settings.Secure.putString("))
         }
-        val overlay = source("OverlayService.kt")
-        // Only when accessibility is really off, so a connected service is never touched.
-        assertTrue(overlay.contains("if (A11yService.instance == null && !A11yService.isEnabledInSettings(this)) {\n" +
-            "            if (!PermissionFixer.restoreNoRoot(this)) PermissionFixer.restore(this)"))
-        val boot = source("BootReceiver.kt")
-        assertTrue(boot.contains("PermissionFixer.restoreNoRoot(context)"))
-        assertTrue(boot.contains("pending.finish()"))
     }
 
     @Test fun rootPermissionScriptRestoresEveryGrantAndSignalsCompletion() {
@@ -242,7 +228,7 @@ class NotiPanelContractTest {
         assertTrue(root.contains("subclass(RootRoute.FeatureNotiPanel::class)"))
         assertTrue(root.contains("entry<RootRoute.FeatureNotiPanel>"))
         val features = file("main/java/com/mi/onextbox/ui/screens/FeaturesScreen.kt").readText()
-        assertTrue(features.contains("FeaturePageMode.NotiPanel -> R.string.np_app_name"))
+        assertTrue(features.contains("FeaturePageMode.NotiPanel -> stringResource(R.string.np_app_name)"))
         assertTrue(features.contains("FeaturePageMode.NotiPanel -> NotiPanelPage()"))
         assertTrue(features.contains("pageMode = FeaturePageMode.NotiPanel,"))
         assertTrue("no scope restart for an app-side feature", features.contains("FeaturePageMode.NotiPanel -> emptyList()"))

@@ -38,10 +38,11 @@ class BatteryOptimizationRulesTest {
         assertEquals(listOf("system.push"), defaults)
     }
 
-    @Test fun batteryFeatureKeysAreIndependentAndFitSystemPropertyLimits() {
+    @Test fun batteryFeatureKeysAreIndependentAndNonEmpty() {
         val features = LspConfig.BatteryFeature.entries
         assertEquals(9, features.size)
         assertEquals(9, features.map { it.key }.distinct().size)
+        assertTrue(features.all { it.key.isNotBlank() })
         assertEquals("com.oplus.battery", BatteryOptimizationRules.PACKAGE_NAME)
     }
 

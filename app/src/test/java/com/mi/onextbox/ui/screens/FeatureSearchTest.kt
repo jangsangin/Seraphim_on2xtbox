@@ -59,7 +59,7 @@ class FeatureSearchTest {
     }
 
     @Test fun softwareUpdateHasOneDestinationForAllFeatures() {
-        assertEquals(11, SoftwareUpdateFeatureItems.all.size)
+        assertEquals(com.mi.onextbox.lsp.SoftwareUpdateFeature.entries.size, SoftwareUpdateFeatureItems.all.size)
         SoftwareUpdateFeatureItems.all.forEach { item ->
             val entry = FeatureSearchIndex.entries.single { it.title == item.title }
             assertEquals(FeaturePageMode.SoftwareUpdate, entry.page)
@@ -202,8 +202,6 @@ class FeatureSearchTest {
                 com.mi.onextbox.R.string.feature_group_screen_refresh_rate,
                 com.mi.onextbox.R.string.feature_settings_title_collapsed_title,
                 com.mi.onextbox.R.string.feature_settings_unlock_refresh_rate_title,
-                com.mi.onextbox.R.string.feature_refresh_165_unlock_title,
-                com.mi.onextbox.R.string.feature_settings_force_global_extreme_refresh_rate_title,
                 com.mi.onextbox.R.string.feature_settings_disable_adaptive_refresh_rate_title,
             ),
             FeaturePageMode.SettingsApps to listOf(

@@ -7,17 +7,7 @@ internal object SettingsHomeEntrySettings {
     const val LEGACY_KEY = "settings_home_onextbox_entry"
     const val POSITION_KEY = "settings_home_entry_position"
     const val ICON_STYLE_KEY = "settings_home_entry_icon_style"
-    /** Open ONextBox add-on pages inside the native Settings app instead of the ONextBox app. */
-    const val ADDON_KEY = "settings_home_entry_addon"
-    val keys = setOf(LEGACY_KEY, POSITION_KEY, ICON_STYLE_KEY, ADDON_KEY)
-
-    fun addon(context: Context) = LspPreferenceStore.prefs(context).getBoolean(ADDON_KEY, false)
-
-    fun setAddon(context: Context, enabled: Boolean) {
-        ModernXposedPreferenceSync.setBooleanAndSync(context, ADDON_KEY, enabled)
-    }
-
-    fun addonXposed() = HookConfigSnapshot.boolean(ADDON_KEY, false) == true
+    val keys = setOf(LEGACY_KEY, POSITION_KEY, ICON_STYLE_KEY)
 
     fun options(context: Context): SettingsHomeEntryOptions {
         val values = LspPreferenceStore.prefs(context).all
