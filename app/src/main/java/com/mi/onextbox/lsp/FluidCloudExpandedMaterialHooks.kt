@@ -18,6 +18,8 @@ internal class FluidCloudExpandedMaterialHooks(
 ) {
     private val scope = FluidCloudExpandedBuildScope()
     private val backgrounds = WeakHashMap<View, WeakReference<Drawable>>()
+    /** InstantContainer field holding the native outer background view ("g" before 17.99, then "h"). */
+    @Volatile private var backgroundField = "g"
 
     fun captureReloadState(): Array<Array<Any>> = backgrounds.mapNotNull { (view, drawable) ->
         drawable.get()?.let { arrayOf<Any>(view, it) }
@@ -56,22 +58,37 @@ internal class FluidCloudExpandedMaterialHooks(
         ModernHookRuntime.requireModule().deoptimize(params)
 
         val plugin = FluidCloudMaterialRules.PLUGIN_PACKAGE
-        val target = Reflect.findClass("com.heytap.log.nx.obus.a", loader)
         val root = Reflect.findClass("com.oplus.view.ViewRootManager", loader)
         val overlay = Reflect.findClassIfExists("$plugin.seedling.card.ui.view.CardGradientOverlayView", loader)
-        val builder = overlay?.let {
-            runCatching { target.getDeclaredMethod("b", View::class.java, root, it) }.getOrNull()
-        } ?: target.getDeclaredMethod("b", View::class.java, root)
+        // 플러그인 업데이트마다 난독화 이름이 바뀌므로(17.99: com.heytap.log.nx.obus.a.b → r8.t41.l)
+        // 알려진 소유 클래스 안에서 이름 대신 (View, ViewRootManager[, Overlay]) 모양으로 찾는다.
+        val builder = FluidCloudExpandedMaterialRules.BUILDER_OWNERS.firstNotNullOfOrNull { owner ->
+            Reflect.findClassIfExists(owner, loader)?.let { findBuilder(it, root, overlay) }
+        } ?: throw NoSuchMethodException(
+            "expanded background builder (View, ViewRootManager) in ${FluidCloudMaterialRules.PLUGIN_PACKAGE} " +
+                FluidCloudExpandedMaterialRules.BUILDER_OWNERS.joinToString(),
+        )
         val separateOverlay = builder.parameterCount == 3
-        val gradientType = if (separateOverlay) "$plugin.seedling.card.ui.view.f" else "$plugin.seedling.util.d"
-        val gradient = Reflect.findClass(gradientType, loader).declaredConstructors.single {
-            it.parameterCount == (if (separateOverlay) 5 else 4) &&
-                it.parameterTypes.take(3).all { type -> type == Int::class.javaPrimitiveType } &&
-                (!separateOverlay || it.parameterTypes[3] == Float::class.javaPrimitiveType)
+        val r8Layout = builder.declaringClass.name.startsWith(FluidCloudExpandedMaterialRules.R8_PACKAGE)
+        backgroundField = if (r8Layout) "h" else "g"
+        logged("expanded:builder:${builder.declaringClass.name}.${builder.name}",
+            "Expanded background builder: ${builder.declaringClass.name}.${builder.name} (${builder.parameterCount} args)")
+        val gradientClass: Class<*> = if (separateOverlay) {
+            overlayGradientType(requireNotNull(overlay))
+                ?: Reflect.findClass("$plugin.seedling.card.ui.view.f", loader)
+        } else Reflect.findClass("$plugin.seedling.util.d", loader)
+        val gradient = if (separateOverlay) null else gradientClass.declaredConstructors.single {
+            it.parameterCount == 4 && it.parameterTypes.take(3).all { type -> type == Int::class.javaPrimitiveType }
         }
-        val blurModeOwner = if (separateOverlay) "$plugin.seedling.util.d" else "$plugin.seedling.util.e"
+        val blurModeOwner = FluidCloudExpandedMaterialRules.blurModeOwners(separateOverlay)
+            .firstOrNull { name ->
+                Reflect.findClassIfExists(name, loader)?.let { owner ->
+                    runCatching { owner.getDeclaredField("a") }.getOrNull()
+                        ?.let { java.lang.reflect.Modifier.isStatic(it.modifiers) }
+                } == true
+            } ?: throw ClassNotFoundException("expanded blur mode owner")
         if (separateOverlay) {
-            val draw = gradient.declaringClass.getDeclaredMethod("draw", android.graphics.Canvas::class.java)
+            val draw = gradientClass.getDeclaredMethod("draw", android.graphics.Canvas::class.java)
             ModernHookRegistry.installFast("$prefix:expanded:overlayDraw", draw, XposedInterface.Hooker { chain ->
                 var owner = (chain.thisObject as Drawable).callback
                 while (owner is Drawable) owner = owner.callback
@@ -80,7 +97,7 @@ internal class FluidCloudExpandedMaterialHooks(
                     null
                 } else chain.proceed()
             })
-        } else ModernHookRegistry.installFast("$prefix:expanded:gradient", gradient, XposedInterface.Hooker { chain ->
+        } else ModernHookRegistry.installFast("$prefix:expanded:gradient", requireNotNull(gradient), XposedInterface.Hooker { chain ->
             if (scope.current == null) return@Hooker chain.proceed()
             val args = chain.args.toTypedArray()
             repeat(3) { args[it] = FluidCloudExpandedMaterialRules.GRADIENT_COLOR }
@@ -115,12 +132,7 @@ internal class FluidCloudExpandedMaterialHooks(
             result
         })
         ModernHookRuntime.requireModule().deoptimize(builder)
-        for ((className, methods) in listOf(
-            "${FluidCloudMaterialRules.PLUGIN_PACKAGE}.seedling.card.ui.view.CardBackgroundView" to
-                listOf("onAttachedToWindow", "onConfigurationChanged"),
-            "${FluidCloudMaterialRules.PLUGIN_PACKAGE}.seedling.card.ui.view.InstantContainer" to listOf("u"),
-            "${FluidCloudMaterialRules.PLUGIN_PACKAGE}.seedling.capsule.g" to listOf("onLayoutChange"),
-        )) runCatching {
+        for ((className, methods) in FluidCloudExpandedMaterialRules.builderCallers(r8Layout)) runCatching {
             Reflect.findClass(className, loader).declaredMethods.filter { it.name in methods }
                 .forEach { ModernHookRuntime.requireModule().deoptimize(it) }
         }.onFailure { report("Expanded native caller unavailable: $className", it) }
@@ -135,12 +147,30 @@ internal class FluidCloudExpandedMaterialHooks(
         return true
     }
 
+    private fun findBuilder(owner: Class<*>, root: Class<*>, overlay: Class<*>?): java.lang.reflect.Method? {
+        val candidates = owner.declaredMethods.filter { method ->
+            val types = method.parameterTypes
+            method.returnType == Void.TYPE && types.size in 2..3 &&
+                types[0] == View::class.java && types[1] == root &&
+                (types.size == 2 || (overlay != null && types[2] == overlay))
+        }
+        // The overlay-aware form replaces the two-argument one when both exist.
+        val preferred = candidates.filter { it.parameterCount == 3 }.ifEmpty { candidates }
+        return (preferred.singleOrNull() ?: preferred.singleOrNull { it.name == "b" })
+            ?.apply { isAccessible = true }
+    }
+
+    /** CardGradientOverlayView keeps its gradient drawable in one typed field (old f, 17.99 r8.cp). */
+    private fun overlayGradientType(overlay: Class<*>): Class<*>? = overlay.declaredFields
+        .map { it.type }
+        .singleOrNull { Drawable::class.java.isAssignableFrom(it) && it != Drawable::class.java }
+
     private fun isBackgroundHost(view: View): Boolean {
         if (FluidCloudExpandedMaterialRules.isBackgroundHost(view.javaClass.name, false)) return true
         var parent = view.parent as? View
         while (parent != null) {
             if (parent.javaClass.name == "${FluidCloudMaterialRules.PLUGIN_PACKAGE}.seedling.card.ui.view.InstantContainer") {
-                return runCatching { Reflect.getObjectField(parent, "g") === view }.getOrDefault(false)
+                return runCatching { Reflect.getObjectField(parent, backgroundField) === view }.getOrDefault(false)
             }
             parent = parent.parent as? View
         }

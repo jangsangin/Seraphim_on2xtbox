@@ -69,17 +69,36 @@ internal object FluidCloudTemplateMaterialHooks {
             if (incoming.containsKey(BACKGROUND)) original.putBoolean(BACKGROUND, incoming.getBoolean(BACKGROUND))
         }
 
+        val specs = HashMap<Class<*>, FluidCloudMaterialRules.TemplateWrapper>()
+        fun spec(wrapper: Any): FluidCloudMaterialRules.TemplateWrapper =
+            specs[wrapper.javaClass] ?: FluidCloudMaterialRules.TEMPLATE_WRAPPERS.first {
+                wrapper.javaClass.name == it.className
+            }
+
         fun writeConfig(wrapper: Any, config: Bundle) {
-            Reflect.callMethod(wrapper, "p", config)
-            if (wrapper.javaClass.name.endsWith(".seedling.origin.F")) {
-                Reflect.callMethod(wrapper, "t", config.getInt(CONTENT))
-            } else {
-                // DefaultViewWrapper.t is empty. This is the native UIConfig transform.
-                val transform = Reflect.newInstance(
-                    Reflect.findClass("com.oplus.systemui.livealert.classic.origin.g", loader),
-                    10, config.getBoolean(BACKGROUND),
-                )
-                Reflect.callMethod(Reflect.getObjectField(wrapper, "c"), "p", transform)
+            val spec = spec(wrapper)
+            Reflect.callMethod(wrapper, spec.configMethod, config)
+            when {
+                spec.seedling -> Reflect.callMethod(wrapper, requireNotNull(spec.flagMethod), config.getInt(CONTENT))
+                spec.flagMethod != null && spec.flagSetsBackground ->
+                    Reflect.callMethod(wrapper, spec.flagMethod, if (config.getBoolean(BACKGROUND)) 1 else 0)
+                spec.r8 -> {
+                    // 17.99: UIConfig 변환 g00(11)이 disableBgColor 를 바꾼다(이전 classic.origin.g(10, …)).
+                    val transform = Reflect.findClass("${FluidCloudMaterialRules.PLUGIN_PACKAGE}.r8.g00", loader)
+                        .getDeclaredConstructor(Byte::class.javaPrimitiveType).apply { isAccessible = true }
+                        .newInstance(11.toByte())
+                    transform.javaClass.getDeclaredField("d").apply { isAccessible = true }
+                        .setBoolean(transform, config.getBoolean(BACKGROUND))
+                    Reflect.callMethod(Reflect.getObjectField(wrapper, "c"), "s", transform)
+                }
+                else -> {
+                    // DefaultViewWrapper.t is empty. This is the native UIConfig transform.
+                    val transform = Reflect.newInstance(
+                        Reflect.findClass("com.oplus.systemui.livealert.classic.origin.g", loader),
+                        10, config.getBoolean(BACKGROUND),
+                    )
+                    Reflect.callMethod(Reflect.getObjectField(wrapper, "c"), "p", transform)
+                }
             }
         }
 
@@ -115,7 +134,9 @@ internal object FluidCloudTemplateMaterialHooks {
 
         // The container path also covers built-in templates whose wrapper f() has been
         // inlined. Unlike enum size alone, these hosts definitively identify expanded cards.
-        for ((hostName, methodName, itemField, viewField, repoField) in listOf(
+        // The 17.99 plugin renamed these hosts' members; its wrappers are covered by f() below.
+        val r8Layout = FluidCloudMaterialRules.isR8Layout(loader)
+        for ((hostName, methodName, itemField, viewField, repoField) in if (r8Layout) emptyList() else listOf(
             listOf("com.oplus.systemui.plugins.seedling.card.ui.view.CardView", "h", "h", "c", "d"),
             listOf("com.oplus.systemui.plugins.seedling.card.ui.view.InstantContainer", "u", "n", "d", "e"),
         )) runCatching {
@@ -136,13 +157,11 @@ internal object FluidCloudTemplateMaterialHooks {
             ModernHookRuntime.requireModule().deoptimize(method)
         }.onFailure { report("Expanded content host unavailable: $hostName", it) }
 
-        for (name in listOf(
-            "com.oplus.systemui.livealert.seedling.origin.F",
-            "com.oplus.systemui.livealert.classic.origin.o",
-            "com.oplus.systemui.livealert.notification.origin.e",
-        )) runCatching {
+        for (wrapperSpec in FluidCloudMaterialRules.TEMPLATE_WRAPPERS.filter { it.r8 == r8Layout }) runCatching {
+            val name = wrapperSpec.className
             val target = Reflect.findClass(name, loader)
-            val seedling = name.endsWith(".F")
+            specs[target] = wrapperSpec
+            val seedling = wrapperSpec.seedling
             val getView = target.getDeclaredMethod("f", Boolean::class.javaPrimitiveType)
             ModernHookRegistry.installFast("$prefix:content:$name", getView, XposedInterface.Hooker { chain ->
                 val result = chain.proceed()
@@ -154,7 +173,7 @@ internal object FluidCloudTemplateMaterialHooks {
                 }.onFailure { report("Cannot update native template background: $name", it) }
                 result
             })
-            val update = target.getDeclaredMethod("p", Bundle::class.java)
+            val update = target.getDeclaredMethod(wrapperSpec.configMethod, Bundle::class.java)
             ModernHookRegistry.installFast("$prefix:contentConfig:$name", update, XposedInterface.Hooker { chain ->
                 val wrapper = chain.thisObject ?: return@Hooker chain.proceed()
                 if (dispatching.get() == true) return@Hooker chain.proceed()
@@ -169,9 +188,9 @@ internal object FluidCloudTemplateMaterialHooks {
                 if (args == null) chain.proceed() else chain.proceed(args)
             })
             target.declaredMethods.firstOrNull {
-                it.name == "t" && it.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType))
+                it.name == wrapperSpec.flagMethod && it.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType))
             }?.let { method ->
-                ModernHookRegistry.installFast("$prefix:contentFlag:$name:t", method, XposedInterface.Hooker { chain ->
+                ModernHookRegistry.installFast("$prefix:contentFlag:$name:${method.name}", method, XposedInterface.Hooker { chain ->
                     val wrapper = chain.thisObject ?: return@Hooker chain.proceed()
                     if (dispatching.get() == true) return@Hooker chain.proceed()
                     val args = runCatching {
@@ -179,16 +198,16 @@ internal object FluidCloudTemplateMaterialHooks {
                         val original = state(wrapper).original
                         val incoming = chain.getArg(0) as Int
                         original.putInt(CONTENT, incoming)
-                        if (!seedling) original.putBoolean(BACKGROUND, incoming != 0)
+                        if (!seedling && wrapperSpec.flagSetsBackground) original.putBoolean(BACKGROUND, incoming != 0)
                         if (!enabled() || !material.ready()) return@runCatching null
                         state(wrapper).applied = true
                         chain.args.toTypedArray().also { it[0] = 1 }
-                    }.onFailure { report("Cannot preserve template background flag: $name:t", it) }.getOrNull()
+                    }.onFailure { report("Cannot preserve template background flag: $name:${method.name}", it) }.getOrNull()
                     if (args == null) chain.proceed() else chain.proceed(args)
                 })
             }
             // The obfuscated wrappers inline these helpers in rendering/configuration callers.
-            target.declaredMethods.filter { it.name in listOf("f", "p", "J", "t") }.forEach {
+            target.declaredMethods.filter { it.name in setOfNotNull("f", "J", wrapperSpec.configMethod, wrapperSpec.flagMethod) }.forEach {
                 runCatching { ModernHookRuntime.requireModule().deoptimize(it) }
             }
         }.onFailure { report("Native content-background hook unavailable: $name", it) }
