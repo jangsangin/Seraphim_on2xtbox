@@ -45,13 +45,17 @@ internal data class OtaArtwork(val id: String, val crop: OtaCrop) {
         fun uri(id: String, target: ArtworkTarget = ArtworkTarget.OTA): Uri = Uri.Builder().scheme("content")
             .authority(BuildConfig.APPLICATION_ID + target.authority).appendPath(id).build()
 
-        fun stage(context: Context, uri: Uri): File {
+        fun stage(context: Context, uri: Uri): File =
+            stage(context, requireNotNull(context.contentResolver.openInputStream(uri)))
+
+        /** Copies [stream] (closed here) into a temp file after checking size and that it decodes as an image. */
+        fun stage(context: Context, stream: java.io.InputStream): File {
             val expiration = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
             context.cacheDir.listFiles { file -> file.name.startsWith("ota-art-") && file.name.endsWith(".image") &&
                 file.lastModified() < expiration }?.forEach(File::delete)
             val temp = File.createTempFile("ota-art-", ".image", context.cacheDir)
             try {
-                requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                stream.use { input ->
                     temp.outputStream().use { output ->
                         val buffer = ByteArray(32768)
                         var total = 0
