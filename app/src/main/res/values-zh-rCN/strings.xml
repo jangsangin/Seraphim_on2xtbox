@@ -2621,4 +2621,12 @@
     <string name="control_centre_grid_page_rail_icon_star">星标</string>
     <string name="control_centre_grid_page_rail_icon_home">主页</string>
     <string name="control_centre_grid_page_rail_icon_dot">圆点</string>
+    <string name="setting_settings_home_entry_addon">在设置中打开（插件）</string>
+    <string name="setting_settings_home_entry_addon_summary">点击系统设置首页的入口时，在设置应用中按目标应用分组列出 ONextBox 的全部功能页面，进入页面可查看全部选项</string>
+    <string name="settings_addon_color_custom">自定义</string>
+    <string name="settings_addon_filter">筛选</string>
+    <string name="settings_addon_module">模块</string>
+    <string name="settings_addon_noti_panel_open_app">已保存。请打开一次 ONextBox 应用以启动 NotiPanel</string>
+    <string name="settings_addon_open_app">打开 ONextBox 应用</string>
+    <string name="settings_addon_open_app_summary">其他功能和模块设置</string>
 </resources>

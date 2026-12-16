@@ -25,7 +25,7 @@ class StatusBarOrderPageContractTest {
     }
     @Test fun compactPageHasOneJoinedGroupWithResetButNoDuplicateMaster() {
         val page = source("main/java/com/mi/onextbox/ui/screens/UiCustomizationSettings.kt")
-            .substringAfter("internal fun StatusBarIconOrderPage").substringBefore("private fun slotTitle")
+            .substringAfter("internal fun StatusBarIconOrderPage").substringBefore("internal fun statusBarSlotTitle")
         assertEquals(1, Regex("FeatureAnimatedGroup\\(").findAll(page).count())
         assertTrue(page.contains("FeatureAnimatedGroup(animateChanges = true)"))
         assertFalse(page.contains("row(\"enabled\")"))

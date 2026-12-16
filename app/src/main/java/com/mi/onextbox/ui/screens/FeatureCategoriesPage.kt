@@ -8,7 +8,7 @@ import com.mi.onextbox.ui.settings.SettingsCardRow
 import com.mi.onextbox.ui.settings.SettingsDivider
 import com.mi.onextbox.ui.settings.SettingsGroup
 
-private data class FeatureCategoryLink(
+internal data class FeatureCategoryLink(
     val page: FeaturePageMode,
     @param:StringRes val title: Int,
     @param:StringRes val summary: Int = 0,
@@ -16,22 +16,25 @@ private data class FeatureCategoryLink(
 
 @Composable
 internal fun DesktopCategoriesPage(onOpen: (FeaturePageMode) -> Unit) {
-    FeatureCategoryLinks(
-        entries = listOf(
+    FeatureCategoryLinks(entries = desktopCategoryLinks(), onOpen = onOpen)
+}
+
+/** The page list of the screen above, shared with the Settings add-on (same pages, words and order). */
+internal fun desktopCategoryLinks(): List<FeatureCategoryLink> = listOf(
             FeatureCategoryLink(FeaturePageMode.DesktopLayout, R.string.desktop_category_layout, R.string.desktop_layout_entry_summary),
             FeatureCategoryLink(FeaturePageMode.DesktopIcons, R.string.desktop_category_icons, R.string.desktop_icons_entry_summary),
             FeatureCategoryLink(FeaturePageMode.DesktopRecent, R.string.feature_group_recent_tasks, R.string.desktop_recent_entry_summary),
             FeatureCategoryLink(FeaturePageMode.DesktopPages, R.string.desktop_category_pages, R.string.desktop_pages_entry_summary),
             FeatureCategoryLink(FeaturePageMode.DesktopIosMotion, R.string.launcher_ios_motion_title, R.string.launcher_ios_motion_summary),
-        ),
-        onOpen = onOpen,
-    )
-}
+)
 
 @Composable
 internal fun SystemUiCategoriesPage(onOpen: (FeaturePageMode) -> Unit) {
-    FeatureCategoryLinks(
-        entries = listOf(
+    FeatureCategoryLinks(entries = systemUiCategoryLinks(), onOpen = onOpen)
+}
+
+/** The page list of the screen above, shared with the Settings add-on (same pages, words and order). */
+internal fun systemUiCategoryLinks(): List<FeatureCategoryLink> = listOf(
             FeatureCategoryLink(
                 FeaturePageMode.SystemUiSmallWindow,
                 R.string.small_window_title,
@@ -88,30 +91,30 @@ internal fun SystemUiCategoriesPage(onOpen: (FeaturePageMode) -> Unit) {
                 R.string.feature_group_native,
                 R.string.feature_system_ui_native_entry_summary,
             ),
-        ),
-        onOpen = onOpen,
-    )
-}
+)
 
 @Composable
 internal fun StatusBarCategoriesPage(onOpen: (FeaturePageMode) -> Unit) {
-    FeatureCategoryLinks(
-        entries = listOf(
+    FeatureCategoryLinks(entries = statusBarCategoryLinks(), onOpen = onOpen)
+}
+
+/** The page list of the screen above, shared with the Settings add-on (same pages, words and order). */
+internal fun statusBarCategoryLinks(): List<FeatureCategoryLink> = listOf(
             FeatureCategoryLink(FeaturePageMode.SystemUiStatusBarLayout, R.string.statusbar_layout_group, R.string.statusbar_category_layout_summary),
             FeatureCategoryLink(FeaturePageMode.SystemUiStatusBarNetwork, R.string.status_bar_group_network, R.string.statusbar_category_network_summary),
             FeatureCategoryLink(FeaturePageMode.SystemUiStatusBarSpeed, R.string.network_speed_title, R.string.statusbar_category_speed_summary),
             FeatureCategoryLink(FeaturePageMode.SystemUiStatusBarPower, R.string.power_indicator_title, R.string.statusbar_category_power_summary),
             FeatureCategoryLink(FeaturePageMode.SystemUiStatusBarBattery, R.string.status_bar_group_battery, R.string.statusbar_category_battery_summary),
             FeatureCategoryLink(FeaturePageMode.SystemUiStatusBarInteraction, R.string.status_bar_group_interaction, R.string.statusbar_category_interaction_summary),
-        ),
-        onOpen = onOpen,
-    )
-}
+)
 
 @Composable
 internal fun SettingsCategoriesPage(onOpen: (FeaturePageMode) -> Unit) {
-    FeatureCategoryLinks(
-        entries = listOf(
+    FeatureCategoryLinks(entries = settingsCategoryLinks(), onOpen = onOpen)
+}
+
+/** The page list of the screen above, shared with the Settings add-on (same pages, words and order). */
+internal fun settingsCategoryLinks(): List<FeatureCategoryLink> = listOf(
             FeatureCategoryLink(
                 FeaturePageMode.SettingsAppearance,
                 R.string.settings_category_interface_display,
@@ -142,10 +145,7 @@ internal fun SettingsCategoriesPage(onOpen: (FeaturePageMode) -> Unit) {
                 R.string.settings_realme_title,
                 R.string.settings_realme_entry_summary,
             ),
-        ),
-        onOpen = onOpen,
-    )
-}
+)
 
 @Composable
 private fun FeatureCategoryLinks(
@@ -169,7 +169,8 @@ private fun FeatureCategoryLinks(
 
 @Composable
 internal fun MediaCategoriesPage(app: com.mi.onextbox.lsp.MediaUnlockCatalog.App, onOpen: (FeaturePageMode) -> Unit) {
-    FeatureCategoryLinks(MediaUnlockPage.entries.filter { it.app == app }.map {
-        FeatureCategoryLink(it.mode, it.title)
-    }, onOpen)
+    FeatureCategoryLinks(mediaCategoryLinks(app), onOpen)
 }
+
+internal fun mediaCategoryLinks(app: com.mi.onextbox.lsp.MediaUnlockCatalog.App): List<FeatureCategoryLink> =
+    MediaUnlockPage.entries.filter { it.app == app }.map { FeatureCategoryLink(it.mode, it.title) }

@@ -2572,4 +2572,12 @@
     <string name="control_centre_grid_page_rail_icon_star">별</string>
     <string name="control_centre_grid_page_rail_icon_home">홈</string>
     <string name="control_centre_grid_page_rail_icon_dot">점</string>
+    <string name="setting_settings_home_entry_addon">설정 앱 안에서 열기 (애드온)</string>
+    <string name="setting_settings_home_entry_addon_summary">설정 첫 화면 항목을 누르면 ONextBox의 모든 기능 페이지가 대상 앱별로 시스템 설정 앱 안에 나오고, 페이지를 누르면 세부 옵션이 모두 보입니다</string>
+    <string name="settings_addon_color_custom">직접 입력</string>
+    <string name="settings_addon_filter">필터</string>
+    <string name="settings_addon_module">모듈</string>
+    <string name="settings_addon_noti_panel_open_app">저장했어요. 노티패널을 시작하려면 ONextBox 앱을 한 번 열어 주세요</string>
+    <string name="settings_addon_open_app">ONextBox 앱 열기</string>
+    <string name="settings_addon_open_app_summary">나머지 기능과 모듈 설정</string>
 </resources>

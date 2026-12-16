@@ -26,6 +26,7 @@ internal fun SettingsHomeEntrySettingsGroup() {
     val scope = rememberCoroutineScope()
     var options by remember(app) { mutableStateOf(SettingsHomeEntrySettings.options(app)) }
     var iconHidden by remember(app) { mutableStateOf(ModuleLauncherIcon.hidden(app)) }
+    var addon by remember(app) { mutableStateOf(SettingsHomeEntrySettings.addon(app)) }
     var saving by remember { mutableStateOf(false) }
     DisposableEffect(app, owner) {
         val prefs = LspPreferenceStore.prefs(app)
@@ -33,6 +34,7 @@ internal fun SettingsHomeEntrySettingsGroup() {
             if (!saving) {
                 options = SettingsHomeEntrySettings.options(app)
                 iconHidden = ModuleLauncherIcon.hidden(app)
+                addon = SettingsHomeEntrySettings.addon(app)
             }
         }
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -95,6 +97,35 @@ internal fun SettingsHomeEntrySettingsGroup() {
                         save(options.copy(iconStyle = selected)) { SettingsHomeEntrySettings.setIconStyle(app, selected) }
                     }
                 },
+            )
+        }
+        row("addon", visible = options.enabled) { above, below ->
+            SettingsToggleRow(
+                title = stringResource(R.string.setting_settings_home_entry_addon),
+                summary = stringResource(R.string.setting_settings_home_entry_addon_summary),
+                checked = addon,
+                interactionEnabled = !saving,
+                onCheckedChange = { enabled ->
+                    if (!saving) {
+                        saving = true
+                        addon = enabled
+                        val pending = FeatureSettingWriteQueue.application.enqueue {
+                            SettingsHomeEntrySettings.setAddon(app, enabled)
+                        }
+                        scope.launch {
+                            try { pending.await() }
+                            catch (cancel: CancellationException) { throw cancel }
+                            catch (_: Exception) {
+                                Toast.makeText(app, R.string.setting_settings_home_entry_save_failed, Toast.LENGTH_LONG).show()
+                            } finally {
+                                addon = SettingsHomeEntrySettings.addon(app)
+                                saving = false
+                            }
+                        }
+                    }
+                },
+                hasDividerAbove = above,
+                hasDividerBelow = below,
             )
         }
         row("hide-launcher-icon") { above, below ->

@@ -547,98 +547,108 @@ private fun Modifier.extendPastBottom(extra: Dp): Modifier = layout { measurable
 }
 
 @Composable
-internal fun featurePageTitle(mode: FeaturePageMode): String = when (mode) {
-    FeaturePageMode.Coui -> stringResource(R.string.coui_page_title)
-    FeaturePageMode.LiquidGlass -> stringResource(R.string.lg_settings)
-    FeaturePageMode.SoftLightGlass -> stringResource(R.string.soft_light_glass_title)
-    FeaturePageMode.Tools -> stringResource(R.string.tab_tools)
-    FeaturePageMode.GlobalLocalization -> stringResource(R.string.global_localization_title)
-    FeaturePageMode.GlobalNetwork -> stringResource(R.string.global_network_title)
-    FeaturePageMode.GlobalSpoofing -> stringResource(R.string.global_spoofing_title)
-    FeaturePageMode.More -> stringResource(R.string.tools_more_title)
-    FeaturePageMode.EnabledFeatures -> stringResource(R.string.enabled_features_title)
-    FeaturePageMode.Updates -> stringResource(R.string.feature_updates_title)
-    FeaturePageMode.Main -> stringResource(R.string.tab_features)
-    FeaturePageMode.Desktop -> stringResource(R.string.section_system_desktop)
-    FeaturePageMode.DesktopLayout -> stringResource(R.string.desktop_category_layout)
-    FeaturePageMode.DesktopIcons -> stringResource(R.string.desktop_category_icons)
-    FeaturePageMode.DesktopRecent -> stringResource(R.string.feature_group_recent_tasks)
-    FeaturePageMode.DesktopHiddenApps -> stringResource(R.string.hide_recent_apps_title)
-    FeaturePageMode.DesktopPages -> stringResource(R.string.desktop_category_pages)
-    FeaturePageMode.DesktopIosMotion -> stringResource(R.string.launcher_ios_motion_title)
-    FeaturePageMode.SystemUi -> stringResource(R.string.section_lsp)
-    FeaturePageMode.SystemUiNative -> stringResource(R.string.feature_group_native)
-    FeaturePageMode.SystemUiBackGesture -> stringResource(R.string.back_gesture_title)
-    FeaturePageMode.SystemUiBackGestureArea -> stringResource(R.string.back_gesture_area)
-    FeaturePageMode.SystemUiVolume -> stringResource(R.string.feature_group_volume)
-    FeaturePageMode.SystemUiDynamicColor -> stringResource(R.string.feature_group_dynamic_color)
-    FeaturePageMode.SystemUiClock -> stringResource(R.string.clock_page_title)
-    FeaturePageMode.SystemUiStatusBarLayout -> stringResource(R.string.statusbar_layout_group)
-    FeaturePageMode.SystemUiStatusBarNetwork -> stringResource(R.string.status_bar_group_network)
-    FeaturePageMode.SystemUiStatusBarSpeed -> stringResource(R.string.network_speed_title)
-    FeaturePageMode.SystemUiStatusBarPower -> stringResource(R.string.power_indicator_title)
-    FeaturePageMode.SystemUiStatusBarBattery -> stringResource(R.string.status_bar_group_battery)
-    FeaturePageMode.SystemUiStatusBarInteraction -> stringResource(R.string.status_bar_group_interaction)
-    FeaturePageMode.SystemUiStatusBar -> stringResource(R.string.feature_group_beautify)
-    FeaturePageMode.SystemUiIconOrder -> stringResource(R.string.statusbar_order_title)
-    FeaturePageMode.SystemUiFluidCloud -> stringResource(R.string.feature_fluid_cloud_title)
-    FeaturePageMode.SystemUiFluidCloudMediaBlacklist -> stringResource(R.string.fluid_media_apps_title)
-    FeaturePageMode.SystemUiNotificationCenter -> stringResource(R.string.feature_group_notification_center)
-    FeaturePageMode.SystemUiControlCenter -> stringResource(R.string.feature_group_control_center)
-    FeaturePageMode.SystemUiCornerSettings -> stringResource(R.string.qs_tile_corner_settings_title)
-    FeaturePageMode.SystemUiPercentageSettings -> stringResource(R.string.qs_slider_percentage_properties)
-    FeaturePageMode.SystemUiSideVolumePercentageSettings -> stringResource(R.string.qs_slider_percentage_properties)
-    FeaturePageMode.SystemUiSmallWindow -> stringResource(R.string.small_window_title)
-    FeaturePageMode.SystemUiLockScreen -> stringResource(R.string.keyguard_page_title)
-    FeaturePageMode.SystemUiNavigationBar -> stringResource(R.string.feature_group_navigation_bar)
-    FeaturePageMode.NotificationRemoval -> stringResource(R.string.notification_removal_title)
-    FeaturePageMode.MobileNetwork -> stringResource(R.string.feature_mobile_network_title)
-    FeaturePageMode.AndroidSystem -> stringResource(R.string.feature_android_system_title)
-    FeaturePageMode.CorePatch -> stringResource(R.string.corepatch_title)
-    FeaturePageMode.SideKey -> stringResource(R.string.side_key_title)
-    FeaturePageMode.Installer -> stringResource(R.string.installer_title)
-    FeaturePageMode.Esim -> stringResource(R.string.feature_esim_title)
-    FeaturePageMode.EsimDiagnostics -> stringResource(R.string.feature_group_esim_diagnostics)
-    FeaturePageMode.AppMarket -> stringResource(R.string.feature_app_market_title)
-    FeaturePageMode.Wallet -> stringResource(R.string.feature_wallet_title)
-    FeaturePageMode.Battery -> stringResource(R.string.battery_page_title)
-    FeaturePageMode.TrafficManagement -> stringResource(R.string.traffic_page_title)
-    FeaturePageMode.PhoneManager -> stringResource(R.string.phone_manager_title)
-    FeaturePageMode.ThemeStore -> stringResource(R.string.theme_store_title)
-    FeaturePageMode.Gallery -> stringResource(R.string.gallery_page_title)
-    FeaturePageMode.MultiApp -> stringResource(R.string.multiapp_page_title)
-    FeaturePageMode.SecurePay -> stringResource(R.string.secure_pay_title)
-    FeaturePageMode.GameAssistant -> stringResource(R.string.game_assistant_title)
-    FeaturePageMode.OShare -> stringResource(R.string.oshare_title)
-    FeaturePageMode.SoftwareUpdate -> stringResource(R.string.ota_page_title)
-    FeaturePageMode.Keyboard -> stringResource(R.string.keyboard_page_title)
-    FeaturePageMode.Browser -> stringResource(R.string.browser_page_title)
-    FeaturePageMode.Weather -> stringResource(R.string.weather_page_title)
-    FeaturePageMode.PhotoPicker -> stringResource(R.string.photopicker_page_title)
-    FeaturePageMode.EngineerMode -> stringResource(R.string.engineer_page_title)
-    FeaturePageMode.Pictorial -> stringResource(R.string.pictorial_page_title)
-    FeaturePageMode.QuickAppServices -> stringResource(R.string.feature_quick_app_services_title)
-    FeaturePageMode.FileManager -> stringResource(R.string.feature_file_manager_title)
-    FeaturePageMode.GoogleMessages -> stringResource(R.string.feature_google_messages_title)
-    FeaturePageMode.SystemMessages -> stringResource(R.string.feature_system_messages_title)
-    FeaturePageMode.AppErrors -> stringResource(R.string.app_errors_title)
-    FeaturePageMode.NotificationBatch -> stringResource(R.string.notification_batch_title)
-    FeaturePageMode.Athena -> stringResource(R.string.feature_group_athena)
-    FeaturePageMode.Settings -> stringResource(R.string.tab_settings)
-    FeaturePageMode.SettingsRegion -> stringResource(R.string.feature_group_settings_hidden_features)
-    FeaturePageMode.SettingsRealme -> stringResource(R.string.settings_realme_title)
-    FeaturePageMode.SettingsAppearance -> stringResource(R.string.settings_category_interface_display)
-    FeaturePageMode.SettingsApps -> stringResource(R.string.feature_group_app_management)
-    FeaturePageMode.SettingsPermissions -> stringResource(R.string.settings_category_permissions)
-    FeaturePageMode.SettingsAboutDevice -> stringResource(R.string.feature_group_about_device)
-    FeaturePageMode.SecurityPermission -> stringResource(R.string.feature_permission_manager_title)
-    FeaturePageMode.TouchSampling -> stringResource(R.string.feature_touch_rate_title)
-    FeaturePageMode.NotiPanel -> stringResource(R.string.np_app_name)
-    FeaturePageMode.Wallpapers -> stringResource(R.string.feature_wallpapers_title)
-    FeaturePageMode.Aod -> stringResource(R.string.feature_aod_enhance_title)
-    FeaturePageMode.Screenshot -> stringResource(R.string.feature_screenshot_title)
-    FeaturePageMode.ScreenRecording -> stringResource(R.string.feature_screen_recording_title)
-    FeaturePageMode.Camera -> stringResource(R.string.camera_page_title)
+internal fun featurePageTitle(mode: FeaturePageMode): String =
+    if (mode == FeaturePageMode.AppInstaller && com.mi.onextbox.lsp.RegionalAppPackages.stdspInstaller(LocalContext.current)) "StdSP Core"
+    else stringResource(featurePageTitleRes(mode))
+
+/** Same as [featurePageTitle] outside Compose (Settings add-on). */
+internal fun featurePageTitle(context: android.content.Context, mode: FeaturePageMode): String =
+    if (mode == FeaturePageMode.AppInstaller && com.mi.onextbox.lsp.RegionalAppPackages.stdspInstaller(context)) "StdSP Core"
+    else context.getString(featurePageTitleRes(mode))
+
+/** Title of a feature page; also used outside Compose by the Settings add-on. */
+internal fun featurePageTitleRes(mode: FeaturePageMode): Int = when (mode) {
+    FeaturePageMode.Coui -> R.string.coui_page_title
+    FeaturePageMode.LiquidGlass -> R.string.lg_settings
+    FeaturePageMode.SoftLightGlass -> R.string.soft_light_glass_title
+    FeaturePageMode.Tools -> R.string.tab_tools
+    FeaturePageMode.GlobalLocalization -> R.string.global_localization_title
+    FeaturePageMode.GlobalNetwork -> R.string.global_network_title
+    FeaturePageMode.GlobalSpoofing -> R.string.global_spoofing_title
+    FeaturePageMode.More -> R.string.tools_more_title
+    FeaturePageMode.EnabledFeatures -> R.string.enabled_features_title
+    FeaturePageMode.Updates -> R.string.feature_updates_title
+    FeaturePageMode.Main -> R.string.tab_features
+    FeaturePageMode.Desktop -> R.string.section_system_desktop
+    FeaturePageMode.DesktopLayout -> R.string.desktop_category_layout
+    FeaturePageMode.DesktopIcons -> R.string.desktop_category_icons
+    FeaturePageMode.DesktopRecent -> R.string.feature_group_recent_tasks
+    FeaturePageMode.DesktopHiddenApps -> R.string.hide_recent_apps_title
+    FeaturePageMode.DesktopPages -> R.string.desktop_category_pages
+    FeaturePageMode.DesktopIosMotion -> R.string.launcher_ios_motion_title
+    FeaturePageMode.SystemUi -> R.string.section_lsp
+    FeaturePageMode.SystemUiNative -> R.string.feature_group_native
+    FeaturePageMode.SystemUiBackGesture -> R.string.back_gesture_title
+    FeaturePageMode.SystemUiBackGestureArea -> R.string.back_gesture_area
+    FeaturePageMode.SystemUiVolume -> R.string.feature_group_volume
+    FeaturePageMode.SystemUiDynamicColor -> R.string.feature_group_dynamic_color
+    FeaturePageMode.SystemUiClock -> R.string.clock_page_title
+    FeaturePageMode.SystemUiStatusBarLayout -> R.string.statusbar_layout_group
+    FeaturePageMode.SystemUiStatusBarNetwork -> R.string.status_bar_group_network
+    FeaturePageMode.SystemUiStatusBarSpeed -> R.string.network_speed_title
+    FeaturePageMode.SystemUiStatusBarPower -> R.string.power_indicator_title
+    FeaturePageMode.SystemUiStatusBarBattery -> R.string.status_bar_group_battery
+    FeaturePageMode.SystemUiStatusBarInteraction -> R.string.status_bar_group_interaction
+    FeaturePageMode.SystemUiStatusBar -> R.string.feature_group_beautify
+    FeaturePageMode.SystemUiIconOrder -> R.string.statusbar_order_title
+    FeaturePageMode.SystemUiFluidCloud -> R.string.feature_fluid_cloud_title
+    FeaturePageMode.SystemUiFluidCloudMediaBlacklist -> R.string.fluid_media_apps_title
+    FeaturePageMode.SystemUiNotificationCenter -> R.string.feature_group_notification_center
+    FeaturePageMode.SystemUiControlCenter -> R.string.feature_group_control_center
+    FeaturePageMode.SystemUiCornerSettings -> R.string.qs_tile_corner_settings_title
+    FeaturePageMode.SystemUiPercentageSettings -> R.string.qs_slider_percentage_properties
+    FeaturePageMode.SystemUiSideVolumePercentageSettings -> R.string.qs_slider_percentage_properties
+    FeaturePageMode.SystemUiSmallWindow -> R.string.small_window_title
+    FeaturePageMode.SystemUiLockScreen -> R.string.keyguard_page_title
+    FeaturePageMode.SystemUiNavigationBar -> R.string.feature_group_navigation_bar
+    FeaturePageMode.NotificationRemoval -> R.string.notification_removal_title
+    FeaturePageMode.MobileNetwork -> R.string.feature_mobile_network_title
+    FeaturePageMode.AndroidSystem -> R.string.feature_android_system_title
+    FeaturePageMode.CorePatch -> R.string.corepatch_title
+    FeaturePageMode.SideKey -> R.string.side_key_title
+    FeaturePageMode.Installer -> R.string.installer_title
+    FeaturePageMode.Esim -> R.string.feature_esim_title
+    FeaturePageMode.EsimDiagnostics -> R.string.feature_group_esim_diagnostics
+    FeaturePageMode.AppMarket -> R.string.feature_app_market_title
+    FeaturePageMode.Wallet -> R.string.feature_wallet_title
+    FeaturePageMode.Battery -> R.string.battery_page_title
+    FeaturePageMode.TrafficManagement -> R.string.traffic_page_title
+    FeaturePageMode.PhoneManager -> R.string.phone_manager_title
+    FeaturePageMode.ThemeStore -> R.string.theme_store_title
+    FeaturePageMode.Gallery -> R.string.gallery_page_title
+    FeaturePageMode.MultiApp -> R.string.multiapp_page_title
+    FeaturePageMode.SecurePay -> R.string.secure_pay_title
+    FeaturePageMode.GameAssistant -> R.string.game_assistant_title
+    FeaturePageMode.OShare -> R.string.oshare_title
+    FeaturePageMode.SoftwareUpdate -> R.string.ota_page_title
+    FeaturePageMode.Keyboard -> R.string.keyboard_page_title
+    FeaturePageMode.Browser -> R.string.browser_page_title
+    FeaturePageMode.Weather -> R.string.weather_page_title
+    FeaturePageMode.PhotoPicker -> R.string.photopicker_page_title
+    FeaturePageMode.EngineerMode -> R.string.engineer_page_title
+    FeaturePageMode.Pictorial -> R.string.pictorial_page_title
+    FeaturePageMode.QuickAppServices -> R.string.feature_quick_app_services_title
+    FeaturePageMode.FileManager -> R.string.feature_file_manager_title
+    FeaturePageMode.GoogleMessages -> R.string.feature_google_messages_title
+    FeaturePageMode.SystemMessages -> R.string.feature_system_messages_title
+    FeaturePageMode.AppErrors -> R.string.app_errors_title
+    FeaturePageMode.NotificationBatch -> R.string.notification_batch_title
+    FeaturePageMode.Athena -> R.string.feature_group_athena
+    FeaturePageMode.Settings -> R.string.tab_settings
+    FeaturePageMode.SettingsRegion -> R.string.feature_group_settings_hidden_features
+    FeaturePageMode.SettingsRealme -> R.string.settings_realme_title
+    FeaturePageMode.SettingsAppearance -> R.string.settings_category_interface_display
+    FeaturePageMode.SettingsApps -> R.string.feature_group_app_management
+    FeaturePageMode.SettingsPermissions -> R.string.settings_category_permissions
+    FeaturePageMode.SettingsAboutDevice -> R.string.feature_group_about_device
+    FeaturePageMode.SecurityPermission -> R.string.feature_permission_manager_title
+    FeaturePageMode.TouchSampling -> R.string.feature_touch_rate_title
+    FeaturePageMode.NotiPanel -> R.string.np_app_name
+    FeaturePageMode.Wallpapers -> R.string.feature_wallpapers_title
+    FeaturePageMode.Aod -> R.string.feature_aod_enhance_title
+    FeaturePageMode.Screenshot -> R.string.feature_screenshot_title
+    FeaturePageMode.ScreenRecording -> R.string.feature_screen_recording_title
+    FeaturePageMode.Camera -> R.string.camera_page_title
     FeaturePageMode.CameraGeneral,
     FeaturePageMode.CameraModes,
     FeaturePageMode.CameraControls,
@@ -650,12 +660,12 @@ internal fun featurePageTitle(mode: FeaturePageMode): String = when (mode) {
     FeaturePageMode.GalleryWatermarks,
     FeaturePageMode.GalleryEditing,
     FeaturePageMode.GalleryLive,
-    FeaturePageMode.GalleryAI -> stringResource(MediaUnlockPage.byMode.getValue(mode).title)
-    FeaturePageMode.Translation -> stringResource(R.string.feature_translation_title)
-    FeaturePageMode.SmartSidebar -> stringResource(R.string.sidebar_page_title)
-    FeaturePageMode.AppInstaller -> if (com.mi.onextbox.lsp.RegionalAppPackages.stdspInstaller(LocalContext.current)) "StdSP Core" else stringResource(R.string.installer_cleanup_title)
-    FeaturePageMode.PackageInstaller -> stringResource(R.string.package_installer_title)
-    FeaturePageMode.Assistant -> stringResource(R.string.feature_assistant_title)
+    FeaturePageMode.GalleryAI -> MediaUnlockPage.byMode.getValue(mode).title
+    FeaturePageMode.Translation -> R.string.feature_translation_title
+    FeaturePageMode.SmartSidebar -> R.string.sidebar_page_title
+    FeaturePageMode.AppInstaller -> R.string.installer_cleanup_title
+    FeaturePageMode.PackageInstaller -> R.string.package_installer_title
+    FeaturePageMode.Assistant -> R.string.feature_assistant_title
 }
 
 internal fun featureRestartPackages(mode: FeaturePageMode): List<String> = when (mode) {
@@ -989,16 +999,48 @@ internal fun ToolsMainPage(onOpen: (FeaturePageMode) -> Unit) {
 
 @Composable
 internal fun MoreMainPage(onOpen: (FeaturePageMode) -> Unit) {
-    val entries = remember { listOf(FeatureMainEntry(
-        titleRes = R.string.feature_google_messages_title,
-        iconPackages = listOf("com.google.android.apps.messaging"),
-        pageMode = FeaturePageMode.GoogleMessages,
-    ), FeatureMainEntry(
-        titleRes = R.string.global_localization_title,
-        iconPackages = listOf("com.android.settings"),
-        pageMode = FeaturePageMode.GlobalLocalization,
-    )) }
+    val entries = remember { moreMainEntries() }
     ClassicMainEntryList(entries = entries, onOpen = onOpen)
+}
+
+private fun moreMainEntries(): List<FeatureMainEntry> = listOf(FeatureMainEntry(
+    titleRes = R.string.feature_google_messages_title,
+    iconPackages = listOf("com.google.android.apps.messaging"),
+    pageMode = FeaturePageMode.GoogleMessages,
+), FeatureMainEntry(
+    titleRes = R.string.global_localization_title,
+    iconPackages = listOf("com.android.settings"),
+    pageMode = FeaturePageMode.GlobalLocalization,
+))
+
+/** One row of the app's feature navigation, as the Settings add-on lists it (same pages, words and icons). */
+internal data class FeatureNavEntry(
+    val page: FeaturePageMode,
+    @param:StringRes val title: Int,
+    @param:StringRes val summary: Int = 0,
+    val iconPackages: List<String> = emptyList(),
+)
+
+/** The app's 기능 grid, in order, then the COUI / 도구 / 더보기 rows under it. */
+internal fun featureNavMain(): Pair<List<FeatureNavEntry>, List<FeaturePageMode>> =
+    colorOs17FeatureMainEntries().map { FeatureNavEntry(it.pageMode, it.titleRes, 0, it.iconPackages) } to
+        listOf(FeaturePageMode.Coui, FeaturePageMode.Tools, FeaturePageMode.More)
+
+/** Pages whose app screen is only a list of further pages; null for pages that hold options. */
+internal fun featureNavChildren(mode: FeaturePageMode): List<FeatureNavEntry>? {
+    fun List<FeatureCategoryLink>.nav() = map { FeatureNavEntry(it.page, it.title, it.summary) }
+    fun List<FeatureMainEntry>.navMain() = map { FeatureNavEntry(it.pageMode, it.titleRes, 0, it.iconPackages) }
+    return when (mode) {
+        FeaturePageMode.Desktop -> desktopCategoryLinks().nav()
+        FeaturePageMode.SystemUi -> systemUiCategoryLinks().nav()
+        FeaturePageMode.SystemUiStatusBar -> statusBarCategoryLinks().nav()
+        FeaturePageMode.Settings -> settingsCategoryLinks().nav()
+        FeaturePageMode.Camera -> mediaCategoryLinks(com.mi.onextbox.lsp.MediaUnlockCatalog.App.Camera).nav()
+        FeaturePageMode.Gallery -> mediaCategoryLinks(com.mi.onextbox.lsp.MediaUnlockCatalog.App.Gallery).nav()
+        FeaturePageMode.Tools -> colorOs17ToolsMainEntries().navMain()
+        FeaturePageMode.More -> moreMainEntries().navMain()
+        else -> null
+    }
 }
 
 @Composable

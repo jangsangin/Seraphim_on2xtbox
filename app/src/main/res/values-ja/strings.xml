@@ -2572,4 +2572,12 @@
     <string name="control_centre_grid_page_rail_icon_star">スター</string>
     <string name="control_centre_grid_page_rail_icon_home">ホーム</string>
     <string name="control_centre_grid_page_rail_icon_dot">ドット</string>
+    <string name="setting_settings_home_entry_addon">設定アプリ内で開く（アドオン）</string>
+    <string name="setting_settings_home_entry_addon_summary">システム設定トップの項目から、ONextBox のすべての機能ページを対象アプリごとに設定アプリ内に表示し、ページを開くとすべてのオプションが表示されます</string>
+    <string name="settings_addon_color_custom">カスタム</string>
+    <string name="settings_addon_filter">フィルター</string>
+    <string name="settings_addon_module">モジュール</string>
+    <string name="settings_addon_noti_panel_open_app">保存しました。NotiPanel を開始するには ONextBox アプリを一度開いてください</string>
+    <string name="settings_addon_open_app">ONextBox アプリを開く</string>
+    <string name="settings_addon_open_app_summary">その他の機能とモジュール設定</string>
 </resources>
