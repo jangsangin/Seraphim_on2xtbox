@@ -29,6 +29,7 @@ class SettingsAddonProvider : ContentProvider() {
                     SettingsAddonPages.set(app, key, extras?.get(C.VALUE)).toBundle()
                 }
                 C.METHOD_ACTION -> SettingsAddonPages.action(app, arg ?: return null).toBundle()
+                C.METHOD_ARTWORK -> SettingsAddonPages.artwork(app, arg ?: return null, extras).toBundle()
                 else -> null
             }
         } catch (error: Exception) {

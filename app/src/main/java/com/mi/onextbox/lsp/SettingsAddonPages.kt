@@ -74,6 +74,9 @@ internal sealed interface SettingsAddonRow {
     data class Link(val title: String, val summary: String, val intent: Intent) : SettingsAddonRow
     data class Action(val key: String, val title: String, val summary: String, val confirm: String? = null) : SettingsAddonRow
     data class Info(val title: String, val summary: String, val icons: List<String> = emptyList()) : SettingsAddonRow
+    /** Image row: [pick] opens the gallery, else [image] (the saved artwork) opens in the crop editor at [crop]. */
+    data class Artwork(val key: String, val title: String, val pick: Boolean, val image: String?, val crop: OtaCrop,
+                       val classic: Boolean, val dialogTitle: String, val help: String, val error: String) : SettingsAddonRow
 }
 
 internal data class SettingsAddonResult(val ok: Boolean, val message: String? = null, val refresh: Boolean = false) {
@@ -138,6 +141,9 @@ internal object SettingsAddonPages {
     private const val ACTION_ESIM_REFRESH = "esimdiag.refresh"
     private const val NB_TYPE = "nb.type."
     private const val NB_APP = "nb.app."
+    private const val OTA_ART_PICK = "otaart.pick"
+    private const val OTA_ART_CROP = "otaart.crop"
+    private const val ACTION_OTA_ART_RESTORE = "otaart.restore"
     private const val ACTION_NB_SELECT = "nb.select"
     private const val ACTION_NB_ENABLE = "nb.enable"
     private const val ACTION_NB_DISABLE = "nb.disable"
@@ -290,6 +296,13 @@ internal object SettingsAddonPages {
             is SettingsAddonRow.Action -> {
                 putString(C.TYPE, C.TYPE_ACTION); putString(C.KEY, row.key); putString(C.TITLE, row.title)
                 putString(C.SUMMARY, row.summary); row.confirm?.let { putString(C.CONFIRM, it) }
+            }
+            is SettingsAddonRow.Artwork -> {
+                putString(C.TYPE, C.TYPE_ARTWORK); putString(C.KEY, row.key); putString(C.TITLE, row.title)
+                putBoolean(C.ARTWORK_PICK, row.pick); row.image?.let { putString(C.IMAGE_URI, it) }
+                putFloat(C.CROP_X, row.crop.x); putFloat(C.CROP_Y, row.crop.y); putFloat(C.CROP_ZOOM, row.crop.zoom)
+                putBoolean(C.ARTWORK_CLASSIC, row.classic); putString(C.MESSAGE, row.error)
+                putString(C.DIALOG_TITLE, row.dialogTitle); putString(C.DIALOG_MESSAGE, row.help)
             }
             is SettingsAddonRow.Info -> {
                 putString(C.TYPE, C.TYPE_INFO); putString(C.TITLE, row.title); putString(C.SUMMARY, row.summary)
@@ -538,6 +551,10 @@ internal object SettingsAddonPages {
                 entry(R.string.feature_settings_skip_special_permission_risk_confirm_title, R.string.feature_settings_skip_special_permission_risk_confirm_summary)
             }
             FeaturePageMode.SettingsAboutDevice -> page(context, mode) {
+                // The app's OtaArtworkSettings card: 이미지 선택, (saved image) 자르기 / 복원, 정보 숨기기.
+                section(R.string.ota_art_section)
+                rows += otaArtwork(context)
+                entry(R.string.ota_art_hide)
                 section(R.string.feature_group_about_device)
                 entry(R.string.feature_settings_c15_about_layout_title, R.string.feature_settings_c15_about_layout_summary)
             }
@@ -1554,6 +1571,52 @@ internal object SettingsAddonPages {
     }
 
     /** CarrierNameSettingsGroup: switch, a text row per SIM (stock text dialog) and the reset row. */
+    /** Rows of the app's OTA 카드 card; crop and restore only while an image is saved, like the app. */
+    private fun otaArtwork(context: Context): List<SettingsAddonRow> {
+        fun s(id: Int) = context.getString(id)
+        val saved = OtaArtwork.parse(LspPreferenceStore.prefs(context).getString(OtaArtwork.KEY, null))
+            ?.takeIf { OtaArtwork.file(context, it.id).isFile }
+        val classic = LspConfig.isSettingsC15AboutLayoutEnabled(context)
+        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Artwork(OTA_ART_PICK, s(R.string.ota_art_choose), true, null,
+            OtaCrop(), classic, s(R.string.ota_art_crop), s(R.string.ota_art_help), s(R.string.ota_art_error)))
+        if (saved != null) {
+            rows += SettingsAddonRow.Artwork(OTA_ART_CROP, s(R.string.ota_art_crop), false, OtaArtwork.uri(saved.id).toString(),
+                saved.crop, classic, s(R.string.ota_art_crop), s(R.string.ota_art_help), s(R.string.ota_art_error))
+            rows += SettingsAddonRow.Action(ACTION_OTA_ART_RESTORE, s(R.string.ota_art_restore), "")
+        }
+        AppLogStore.i(TAG, "OTA artwork rows: saved=${saved != null} classic=$classic")
+        return rows
+    }
+
+    /**
+     * Saves what the add-on's crop editor sends: a picked image (a descriptor Settings opened, else its content
+     * URI) with its crop, or a new crop for the saved image. Same OtaArtwork.save as the app's editor.
+     */
+    fun artwork(context: Context, key: String, extras: Bundle?): SettingsAddonResult {
+        val crop = OtaCrop((extras?.getFloat(C.CROP_X, .5f) ?: .5f).coerceIn(0f, 1f), (extras?.getFloat(C.CROP_Y, .5f) ?: .5f).coerceIn(0f, 1f),
+            (extras?.getFloat(C.CROP_ZOOM, 1f) ?: 1f).coerceIn(1f, 4f))
+        AppLogStore.i(TAG, "artwork $key crop=$crop")
+        val error = context.getString(R.string.ota_art_error)
+        return runCatching {
+            val current = OtaArtwork.parse(LspPreferenceStore.prefs(context).getString(OtaArtwork.KEY, null))
+            when (key) {
+                OTA_ART_CROP -> OtaArtwork.save(context, null, requireNotNull(current), crop)
+                OTA_ART_PICK -> {
+                    @Suppress("DEPRECATION")
+                    val descriptor = extras?.getParcelable<android.os.ParcelFileDescriptor>(C.IMAGE_FD)
+                    val staged = if (descriptor != null) OtaArtwork.stage(context, android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor))
+                    else OtaArtwork.stage(context, Uri.parse(requireNotNull(extras?.getString(C.IMAGE_URI))))
+                    try { OtaArtwork.save(context, staged, current, crop) } finally { staged.delete() }
+                }
+                else -> return SettingsAddonResult(false)
+            }
+            SettingsAddonResult(true, refresh = true)
+        }.getOrElse {
+            AppLogStore.w(TAG, "artwork $key failed" + ": " + it)
+            SettingsAddonResult(false, error, refresh = true)
+        }
+    }
+
     private fun carrierName(builder: PageBuilder) = with(builder) {
         val state = CarrierNameSettings.state(context)
         used += R.string.carrier_name_title
@@ -2500,6 +2563,9 @@ internal object SettingsAddonPages {
             return restart(context, scopePackages(context, mode).orEmpty(), reboot = true)
         }
         if (key.startsWith("touch.")) touchAction(context, key)?.let { return it }
+        if (key == ACTION_OTA_ART_RESTORE) return runCatching { OtaArtwork.save(context, null, null, OtaCrop()) }.fold(
+            { SettingsAddonResult(true, refresh = true) },
+            { AppLogStore.w(TAG, "OTA artwork restore failed" + ": " + it); SettingsAddonResult(false, context.getString(R.string.ota_art_error), refresh = true) })
         if (key.startsWith(ACTION_APP_ERROR_COPY)) {
             // The app's copy: the full report text on the clipboard.
             val record = key.removePrefix(ACTION_APP_ERROR_COPY).toLongOrNull()

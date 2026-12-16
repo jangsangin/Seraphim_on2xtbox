@@ -83,6 +83,9 @@ internal object SettingsAddonHost {
     @Volatile private var menuHooks = false
 
     private val pages = WeakHashMap<Any, PageState>()
+    /** Image row waiting for the gallery's answer, per add-on fragment. */
+    private val pendingArtwork = WeakHashMap<Any, Bundle>()
+    private const val ARTWORK_REQUEST = 0x0E0C
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "onextbox-settings-addon").apply { isDaemon = true } }
     @Volatile private var hostFragment: String? = null
@@ -123,6 +126,7 @@ internal object SettingsAddonHost {
             })
             hookScopeMenu(loader, prefix)
             hookSliderRows(loader, prefix)
+            hookArtworkResult(loader, prefix)
             HookLog.i(TAG, "Settings add-on hooks installed; host=${host(loader)}; scopeMenu=$menuHooks")
         }.onFailure {
             ModernHookRegistry.unhookPrefix(prefix)
@@ -186,7 +190,7 @@ internal object SettingsAddonHost {
                 C.TYPE_SWITCH -> create(switchClasses, loader, context)
                 C.TYPE_CHOICE -> create(choiceClasses, loader, context)
                 C.TYPE_SLIDER -> create(infoClasses, loader, context)
-                C.TYPE_PAGE, C.TYPE_LINK, C.TYPE_ACTION, C.TYPE_INPUT, C.TYPE_COLOR -> create(jumpClasses, loader, context)
+                C.TYPE_PAGE, C.TYPE_LINK, C.TYPE_ACTION, C.TYPE_INPUT, C.TYPE_COLOR, C.TYPE_ARTWORK -> create(jumpClasses, loader, context)
                 C.TYPE_INFO -> create(infoClasses, loader, context)
                 else -> null
             } ?: continue
@@ -508,8 +512,196 @@ internal object SettingsAddonHost {
                     .positive(context.getString(android.R.string.ok)) { run() }
                     .show()
             }
+            C.TYPE_ARTWORK -> onClick(preference, loader) {
+                if (row.getBoolean(C.ARTWORK_PICK)) pickArtwork(fragment, row)
+                else row.getString(C.IMAGE_URI)?.let { cropArtwork(fragment, loader, context, row, Uri.parse(it), picked = false) }
+            }
             C.TYPE_INFO -> call(preference, "setSelectable", false)
         }
+    }
+
+    /** The gallery, opened like the app's GetContent (any image); the answer comes to [hookArtworkResult]. */
+    private fun pickArtwork(fragment: Any, row: Bundle) {
+        val intent = Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
+        runCatching {
+            pendingArtwork[fragment] = row
+            call(fragment, "startActivityForResult", intent, ARTWORK_REQUEST)
+            HookLog.i(TAG, "Add-on artwork picker opened for ${row.getString(C.KEY)}")
+        }.onFailure {
+            pendingArtwork.remove(fragment)
+            HookLog.w(TAG, "Add-on artwork picker unavailable", it)
+            (call(fragment, "getContext") as? Context)?.let { context ->
+                Toast.makeText(context, row.getString(C.MESSAGE) ?: "ONextBox: failed", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /**
+     * The gallery answers through Fragment.onActivityResult. Hooked on the base Fragment and on the host class's own
+     * override (if any); the pending row is taken once, so a result is handled once.
+     */
+    private fun hookArtworkResult(loader: ClassLoader, prefix: String) {
+        runCatching {
+            val fragmentClass = ModernReflect.findClass("androidx.fragment.app.Fragment", loader)
+            val targets = mutableSetOf<java.lang.reflect.Method>()
+            fun declared(type: Class<*>) = type.declaredMethods.firstOrNull { m -> m.name == "onActivityResult" &&
+                m.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Intent::class.java)) }
+            declared(fragmentClass)?.let(targets::add)
+            host(loader)?.let { ModernReflect.findClassIfExists(it, loader) }?.let { type ->
+                var current: Class<*>? = type
+                while (current != null && current != fragmentClass) { declared(current)?.let(targets::add); current = current.superclass }
+            }
+            check(targets.isNotEmpty()) { "no onActivityResult" }
+            targets.forEachIndexed { index, method ->
+                ModernHookRegistry.installFast(prefix + "artworkResult$index", method, XposedInterface.Hooker { chain ->
+                    val fragment = chain.thisObject
+                    if (fragment == null || chain.args.getOrNull(0) != ARTWORK_REQUEST) return@Hooker chain.proceed()
+                    val row = pendingArtwork.remove(fragment) ?: return@Hooker chain.proceed()
+                    val data = chain.args.getOrNull(2) as? Intent
+                    val uri = data?.data
+                    HookLog.i(TAG, "Add-on artwork picked: result=${chain.args.getOrNull(1)} image=${uri != null}")
+                    val context = call(fragment, "getContext") as? Context
+                    if (chain.args.getOrNull(1) == Activity.RESULT_OK && uri != null && context != null)
+                        runCatching { cropArtwork(fragment, loader, context, row, uri, picked = true) }
+                            .onFailure { HookLog.w(TAG, "Add-on crop editor failed", it) }
+                    null
+                })
+            }
+            HookLog.i(TAG, "Add-on artwork result hooks: ${targets.map { it.declaringClass.name }}")
+        }.onFailure { HookLog.w(TAG, "Add-on artwork result hook unavailable", it) }
+    }
+
+    /** Card shape of the 장치 정보 OTA card, worked out like the app's editor (Settings' own dimensions). */
+    private fun artworkRatio(context: Context, classic: Boolean): Float {
+        val res = context.resources
+        val width = res.configuration.screenWidthDp
+        val classicRatio = (width - 32).coerceAtLeast(1) / 234f
+        if (classic) return classicRatio
+        return runCatching {
+            fun dimension(name: String): Float {
+                val id = res.getIdentifier(name, "dimen", context.packageName)
+                check(id != 0) { name }
+                return res.getDimension(id) / res.displayMetrics.density
+            }
+            (width - dimension("preference_card_margin_start") - dimension("preference_card_margin_end")) /
+                dimension("about_device_ota_item_height")
+        }.getOrDefault(classicRatio).coerceAtLeast(.1f)
+    }
+
+    /**
+     * The app's crop editor in a stock COUI dialog: the image in the card's shape, drag to move, pinch to zoom
+     * (1–4×). OK sends the crop (and the picked image) to the app, which saves it exactly as its own editor does.
+     */
+    private fun cropArtwork(fragment: Any, loader: ClassLoader, context: Context, row: Bundle, image: Uri, picked: Boolean) {
+        val key = row.getString(C.KEY) ?: return
+        val error = row.getString(C.MESSAGE) ?: "ONextBox: failed"
+        val ratio = artworkRatio(context, row.getBoolean(C.ARTWORK_CLASSIC))
+        var crop = OtaCrop(row.getFloat(C.CROP_X, .5f), row.getFloat(C.CROP_Y, .5f), row.getFloat(C.CROP_ZOOM, 1f))
+        val preview = object : OtaArtworkView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val width = View.MeasureSpec.getSize(widthMeasureSpec)
+                setMeasuredDimension(width, (width / ratio).toInt().coerceAtLeast(1))
+            }
+        }
+        preview.crop = crop
+        val density = context.resources.displayMetrics.density
+        preview.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: android.graphics.Outline) =
+                outline.setRoundRect(0, 0, view.width, view.height, 16 * density)
+        }
+        preview.clipToOutline = true
+        var lastX = 0f; var lastY = 0f; var lastSpan = 0f
+        fun focus(event: android.view.MotionEvent): Triple<Float, Float, Float> {
+            val skip = if (event.actionMasked == android.view.MotionEvent.ACTION_POINTER_UP) event.actionIndex else -1
+            var sx = 0f; var sy = 0f; var n = 0
+            for (i in 0 until event.pointerCount) if (i != skip) { sx += event.getX(i); sy += event.getY(i); n++ }
+            if (n == 0) return Triple(lastX, lastY, 0f)
+            val cx = sx / n; val cy = sy / n
+            var span = 0f
+            if (n > 1) for (i in 0 until event.pointerCount) if (i != skip) span += kotlin.math.hypot(event.getX(i) - cx, event.getY(i) - cy)
+            return Triple(cx, cy, if (n > 1) span / n else 0f)
+        }
+        preview.setOnTouchListener { view, event ->
+            val (cx, cy, span) = focus(event)
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> view.parent?.requestDisallowInterceptTouchEvent(true)
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val d = preview.drawable
+                    if (d != null && d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
+                        val delta = if (span > 0f && lastSpan > 0f) span / lastSpan else 1f
+                        val next = (crop.zoom * delta).coerceIn(1f, 4f)
+                        val change = next / crop.zoom
+                        val scale = preview.displayScale(crop.zoom)
+                        fun adjust(value: Float, extent: Int, source: Int, focusAt: Float, motion: Float): Float {
+                            val oldExtra = (source * scale - extent).coerceAtLeast(0f)
+                            val newExtra = source * scale * change - extent
+                            if (newExtra <= 0f) return .5f
+                            return ((value * oldExtra * change + focusAt * (change - 1f) - motion) / newExtra).coerceIn(0f, 1f)
+                        }
+                        crop = OtaCrop(adjust(crop.x, view.width, d.intrinsicWidth, cx, cx - lastX),
+                            adjust(crop.y, view.height, d.intrinsicHeight, cy, cy - lastY), next)
+                        preview.crop = crop
+                    }
+                }
+            }
+            lastX = cx; lastY = cy; lastSpan = span
+            true
+        }
+        val pad = (24 * density).toInt()
+        val frame = android.widget.FrameLayout(context).apply {
+            setPadding(pad, pad / 2, pad, pad / 2)
+            addView(preview, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        worker.execute {
+            val drawable = runCatching {
+                OtaArtwork.decode(android.graphics.ImageDecoder.createSource(context.contentResolver, image), 960)
+            }.onFailure { HookLog.w(TAG, "Add-on artwork could not be read ($key)", it) }.getOrNull()
+            main.post {
+                if (drawable != null) preview.setImageDrawable(drawable)
+                else Toast.makeText(context, error, Toast.LENGTH_LONG).show()
+            }
+        }
+        StockDialog(context, loader).title(row.getString(C.DIALOG_TITLE)).message(row.getString(C.DIALOG_MESSAGE)).view(frame)
+            .negative(context.getString(android.R.string.cancel), null)
+            .positive(context.getString(android.R.string.ok)) {
+                if (preview.drawable == null) return@positive
+                val chosen = crop
+                worker.execute { saveArtwork(fragment, loader, context, key, chosen, if (picked) image else null) }
+            }
+            .show()
+        HookLog.i(TAG, "Add-on crop editor shown for $key (picked=$picked, ratio=$ratio)")
+    }
+
+    /** Sends the crop, and for a new image an open descriptor of it (plus its URI, readable by the app as a fallback). */
+    private fun saveArtwork(fragment: Any, loader: ClassLoader, context: Context, key: String, crop: OtaCrop, image: Uri?) {
+        val extras = Bundle().apply {
+            putFloat(C.CROP_X, crop.x); putFloat(C.CROP_Y, crop.y); putFloat(C.CROP_ZOOM, crop.zoom)
+        }
+        var descriptor: android.os.ParcelFileDescriptor? = null
+        if (image != null) {
+            extras.putString(C.IMAGE_URI, image.toString())
+            runCatching {
+                context.grantUriPermission(C.AUTHORITY.removeSuffix(".settingsaddon"), image, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }.onFailure { HookLog.w(TAG, "Add-on artwork URI grant failed", it) }
+            descriptor = runCatching { context.contentResolver.openFileDescriptor(image, "r") }
+                .onFailure { HookLog.w(TAG, "Add-on artwork descriptor unavailable", it) }.getOrNull()
+            descriptor?.let { extras.putParcelable(C.IMAGE_FD, it) }
+        }
+        val result = try {
+            runCatching { providerCall(context, C.METHOD_ARTWORK, key, extras) }
+                .recoverCatching { error ->
+                    // A descriptor the binder would not carry: send the URI alone (granted above).
+                    if (descriptor == null) throw error
+                    HookLog.w(TAG, "ONextBox artwork $key with descriptor failed; retrying with the URI", error)
+                    extras.remove(C.IMAGE_FD)
+                    providerCall(context, C.METHOD_ARTWORK, key, extras)
+                }
+                .onFailure { HookLog.w(TAG, "ONextBox artwork $key failed", it) }.getOrNull()
+        } finally {
+            runCatching { descriptor?.close() }
+        }
+        HookLog.i(TAG, "artwork $key crop=$crop new=${image != null} ok=${result?.getBoolean(C.OK)}")
+        main.post { report(fragment, loader, context, result) }
     }
 
     /** Round swatch of a #AARRGGBB colour, sized like a row icon; null when the row uses the default colour. */

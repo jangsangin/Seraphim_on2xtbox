@@ -12,6 +12,8 @@ internal object SettingsAddonContract {
     const val METHOD_PAGE = "page"
     const val METHOD_SET = "set"
     const val METHOD_ACTION = "action"
+    /** Saves an image row: extras carry the picked image (IMAGE_FD, else IMAGE_URI) and the crop (CROP_X/Y/ZOOM). */
+    const val METHOD_ARTWORK = "artwork"
 
     /** Fragment argument that marks a stock Settings fragment as an ONextBox add-on page. */
     const val PAGE_ARG = "onextbox_addon_page"
@@ -87,5 +89,20 @@ internal object SettingsAddonContract {
     const val SCOPE_REBOOT_LABEL = "scope_reboot_label"
     const val SCOPE_REBOOT = "scope_reboot"
     const val COLOR_CUSTOM = "custom"
-    val types = setOf(TYPE_CATEGORY, TYPE_SWITCH, TYPE_CHOICE, TYPE_SLIDER, TYPE_PAGE, TYPE_LINK, TYPE_ACTION, TYPE_INFO, TYPE_INPUT, TYPE_COLOR)
+    /**
+     * An image row (OTA 카드 이미지 선택 / 이미지 자르기): Settings opens the gallery (ARTWORK_PICK) or the saved image
+     * (IMAGE_URI), shows the crop editor in a stock COUI dialog and sends the result with METHOD_ARTWORK.
+     */
+    const val TYPE_ARTWORK = "artwork"
+    const val ARTWORK_PICK = "artwork_pick"
+    const val ARTWORK_CLASSIC = "artwork_classic"
+    const val IMAGE_URI = "image_uri"
+    const val IMAGE_FD = "image_fd"
+    const val CROP_X = "crop_x"
+    const val CROP_Y = "crop_y"
+    const val CROP_ZOOM = "crop_zoom"
+    const val DIALOG_TITLE = "dialog_title"
+    const val DIALOG_MESSAGE = "dialog_message"
+    val types = setOf(TYPE_CATEGORY, TYPE_SWITCH, TYPE_CHOICE, TYPE_SLIDER, TYPE_PAGE, TYPE_LINK, TYPE_ACTION, TYPE_INFO, TYPE_INPUT,
+        TYPE_COLOR, TYPE_ARTWORK)
 }
