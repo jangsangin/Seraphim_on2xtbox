@@ -1841,6 +1841,8 @@
     <string name="corepatch_shared_user_summary">Cho phép các gói có chữ ký người dùng chung khác nhau.</string>
     <string name="corepatch_verification_agent">Tắt tác nhân xác minh gói</string>
     <string name="corepatch_verification_agent_summary">Ví dụ: Google Play Protect.</string>
+    <string name="corepatch_developer_verification">Tắt xác minh nhà phát triển Android</string>
+    <string name="corepatch_developer_verification_summary">Bỏ qua xác minh danh tính nhà phát triển khi cài đặt.</string>
     <string name="corepatch_block">Bỏ qua danh sách chặn cài đặt</string>
     <string name="corepatch_block_summary">Bỏ qua danh sách chặn trên các thiết bị như Nothing Phone.</string>
     <string name="setting_main_page_swipe">Vuốt để chuyển trang chính</string>

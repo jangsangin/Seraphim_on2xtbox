@@ -1841,6 +1841,8 @@
     <string name="corepatch_shared_user_summary">容許使用唔同共用使用者簽章嘅套件。</string>
     <string name="corepatch_verification_agent">停用套件驗證代理</string>
     <string name="corepatch_verification_agent_summary">例如 Google Play Protect。</string>
+    <string name="corepatch_developer_verification">停用 Android 開發者驗證</string>
+    <string name="corepatch_developer_verification_summary">安裝時略過開發者身分驗證。</string>
     <string name="corepatch_block">略過安裝封鎖清單</string>
     <string name="corepatch_block_summary">略過 Nothing Phone 等裝置嘅安裝封鎖清單。</string>
     <string name="setting_main_page_swipe">滑動切換主頁</string>

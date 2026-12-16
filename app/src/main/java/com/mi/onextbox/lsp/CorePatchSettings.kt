@@ -16,6 +16,7 @@ internal object CorePatchSettings {
         HiddenApis("allow_hidden_apis_for_system_apps", R.string.corepatch_hidden_apis, R.string.corepatch_hidden_apis_summary),
         SharedUser("bypass_shared_user", R.string.corepatch_shared_user, R.string.corepatch_shared_user_summary),
         VerificationAgent("disable_verification_agent", R.string.corepatch_verification_agent, R.string.corepatch_verification_agent_summary),
+        DeveloperVerification("disable_developer_verification", R.string.corepatch_developer_verification, R.string.corepatch_developer_verification_summary),
         Block("bypass_block", R.string.corepatch_block, R.string.corepatch_block_summary),
     }
     private fun key(option: Option) = "corepatch_${option.key}"

@@ -27,4 +27,13 @@ class CorePatchIntegrationTest {
         val signing = File("src/main/java/org/lsposed/corepatch/hook/SigningDetailsHook.kt").readText()
         assertTrue(signing.contains("and (4 or 16) == 0"))
     }
+    @Test fun upstreamFixesFromNovember2026ArePresent() {
+        val shared = File("src/main/java/org/lsposed/corepatch/hook/SharedUserSettingHook.kt").readText()
+        assertTrue(shared.contains("hookAfter(addPackageMethod)"))
+        assertFalse(shared.contains("hookBefore(addPackageMethod)"))
+        val integration = File("src/main/java/com/mi/onextbox/lsp/CorePatchIntegration.kt").readText()
+        assertTrue(integration.contains("PackageInstallerSessionHook"))
+        assertTrue(CorePatchSettings.Option.entries.any { it.key == "disable_developer_verification" })
+        assertFalse(CorePatchRules.active("disable_developer_verification", emptySet()))
+    }
 }
