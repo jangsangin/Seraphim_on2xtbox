@@ -27,11 +27,22 @@ internal object SettingsHomeEntryHooker {
     private val fragments = WeakHashMap<Any, ClassLoader>()
 
     fun hook(loader: ClassLoader) {
+        // The add-on pages (SubSettings host) are registered with the Settings process whether or not the
+        // home entry is shown, so an add-on page that is already open keeps working while options change.
         runCatching { SettingsAddonHost.hook(loader) }
             .onFailure { HookLog.w(TAG, "Settings add-on registration failed", it) }
+        SystemUiHookActivation.installReversible(STATE_KEY, SettingsHomeEntrySettings.keys,
+            enabled = { SettingsHomeEntrySettings.optionsXposed().enabled },
+        ) { install(loader) }
+    }
+
+    private fun install(loader: ClassLoader) {
         HotReloadLifecycle.register(STATE_KEY,
             capture = { fragments.entries.map { (fragment, hostLoader) -> arrayOf(fragment, hostLoader) }.toTypedArray() },
-            detach = { fragments.keys.toList().forEach(::remove) },
+            detach = {
+                fragments.keys.toList().forEach(::remove)
+                fragments.clear()
+            },
             restore = { state ->
                 (state as? Array<*>)?.forEach { item ->
                     val pair = item as? Array<*> ?: return@forEach

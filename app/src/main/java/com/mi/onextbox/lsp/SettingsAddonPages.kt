@@ -17,17 +17,14 @@ import com.mi.onextbox.notipanel.NotiListenerService
 import com.mi.onextbox.notipanel.OverlayService
 import com.mi.onextbox.notipanel.PermissionFixer
 import com.mi.onextbox.notipanel.Prefs
-import com.mi.onextbox.ui.common.FeatureCatalogPreference
 import com.mi.onextbox.ui.common.restartScopePackages
 import com.mi.onextbox.ui.common.AssistantScreenOption
 import com.mi.onextbox.ui.common.applyAssistantScreenOption
 import com.mi.onextbox.ui.common.queryAssistantScreenOption
-import com.mi.onextbox.ui.screens.ColorOs16FeaturePolicy
 import com.mi.onextbox.ui.screens.EnabledFeatureActions
 import com.mi.onextbox.ui.screens.EnabledFeatureCatalog
 import com.mi.onextbox.ui.screens.FeaturePageMode
 import com.mi.onextbox.ui.screens.FeatureRestartPlan
-import com.mi.onextbox.ui.screens.enabledFeatureEntries
 import com.mi.onextbox.ui.screens.featureRestartPackages
 import com.mi.onextbox.ui.screens.LauncherFeatureItems
 import com.mi.onextbox.ui.screens.featurePageTitle
@@ -35,7 +32,6 @@ import com.mi.onextbox.ui.screens.FeatureNavEntry
 import com.mi.onextbox.ui.screens.featureNavChildren
 import com.mi.onextbox.ui.screens.featureNavMain
 import com.mi.onextbox.ui.screens.folderTileSizeLabel
-import com.mi.onextbox.ui.screens.oxygen15DesktopIconTitles
 import com.mi.onextbox.ui.screens.railIconLabel
 import com.mi.onextbox.ui.screens.systemCustomizationDefinition
 import com.mi.onextbox.lsp.SystemCustomizationSettings as Custom
@@ -331,8 +327,8 @@ internal object SettingsAddonPages {
      * COUI / 도구 / 더보기 rows. Each opens the same page the app opens.
      */
     private fun main(context: Context): List<SettingsAddonRow> {
-        val version = FeatureCatalogPreference.current(context).adaptation ?: SystemAdaptationVersion.ColorOs17
-        val (entries, auxiliary) = featureNavMain(version)
+        val version = SystemAdaptationVersion.ColorOs17
+        val (entries, auxiliary) = featureNavMain()
         val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(context.getString(R.string.tab_features)))
         rows += entries.map { navRow(context, it) }
         if (auxiliary.isNotEmpty()) {
@@ -356,7 +352,7 @@ internal object SettingsAddonPages {
      * until their switch is on. Null for pages that still use the generic option list.
      */
     private fun structured(context: Context, mode: FeaturePageMode, version: SystemAdaptationVersion): List<SettingsAddonRow>? {
-        val oxygen15 = version == SystemAdaptationVersion.OxygenOs15
+        val oxygen15 = false // ColorOS 17 only since the 12-16 upstream sync
         return when (mode) {
             FeaturePageMode.DesktopLayout -> desktopLayout(context, mode, oxygen15)
             FeaturePageMode.DesktopIcons -> desktopIcons(context, mode, oxygen15)
@@ -411,13 +407,6 @@ internal object SettingsAddonPages {
                 switch(SB_LAYOUT + "order", R.string.statusbar_order_title, state.orderEnabled)
                 if (state.orderEnabled) sub(FeaturePageMode.SystemUiIconOrder, R.string.statusbar_order_settings_title)
                 switch(APPEARANCE + SystemUiAppearance.Mirror.name, SystemUiAppearance.Mirror.title, SystemUiAppearance.Mirror.read(context) != 0)
-                val margins = statusBarMargins(context)
-                fun marginRows(title: Int) = margins.dropWhile { !(it is SettingsAddonRow.Category && it.title == s(title)) }.drop(1)
-                    .takeWhile { it !is SettingsAddonRow.Category }
-                switch(SB_LAYOUT + "margins", R.string.statusbar_margins_title, state.marginsEnabled)
-                add(marginRows(R.string.statusbar_margins_title))
-                switch(SB_LAYOUT + "vertical", R.string.statusbar_vertical_margins_title, state.verticalMarginsEnabled)
-                add(marginRows(R.string.statusbar_vertical_margins_title))
                 appearance(this, statusBar = true)
             }
             FeaturePageMode.SystemUiStatusBarNetwork -> page(context, mode) {
@@ -519,7 +508,6 @@ internal object SettingsAddonPages {
             FeaturePageMode.SettingsAppearance -> page(context, mode) {
                 section(R.string.settings_home_cleanup_group)
                 entry(R.string.settings_home_hide_account_title, R.string.settings_home_hide_account_summary)
-                entryIfListed(R.string.settings_oneplus_direct_account, R.string.settings_oneplus_direct_account_summary)
                 entry(R.string.settings_home_hide_guide_title, R.string.settings_home_hide_guide_summary)
                 entry(R.string.settings_home_hide_update_title, R.string.settings_home_hide_update_summary)
                 section(R.string.settings_account_size_group)
@@ -535,8 +523,6 @@ internal object SettingsAddonPages {
                 if (!oxygen15) {
                     section(R.string.feature_group_screen_refresh_rate)
                     entry(R.string.feature_settings_unlock_refresh_rate_title, R.string.feature_settings_unlock_refresh_rate_summary)
-                    entry(R.string.feature_refresh_165_unlock_title, R.string.feature_refresh_165_unlock_summary)
-                    entry(R.string.feature_settings_force_global_extreme_refresh_rate_title, R.string.feature_settings_force_global_extreme_refresh_rate_summary)
                     entry(R.string.feature_settings_disable_adaptive_refresh_rate_title, R.string.feature_settings_disable_adaptive_refresh_rate_summary)
                 }
             }
@@ -603,7 +589,7 @@ internal object SettingsAddonPages {
                     LspConfig.NotificationRemovalFeature.HotspotPowerConsumption to R.string.notification_removal_hotspot,
                     LspConfig.NotificationRemovalFeature.MuteNotifications to R.string.notification_removal_mute,
                     LspConfig.NotificationRemovalFeature.GtMode to R.string.notification_removal_gt,
-                ).filter { !oxygen15 || ColorOs16FeaturePolicy.isFeatureAvailable(SystemAdaptationVersion.OxygenOs15, mode, it.second) }
+                )
                     .forEach { (feature, title) ->
                         switch(NOTI_REMOVE + feature.name, title, LspConfig.isNotificationRemovalEnabled(context, feature))
                     }
@@ -720,8 +706,8 @@ internal object SettingsAddonPages {
     }
 
     private fun pageEntries(context: Context, mode: FeaturePageMode): PageEntries {
-        val version = FeatureCatalogPreference.current(context).adaptation ?: SystemAdaptationVersion.ColorOs17
-        val entries = enabledFeatureEntries(version).filter { it.page == mode }.distinctBy { it.title }
+        val version = SystemAdaptationVersion.ColorOs17
+        val entries = EnabledFeatureCatalog.entries.filter { it.page == mode }.distinctBy { it.title }
         if (entries.isEmpty()) return PageEntries(emptyMap())
         val configured = runBlocking { EnabledFeatureCatalog.configured(context, entries.mapTo(mutableSetOf()) { it.title }) }
         val actions = EnabledFeatureActions()
@@ -792,11 +778,11 @@ internal object SettingsAddonPages {
         fun s(id: Int) = context.getString(id)
         val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(s(R.string.custom_icon_size)))
         rows += customRows(context, Custom.Feature.DesktopIconSize)
-        rows += iconMenu(context, if (oxygen15) oxygen15DesktopIconTitles else null)
+        rows += iconMenu(context, null)
         rows += badges(context)
         rows += SettingsAddonRow.Category(s(R.string.launcher_group_folder))
         rows += customRows(context, Custom.Feature.FolderLayout) + customRows(context, Custom.Feature.FolderIconSize)
-        rows += launcherFeatures(context, LauncherFeatureItems.folder.filter { !oxygen15 || it.title in oxygen15DesktopIconTitles })
+        rows += launcherFeatures(context, LauncherFeatureItems.folder)
         return rows
     }
 
@@ -859,8 +845,8 @@ internal object SettingsAddonPages {
     /** SystemCustomizationRows: the feature switch, then its sliders while it is on. */
     private fun customRows(context: Context, feature: Custom.Feature): List<SettingsAddonRow> {
         val definition = systemCustomizationDefinition(feature)
-        val version = FeatureCatalogPreference.current(context).adaptation ?: SystemAdaptationVersion.ColorOs17
-        val entry = enabledFeatureEntries(version).firstOrNull { it.title == definition.title }
+        val version = SystemAdaptationVersion.ColorOs17
+        val entry = EnabledFeatureCatalog.entries.firstOrNull { it.title == definition.title }
         val on = Custom.enabled(context, feature)
         val switch = entry?.let { entryRow(context, EnabledFeatureActions(), it, on, true) }
             ?.let { if (it is SettingsAddonRow.Switch) it.copy(summary = "") else it }
@@ -1296,7 +1282,10 @@ internal object SettingsAddonPages {
                     2 -> s(R.string.feature_esim_diag_profile_operational)
                     else -> unknown
                 }
-                rows += SettingsAddonRow.Info(context.getString(R.string.feature_esim_diagnostics_profile_item_title, index + 1),
+                // Formatted here instead of getString(id, args): lint matched the next call's arguments to this
+                // string (StringFormatMatches) and failed the build.
+                val title = String.format(s(R.string.feature_esim_diagnostics_profile_item_title), index + 1)
+                rows += SettingsAddonRow.Info(title,
                     context.getString(R.string.feature_esim_diagnostics_profile_item_summary, text(profile.displayName),
                         text(profile.serviceProviderName), text(profile.iccidMasked), if (profile.enabled) on else off, type,
                         profile.portIndex?.toString() ?: unknown))
@@ -1590,7 +1579,7 @@ internal object SettingsAddonPages {
 
     /** Rows in an app page that open a further page (the arrow rows), by the page they sit on. */
     private fun subPages(context: Context, mode: FeaturePageMode): List<FeaturePageMode> = when (mode) {
-        FeaturePageMode.Coui -> if (FeatureCatalogPreference.current(context).adaptation == SystemAdaptationVersion.ColorOs17)
+        FeaturePageMode.Coui -> if (true)
             listOf(FeaturePageMode.SoftLightGlass) else emptyList()
         FeaturePageMode.SoftLightGlass -> listOf(FeaturePageMode.LiquidGlass)
         FeaturePageMode.SystemUiFluidCloud -> listOf(FeaturePageMode.SystemUiFluidCloudMediaBlacklist)
@@ -1618,9 +1607,9 @@ internal object SettingsAddonPages {
 
     /** All options of one app feature page; pages with add-on editors use them for their extra settings. */
     private fun featurePage(context: Context, mode: FeaturePageMode): List<SettingsAddonRow> {
-        val version = FeatureCatalogPreference.current(context).adaptation ?: SystemAdaptationVersion.ColorOs17
+        val version = SystemAdaptationVersion.ColorOs17
         // Pages that are only a list of further pages in the app (시스템 런처, 시스템 UI, 설정 …) are the same list here.
-        featureNavChildren(mode, version)?.let { children -> return children.map { navRow(context, it) } }
+        featureNavChildren(mode)?.let { children -> return children.map { navRow(context, it) } }
         structured(context, mode, version)?.let { rows ->
             val links = subPages(context, mode).filter { link -> rows.none { it is SettingsAddonRow.Page && it.target == C.PAGE_ENABLED_PREFIX + link.name } }
                 .map { SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + it.name, featurePageTitle(context, it), "") }
@@ -1638,13 +1627,13 @@ internal object SettingsAddonPages {
             FeaturePageMode.SystemUiBackGesture -> backGesture(context)
             FeaturePageMode.DesktopIosMotion -> iosMotion(context)
             FeaturePageMode.Keyboard -> pageOptions(context, mode) +
-                if (FeatureCatalogPreference.current(context).adaptation == SystemAdaptationVersion.ColorOs17)
+                if (true)
                     keyboardPictorial(context, KeyboardPictorialSettings.keyboard) else emptyList()
             FeaturePageMode.Pictorial -> pageOptions(context, mode) + keyboardPictorial(context, KeyboardPictorialSettings.pictorial)
             FeaturePageMode.Wallpapers -> pageOptions(context, mode) + wallpaperMotion(context)
             FeaturePageMode.SystemUiNative -> pageOptions(context, mode) + aospVolume(context)
             FeaturePageMode.SystemUiStatusBarPower -> pageOptions(context, mode, skip = setOf(R.string.power_indicator_title)) + powerIndicator(context)
-            FeaturePageMode.SystemUiStatusBarLayout -> pageOptions(context, mode) + statusBarMargins(context)
+            FeaturePageMode.SystemUiStatusBarLayout -> pageOptions(context, mode)
             FeaturePageMode.SettingsAppearance -> pageOptions(context, mode) + accountSize(context)
             FeaturePageMode.SystemUiBackGestureArea -> backGestureArea(context)
             FeaturePageMode.CorePatch -> corePatch(context)
@@ -1661,8 +1650,8 @@ internal object SettingsAddonPages {
 
     /** Every option of the page from the app's feature inventory, on or off, with its current state. */
     private fun pageOptions(context: Context, mode: FeaturePageMode, skip: Set<Int> = emptySet()): List<SettingsAddonRow> {
-        val version = FeatureCatalogPreference.current(context).adaptation ?: return emptyList()
-        val entries = enabledFeatureEntries(version).filter { it.page == mode && it.title !in skip }.distinctBy { it.title }
+        val version = SystemAdaptationVersion.ColorOs17
+        val entries = EnabledFeatureCatalog.entries.filter { it.page == mode && it.title !in skip }.distinctBy { it.title }
         if (entries.isEmpty()) return emptyList()
         val configured = runBlocking { EnabledFeatureCatalog.configured(context, entries.mapTo(mutableSetOf()) { it.title }) }
         val actions = EnabledFeatureActions()
@@ -1745,7 +1734,7 @@ internal object SettingsAddonPages {
             }, "", QsTileCornerRules.SYSTEM_DEFAULT, QsTileCornerRules.MAX_PERCENT, state.radius(target), "%",
             QsTileCornerRules.SYSTEM_DEFAULT, currentValue(context),
             QsTileCornerRules.SYSTEM_DEFAULT to context.getString(R.string.feature_slider_current_default))
-        val oxygen = FeatureCatalogPreference.current(context).adaptation == SystemAdaptationVersion.OxygenOs15
+        val oxygen = false
         val sizes = if (oxygen) listOf(QsTileCornerSettings.Size.OneXOne, QsTileCornerSettings.Size.TwoXOne) else QsTileCornerSettings.Size.entries
         return listOf(SettingsAddonRow.Category(context.getString(R.string.qs_tile_corner_radius))) + sizes.map(::slider) +
             if (oxygen) emptyList() else listOf(SettingsAddonRow.Category(context.getString(R.string.qs_corner_device_space))) +
@@ -2036,19 +2025,6 @@ internal object SettingsAddonPages {
         return ok(refresh = b != null || value is String) { PowerIndicatorSettings.save(context, next) }
     }
 
-    /** StatusBarLayoutSettingsGroup margins: -16..40 dp each side, reset 0. */
-    private fun statusBarMargins(context: Context): List<SettingsAddonRow> {
-        val state = StatusBarLayoutSettings.state(context)
-        fun margin(key: String, title: Int, value: Int) =
-            SettingsAddonRow.Slider(SB_MARGIN + key, context.getString(title), "", -16, 40, value, " dp", 0)
-        val rows = mutableListOf<SettingsAddonRow>()
-        if (state.marginsEnabled) rows += listOf(SettingsAddonRow.Category(context.getString(R.string.statusbar_margins_title)),
-            margin("left", R.string.statusbar_margin_left, state.left), margin("right", R.string.statusbar_margin_right, state.right))
-        if (state.verticalMarginsEnabled) rows += listOf(SettingsAddonRow.Category(context.getString(R.string.statusbar_vertical_margins_title)),
-            margin("top", R.string.statusbar_margin_top, state.top), margin("bottom", R.string.statusbar_margin_bottom, state.bottom))
-        return rows
-    }
-
     /** Settings appearance: account card size 60–150 %, step 5, reset 100. */
     private fun accountSize(context: Context): List<SettingsAddonRow> {
         val state = SettingsAppearanceSettings.state(context)
@@ -2062,7 +2038,7 @@ internal object SettingsAddonPages {
     /** BackGestureFeaturesPage (main part): indicator, feedback and animation choices, then the area page. */
     private fun backGesture(context: Context): List<SettingsAddonRow> {
         val state = BackGestureSettings.state(context)
-        val styles = FeatureCatalogPreference.current(context).adaptation != SystemAdaptationVersion.OxygenOs15
+        val styles = true
         fun s(id: Int) = context.getString(id)
         fun choice(key: String, title: Int, labels: List<String>, selected: Int) =
             SettingsAddonRow.Choice(BACK + key, s(title), "", labels, labels.indices.map { it.toString() }, selected.toString())
@@ -2173,16 +2149,15 @@ internal object SettingsAddonPages {
     }
 
     private fun corePatch(context: Context): List<SettingsAddonRow> {
-        val adaptation = FeatureCatalogPreference.current(context).adaptation ?: SystemAdaptationVersion.ColorOs17
         return listOf(SettingsAddonRow.Category("CorePatch N")) +
-            CorePatchSettings.availableOptions(adaptation).map { option ->
+            CorePatchSettings.Option.entries.map { option ->
                 SettingsAddonRow.Switch(CORE + option.key, context.getString(option.title), context.getString(option.summary),
                     CorePatchSettings.enabled(context, option))
             }
     }
 
     private fun badgeItems(context: Context) = LauncherFeatureItems.badges.filter {
-        FeatureCatalogPreference.current(context).adaptation != SystemAdaptationVersion.OxygenOs15 || it.title in oxygen15DesktopIconTitles
+        true
     }
 
     private fun badges(context: Context): List<SettingsAddonRow> =
@@ -2588,8 +2563,8 @@ internal object SettingsAddonPages {
     /** Same scope as the refresh button on the app's feature page; CorePatch always reboots the device. */
     private fun scopePackages(context: Context, mode: FeaturePageMode): List<String>? {
         if (mode == FeaturePageMode.CorePatch) return emptyList()
-        val version = FeatureCatalogPreference.current(context).adaptation ?: SystemAdaptationVersion.ColorOs17
-        return runCatching { featureRestartPackages(mode, version) }.getOrDefault(emptyList()).takeIf { it.isNotEmpty() }
+        val version = SystemAdaptationVersion.ColorOs17
+        return runCatching { featureRestartPackages(mode) }.getOrDefault(emptyList()).takeIf { it.isNotEmpty() }
     }
 
     /** Confirmation text for the page's scope button, or null when the page has nothing to restart. */

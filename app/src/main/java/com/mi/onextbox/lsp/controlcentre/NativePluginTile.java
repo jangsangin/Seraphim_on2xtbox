@@ -9,6 +9,7 @@ import android.view.ViewOutlineProvider;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import io.github.libxposed.api.XposedInterface.HookHandle;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.Collections;
@@ -20,6 +21,7 @@ import java.util.function.Consumer;
 
 final class NativePluginTile implements TileSource {
     static final String DEVICE_SPEC = "innerFake_device";
+    private static final int MOUNT_RETRY_FRAMES = 90;
     private static final Set<Object> MOUNTED_HOLDERS = Collections.newSetFromMap(new WeakHashMap<>());
     /**
      * The size each stock plug-in last got through setNewSize(). One plug-in (My Devices) can have a card on the
@@ -35,6 +37,76 @@ final class NativePluginTile implements TileSource {
      * stale 4x1 layout cut off square, and the extra panel's card showed small, then grew (리노, 12-09).
      */
     private static final java.util.Map<Object, Object> LIVE_HOST = new WeakHashMap<>();
+
+    /**
+     * The stock My Devices entrance card (no device yet) decides its tap from its subtitle: the "add device"
+     * line visible means the device type sheet, anything else the My Devices app home. The subtitle is hidden
+     * by a posted width check ({@code FontSizeUtils.isTextLengthExceedLimit}) that reads the text view's width
+     * before the card has been laid out when the live panel was just rebuilt in another card (a resize or a
+     * move between panels): the width is then 0, the line stays hidden, and taps opened the app home page
+     * instead of the type sheet. The tap now follows the panel state the card itself picks the line from.
+     */
+    static void installEntranceTap(ControlCentreModule module, ClassLoader loader, List<HookHandle> hooks) {
+        String base = "com.oplus.deviceplugin.sdk.ui.view.separatecardview.";
+        Class<?> panelState;
+        java.lang.reflect.Field state;
+        Method discovery;
+        try {
+            panelState = loader.loadClass("com.oplus.deviceplugin.sdk.entity.PanelState");
+            state = null;
+            for (java.lang.reflect.Field candidate : loader.loadClass("com.oplus.deviceplugin.sdk.ui.panel.m")
+                    .getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(candidate.getModifiers()) && candidate.getType() == panelState) {
+                    state = candidate;
+                    break;
+                }
+            }
+            discovery = loader.loadClass(base + "d").getDeclaredMethod("e");
+            if (state == null || discovery.getReturnType() != void.class) throw new NoSuchFieldException("PanelState");
+            state.setAccessible(true);
+            discovery.setAccessible(true);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            module.log(Log.INFO, ControlCentreModule.TAG, "My Devices: entrance tap fix unavailable (" + unavailable + ")");
+            return;
+        }
+        Object privacy = null;
+        for (Object constant : panelState.getEnumConstants()) {
+            if ("PRIVACY".equals(((Enum<?>) constant).name())) privacy = constant;
+        }
+        Object privacyState = privacy;
+        java.lang.reflect.Field panelStateField = state;
+        int hooked = 0;
+        for (String name : new String[]{"NoDeviceEntranceCardView", "RectangleEntranceCardView"}) {
+            try {
+                Class<?> card = loader.loadClass(base + name);
+                Method click = card.getDeclaredMethod("a", card);
+                if (!java.lang.reflect.Modifier.isStatic(click.getModifiers())) continue;
+                java.lang.reflect.Field subtitle = card.getDeclaredField("x");
+                subtitle.setAccessible(true);
+                hooks.add(module.hook(click).intercept(chain -> {
+                    Object view = chain.getArg(0);
+                    try {
+                        Object current = panelStateField.get(null);
+                        View line = (View) subtitle.get(view);
+                        if (current != null && current != privacyState && line != null
+                                && line.getVisibility() != View.VISIBLE) {
+                            RailPanel.trace("My Devices: " + name + " tap with its add-device line hidden (width "
+                                    + line.getWidth() + " px, state " + current + "); opening the device type sheet");
+                            discovery.invoke(view);
+                            return null;
+                        }
+                    } catch (ReflectiveOperationException | RuntimeException failed) {
+                        RailPanel.trace("My Devices: entrance tap fix failed, stock handling (" + failed + ")");
+                    }
+                    return chain.proceed();
+                }));
+                hooked++;
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                module.log(Log.INFO, ControlCentreModule.TAG, "My Devices: no entrance tap in " + name + " (" + unavailable + ")");
+            }
+        }
+        module.log(Log.INFO, ControlCentreModule.TAG, "My Devices: entrance tap fix on " + hooked + " card types");
+    }
 
     static boolean isMounted(Object holder) {
         return MOUNTED_HOLDERS.contains(holder);
@@ -316,12 +388,27 @@ final class NativePluginTile implements TileSource {
     void refresh(View view, boolean mounted, boolean editing, boolean sizeOwner) {
         if (view instanceof Host host) {
             host.editing = editing;
+            host.wantMounted = mounted;
+            host.sizeOwner = sizeOwner;
             if (mounted) {
                 host.mount();
                 if (sizeOwner) host.claimSize();
             }
-            else host.restore();
+            else {
+                host.cancelMountRetry();
+                host.restore();
+            }
         }
+    }
+
+    /** Whether the stock card is in this tile's view yet (the resize grip waits for it). */
+    boolean hasCard(View view) {
+        return view instanceof Host host && host.tile != null;
+    }
+
+    /** Runs {@code listener} once the stock card lands in this tile's view after a later frame. */
+    void onCardMounted(View view, Runnable listener) {
+        if (view instanceof Host host) host.cardMounted = listener;
     }
 
     private record ResizePreview(int startWidth, int endWidth) {}
@@ -354,6 +441,13 @@ final class NativePluginTile implements TileSource {
         private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rimBounds = new RectF();
         private TileLayout.Span requestedSize;
+        // A card added from the stock catalog comes before the stock adapter has bound its holder (or before
+        // this view is attached): mount() found nothing and only the next panel refresh mounted it, so the grip
+        // showed on an empty tile for a while. It now retries on the following frames.
+        private boolean wantMounted, sizeOwner = true, retryPosted;
+        private int mountRetries;
+        private Runnable cardMounted;
+        private final Runnable retryMount = this::retryMount;
         // Unknown until the first mount: the stock plug-in may still hold another size (for example a
         // 4x1 layout from before), so the requested size is always applied once when it is mounted.
         private TileLayout.Span appliedSize;
@@ -738,18 +832,57 @@ final class NativePluginTile implements TileSource {
             }
         }
 
+        private void scheduleMountRetry(String reason) {
+            if (retryPosted || !wantMounted) return;
+            if (mountRetries >= MOUNT_RETRY_FRAMES) {
+                if (mountRetries++ == MOUNT_RETRY_FRAMES) {
+                    RailPanel.trace("My Devices: stock card still not ready after " + MOUNT_RETRY_FRAMES
+                            + " frames (" + reason + "); waiting for the next panel refresh");
+                }
+                return;
+            }
+            if (mountRetries == 0) RailPanel.trace("My Devices: stock card not ready (" + reason + "), retrying next frames");
+            mountRetries++;
+            retryPosted = true;
+            postOnAnimation(retryMount);
+        }
+
+        void cancelMountRetry() {
+            if (retryPosted) removeCallbacks(retryMount);
+            retryPosted = false;
+            mountRetries = 0;
+        }
+
+        private void retryMount() {
+            retryPosted = false;
+            if (!wantMounted || tile != null) return;
+            int frames = mountRetries;
+            mount();
+            if (tile == null) return;
+            RailPanel.trace("My Devices: stock card mounted after " + frames + " frame(s)");
+            if (sizeOwner) claimSize();
+            if (cardMounted != null) cardMounted.run();
+        }
+
         void mount() {
-            if (!isAttachedToWindow()) return;
+            if (!isAttachedToWindow()) {
+                scheduleMountRetry("tile view not attached");
+                return;
+            }
             try {
                 if (local != null) {
                     if (tile == null) mountLocal();
+                    if (tile == null) scheduleMountRetry("extra panel card not built");
+                    else mountRetries = 0;
                     return;
                 }
                 Object holder = api.findHolder().invoke(recycler, itemId);
                 if (!api.holder().isInstance(holder)) {
                     restore();
+                    scheduleMountRetry("stock holder not bound");
                     return;
                 }
+                mountRetries = 0;
                 View nativeView = (View) api.container().invoke(holder);
                 if (nativeView != null && nativeView == tile && tile.getParent() == this) return;
                 restore();
@@ -773,6 +906,7 @@ final class NativePluginTile implements TileSource {
                     }
                     syncSize();
                 }
+                if (tile == null) scheduleMountRetry("stock card view not created");
             } catch (ReflectiveOperationException | RuntimeException unavailable) {
                 if (local != null && owner != null) {
                     Log.w(ControlCentreModule.TAG, "Unable to mount My Devices", unavailable);
@@ -859,6 +993,7 @@ final class NativePluginTile implements TileSource {
         }
 
         @Override protected void onDetachedFromWindow() {
+            cancelMountRetry();
             restore();
             super.onDetachedFromWindow();
         }

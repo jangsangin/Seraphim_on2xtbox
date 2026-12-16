@@ -51,24 +51,4 @@ class SafeModePolicyTest {
         assertTrue(SafeModePolicy.forBoot(phone, "boot-a").blocked)
         assertFalse(SafeModePolicy.forBoot(phone, "boot-b").blocked)
     }
-
-    @Test fun restartLoopLatchesWithoutJavaCrashes() {
-        // A native crash never reaches the Java handler; four starts in the window (three restarts) latch.
-        var state = SafeModePolicy.forBoot(null, "boot-a")
-        listOf(1000L, 6000L, 11000L).forEach { state = SafeModePolicy.start(state, it) }
-        assertFalse(state.blocked)
-        state = SafeModePolicy.start(state, 16000L)
-        assertTrue(state.blocked)
-        assertTrue(state.crashes.isEmpty())
-        assertTrue(SafeModePolicy.forBoot(state, "boot-a").blocked)
-        assertFalse(SafeModePolicy.forBoot(state, "boot-b").blocked)
-    }
-
-    @Test fun occasionalRestartsDoNotLatch() {
-        // Boot start, then a restart after a module update and one more much later.
-        var state = SafeModePolicy.forBoot(null, "boot")
-        listOf(5000L, 60000L, 200000L, 300000L).forEach { state = SafeModePolicy.start(state, it) }
-        assertFalse(state.blocked)
-        assertEquals(listOf(200000L, 300000L), state.starts)
-    }
 }

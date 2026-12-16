@@ -45,7 +45,6 @@ class SettingsAddonContractTest {
         val settings = source("lsp/SettingsHomeEntrySettings")
         assertTrue(settings.contains("ADDON_KEY = \"settings_home_entry_addon\""))
         assertTrue(settings.contains("val keys = setOf(LEGACY_KEY, POSITION_KEY, ICON_STYLE_KEY, ADDON_KEY)"))
-        assertTrue(source("lsp/compat/ColorOs16Capabilities").contains("\"settings_home_entry_addon\""))
     }
 
     @Test fun pilotPagesUseTheAppSettingObjects() {
@@ -76,15 +75,14 @@ class SettingsAddonContractTest {
     @Test fun mainFollowsTheAppNavigationAndPagesShowEveryOptionWithAScopeButton() {
         val pages = source("lsp/SettingsAddonPages")
         // Same 기능 entries, hub pages and words as the app (one shared list, not a copy).
-        assertTrue(pages.contains("featureNavMain(version)"))
-        assertTrue(pages.contains("featureNavChildren(mode, version)"))
+        assertTrue(pages.contains("featureNavMain()"))
+        assertTrue(pages.contains("featureNavChildren(mode)"))
         val features = source("ui/screens/FeaturesScreen")
-        assertTrue(features.contains("val entries = remember(version) { featureMainEntries(version) }"))
-        assertTrue(features.contains("FeaturePageMode.Desktop -> desktopCategoryLinks(oxygen15).nav()"))
-        assertTrue(source("ui/screens/FeatureCategoriesPage").contains("FeatureCategoryLinks(entries = systemUiCategoryLinks(oxygen15), onOpen = onOpen)"))
+        assertTrue(features.contains("FeaturePageMode.Desktop -> desktopCategoryLinks().nav()"))
+        assertTrue(source("ui/screens/FeatureCategoriesPage").contains("FeatureCategoryLinks(entries = systemUiCategoryLinks(), onOpen = onOpen)"))
         assertTrue(source("lsp/SettingsAddonHost").contains("pageIcon(context, packages)"))
-        assertTrue(pages.contains("enabledFeatureEntries(version).filter { it.page == mode"))
-        assertTrue(pages.contains("featureRestartPackages(mode, version)"))
+        assertTrue(pages.contains("EnabledFeatureCatalog.entries.filter { it.page == mode"))
+        assertTrue(pages.contains("featureRestartPackages(mode)"))
         assertTrue(pages.contains("putString(C.SCOPE, ACTION_SCOPE + mode.name)"))
         val host = source("lsp/SettingsAddonHost")
         assertTrue(host.contains("\"onCreateOptionsMenu\""))

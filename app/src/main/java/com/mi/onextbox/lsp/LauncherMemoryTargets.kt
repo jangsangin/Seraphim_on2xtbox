@@ -37,18 +37,16 @@ internal class LauncherMemoryTargets(val values: Array<*>) {
         private const val UPDATE_ANCHOR = "updateMemoDisplaySwitch(), e="
 
         fun resolve(loader: ClassLoader, apkPath: String): LauncherMemoryTargets {
-            if (SystemAdaptationDetector.current() == SystemAdaptationVersion.ColorOs16) return resolveColorOs16(loader)
             System.loadLibrary("dexkit")
-            // All dex files: launcher 17.6.3 keeps the memory manager and the clear-all panel in different ones.
-            val dexFiles = ZipFile(apkPath).use { apk ->
+            val bytes = ZipFile(apkPath).use { apk ->
                 apk.entries().asSequence().filter { it.name.matches(Regex("classes\\d*\\.dex")) }
-                    .map { entry -> apk.getInputStream(entry).use { it.readBytes() } }.toList()
+                    .map { entry -> apk.getInputStream(entry).use { it.readBytes() } }
+                    .first { dex ->
+                        val strings = String(dex, Charsets.ISO_8859_1)
+                        strings.contains(ALLOW_KEY) && strings.contains(UPDATE_ANCHOR)
+                    }
             }
-            check(dexFiles.any { dex ->
-                val strings = String(dex, Charsets.ISO_8859_1)
-                strings.contains(ALLOW_KEY) && strings.contains(UPDATE_ANCHOR)
-            }) { "Memory display strings not found" }
-            return DexKitBridge.create(dexFiles.toTypedArray()).use { dex ->
+            return DexKitBridge.create(arrayOf(bytes)).use { dex ->
                 dex.setThreadNum(1)
                 val init = dex.findMethod {
                     matcher { usingStrings(ALLOW_KEY); paramTypes(Context::class.java.name); returnType = "void" }
@@ -103,32 +101,6 @@ internal class LauncherMemoryTargets(val values: Array<*>) {
                     update, panel.getDeclaredMethod("onFinishInflate"), (callers + update).distinct().toTypedArray(), bind,
                 ))
             }
-        }
-
-        private fun resolveColorOs16(loader: ClassLoader): LauncherMemoryTargets {
-            val type = ModernReflect.findClass("com.oplus.quickstep.memory.MemoryInfoManager", loader)
-            val panel = ModernReflect.findClass("com.oplus.quickstep.views.OplusClearAllPanelView", loader)
-            val wrapper = ModernReflect.findClass("${type.name}\$MemoryInfoWrapper", loader)
-            check(View::class.java.isAssignableFrom(panel))
-            wrapper.getDeclaredConstructor(String::class.java, Int::class.javaPrimitiveType)
-            val gates = listOf("isAllowMemoryInfoDisplay", "needMemoryDetail").map { name ->
-                type.getDeclaredMethod(name).also { require(it.returnType == Boolean::class.javaPrimitiveType) }
-            }
-            val format = type.getDeclaredMethod("getMemoryInfo", Boolean::class.javaPrimitiveType)
-            require(format.returnType == wrapper)
-            val refresh = type.getDeclaredMethod("updateMemoDisplaySwitch")
-            val update = panel.getDeclaredMethod("updateMeminfo", Boolean::class.javaPrimitiveType)
-            val bind = panel.getDeclaredMethod("b", panel, wrapper, Boolean::class.javaPrimitiveType, type)
-            require(listOf(refresh, update, bind).all { it.returnType == Void.TYPE })
-            // C16's constructor delegates the capability test, and its allowance field is mutable.
-            // Keep the same read/force/restore lifecycle instead of matching C17's final-field shape.
-            return LauncherMemoryTargets(arrayOf(
-                type.getDeclaredConstructor(Context::class.java), refresh,
-                type.getDeclaredField("mAllowMemoryInfoDisplay"), type.getDeclaredField("mNeedMemoryDetail"),
-                gates.toTypedArray(), type.getDeclaredMethod("getInstance", Context::class.java),
-                type.getDeclaredField("sInstance"), format, update, panel.getDeclaredMethod("onFinishInflate"),
-                (type.declaredMethods.toList() + panel.declaredMethods).toTypedArray(), bind,
-            ))
         }
     }
 }

@@ -429,7 +429,7 @@ final class TileGrid extends ViewGroup {
         for (TileView view : tiles.values()) {
             if (!enabled) view.cancelMotion();
             view.updateAccessibility();
-            view.grip.setVisibility(enabled && view.source.resizeSizes().size() > 1 ? VISIBLE : INVISIBLE);
+            view.grip.setVisibility(gripVisibility(view));
             view.removeHandle.setVisibility(enabled && view.source.removable() ? VISIBLE : GONE);
             view.material.invalidate();
             view.caption.invalidate();
@@ -542,9 +542,21 @@ final class TileGrid extends ViewGroup {
     void refreshPluginHosts(boolean mounted, boolean stockEditing, boolean onScreen) {
         for (TileView view : views) {
             if (view.source instanceof NativePluginTile plugin) {
+                plugin.onCardMounted(view.nativeView, () -> view.grip.setVisibility(gripVisibility(view)));
                 plugin.refresh(view.nativeView, mounted, stockEditing, onScreen);
+                view.grip.setVisibility(gripVisibility(view));
             }
         }
+    }
+
+    /**
+     * The resize grip shows in edit mode on resizable tiles. A stock plug-in card (My Devices) only gets it once
+     * the stock card is in the tile: it was drawn on an empty tile right after adding My Devices.
+     */
+    private int gripVisibility(TileView view) {
+        if (!editing || view.source.resizeSizes().size() <= 1) return INVISIBLE;
+        if (view.source instanceof NativePluginTile plugin && !plugin.hasCard(view.nativeView)) return INVISIBLE;
+        return VISIBLE;
     }
 
     private float configuredRadius(TileLayout.Span span, int width, int height) {
@@ -4137,7 +4149,9 @@ final class TileGrid extends ViewGroup {
             verticalContent.addView(tileNameHost, new FrameLayout.LayoutParams(-1, tileNameLineHeight, Gravity.BOTTOM));
             if (source instanceof NativeTile nativeTile) tileName.setText(nativeTile.currentLabel());
             grip = new ResizeGrip(getContext());
-            grip.setVisibility(editing && source.resizeSizes().size() > 1 ? VISIBLE : INVISIBLE);
+            // A stock plug-in card shows its grip once the stock card is mounted (refreshPluginHosts).
+            grip.setVisibility(editing && source.resizeSizes().size() > 1 && !(source instanceof NativePluginTile)
+                    ? VISIBLE : INVISIBLE);
             FrameLayout.LayoutParams gripParams = new FrameLayout.LayoutParams(dp(30), dp(30),
                     Gravity.BOTTOM | Gravity.RIGHT);
             verticalContent.addView(grip, gripParams);

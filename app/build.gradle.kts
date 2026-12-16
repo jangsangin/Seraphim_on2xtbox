@@ -28,6 +28,15 @@ val assembleC16StackedSignal by tasks.registering(JavaExec::class) {
 }
 tasks.named("preBuild").configure { dependsOn(assembleC16StackedSignal) }
 
+val cleanupAssets = layout.buildDirectory.dir("generated/legacyCleanup/assets")
+val prepareLegacyCleanup by tasks.registering(Sync::class) {
+    val script = rootProject.layout.projectDirectory.file("scripts/cleanup-onextbox-props.sh")
+    inputs.file(script)
+    from(script)
+    into(cleanupAssets)
+}
+tasks.named("preBuild").configure { dependsOn(prepareLegacyCleanup) }
+
 val couiLicenseAssets = layout.buildDirectory.dir("generated/couiLicenses/assets")
 val prepareCouiLicenses by tasks.registering(Sync::class) {
     from(rootProject.file("third_party/coui")) {
@@ -97,6 +106,7 @@ val oNextBoxBuildTime = DateTimeFormatter
     .withZone(ZoneId.of("Asia/Shanghai"))
     .format(Instant.ofEpochMilli(oNextBoxBuildTimestamp))
 val libxposedApiVersion = libs.versions.libxposed.get()
+val yukiHookVersion = libs.versions.yukihook.get()
 
 // Local credentials stay ignored; CI/project properties take precedence.
 val localSigningProperties = Properties().apply {
@@ -121,6 +131,7 @@ val hasExternalReleaseSigning =
 
 android {
     sourceSets.getByName("main").assets.srcDir(c16Assets.get().asFile)
+    sourceSets.getByName("main").assets.srcDir(cleanupAssets.get().asFile)
     sourceSets.getByName("main").assets.srcDir(couiLicenseAssets.get().asFile)
     sourceSets.getByName("main").assets.srcDir(browserLicenseAssets.get().asFile)
     sourceSets.getByName("main").assets.srcDir(twemojiLicenseAssets.get().asFile)
@@ -140,6 +151,7 @@ android {
         buildConfigField("String", "APP_BUILD_TIME", "\"$oNextBoxBuildTime\"")
         buildConfigField("long", "APP_BUILD_TIMESTAMP", "${oNextBoxBuildTimestamp}L")
         buildConfigField("String", "LIBXPOSED_API_VERSION", "\"$libxposedApiVersion\"")
+        buildConfigField("String", "YUKIHOOK_VERSION", "\"$yukiHookVersion\"")
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -315,9 +327,13 @@ dependencies {
     // LSPosed ecosystem utility
     implementation(libs.hidden.api.bypass)
     implementation(libs.dexkit)
+    // A single hand-written entry keeps existing API 102 v5 hot-reload handoffs readable.
+    implementation(libs.yukihook.core)
+    implementation(libs.yukihook.runtime.libxposed)
     // Modern Xposed API is supplied by the framework in hooked processes.
     compileOnly(libs.libxposed.api)
     testImplementation(libs.libxposed.api)
+    androidTestImplementation(libs.libxposed.api)
     // Module-app communication for modern remote preferences.
     implementation(libs.libxposed.service)
 }

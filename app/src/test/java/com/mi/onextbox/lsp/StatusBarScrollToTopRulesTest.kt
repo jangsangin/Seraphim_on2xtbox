@@ -22,9 +22,10 @@ class StatusBarScrollToTopRulesTest {
         }
     }
 
-    @Test fun theTwoSwitchesUseIndependentKeysWithinAndroidPropertyLimits() {
+    @Test fun theTwoSwitchesUseIndependentNonEmptyKeys() {
         val features = LspConfig.StatusBarInteractionFeature.entries
         assertEquals(2, features.size)
         assertEquals(features.size, features.map { it.key }.distinct().size)
+        assertTrue(features.all { it.key.isNotBlank() })
     }
 }

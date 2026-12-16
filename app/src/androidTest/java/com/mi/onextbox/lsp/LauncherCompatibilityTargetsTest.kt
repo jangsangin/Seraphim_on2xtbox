@@ -52,7 +52,7 @@ class LauncherCompatibilityTargetsTest {
             check("dock search") {
                 val target = LauncherDockSearch17.resolve(loader)
                 if (target == null) {
-                    val legacy = LauncherSearchTargets.forVersion(SystemAdaptationDetector.current())
+                    val legacy = LauncherSearchTargets.ColorOs17
                     assertTrue("Launcher requires a compatible constructor/injector dock-search API",
                         legacy.isAvailable(loader))
                     return@check
@@ -137,7 +137,7 @@ class LauncherCompatibilityTargetsTest {
                 assertEquals(LauncherGridTargets.SCHEMA_SIZE, menu.values.size)
                 val migration = LauncherGridApplyTargets.resolve(loader, apk)
                 assertSame(migration.taskConstructor.declaringClass, migration.completed.declaringClass)
-                assertEquals(3, migration.apply.parameterTypes.drop(1).size)
+                assertLauncherGridMigrationSignature(migration)
             }
             check("recents memory") {
                 assertEquals(java.lang.Boolean.TYPE, LauncherMemoryTargets.resolve(loader, apk).detail.type)
