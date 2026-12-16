@@ -1,38 +1,17 @@
 package com.mi.onextbox.notipanel
 
-import java.io.OutputStreamWriter
-import java.util.concurrent.Executors
+import com.topjohnwu.superuser.Shell
 
-/** su 셸 하나를 계속 열어두고 명령을 바로 보내는 도우미 (매번 su 새로 띄우는 지연 제거) */
+/**
+ * 알림 패널의 루트 명령 도우미. 앱 전체가 쓰는 libsu 메인 셸(이미 열려 있는 su 하나)을 같이 써서
+ * su 프로세스를 따로 하나 더 띄워두지 않는다. 명령은 비동기로 보내고 결과는 기다리지 않는다.
+ */
 object RootShell {
-    private val exec = Executors.newSingleThreadExecutor()
-    private var proc: Process? = null
-    private var out: OutputStreamWriter? = null
-
-    private fun ensure(): Boolean {
-        val p = proc
-        if (p != null && runCatching { p.exitValue() }.isFailure) return true   // 아직 살아있음
-        return runCatching {
-            val np = ProcessBuilder("su").redirectErrorStream(true).start()
-            // 출력은 버림
-            Thread { runCatching { np.inputStream.copyTo(java.io.OutputStream.nullOutputStream()) } }
-                .apply { isDaemon = true }.start()
-            proc = np
-            out = OutputStreamWriter(np.outputStream)
-            true
-        }.getOrDefault(false)
-    }
-
-    /** 명령 보내고, 끝나면 done 호출 */
+    /** 명령 보내고, 끝나면 done 호출 (메인 스레드) */
     fun run(cmd: String, done: () -> Unit = {}) {
-        exec.execute {
-            if (ensure()) {
-                runCatching {
-                    out!!.write("$cmd\n")
-                    out!!.flush()
-                }.onFailure { proc = null }
-            }
-            done()
-        }
+        Shell.cmd(cmd).submit { done() }
     }
+
+    /** 미리 띄워두기: 첫 터치 전달 때 su 시작 지연이 없도록 메인 셸을 연다 */
+    fun warmUp() = Shell.getShell { }
 }

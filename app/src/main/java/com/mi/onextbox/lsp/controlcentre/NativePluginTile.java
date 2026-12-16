@@ -934,6 +934,18 @@ final class NativePluginTile implements TileSource {
             stockTranslationX = nativeView.getTranslationX();
             stockTranslationY = nativeView.getTranslationY();
             addView(nativeView, new FrameLayout.LayoutParams(-1, -1));
+            if (!sizeOwner && LIVE_HOST.get(plugin) instanceof Host shown && shown != this
+                    && shown.isAttachedToWindow() && shown.sizeOwner && shown.tile != null) {
+                // This card is on a panel that is not shown. setListening(true) would rebuild the plug-in's single
+                // live panel here (onCreateView) and take it from the card on screen, which then rebuilt it again
+                // when it took it back: the card on screen went blank for a moment after every tile was added
+                // (log 12-16 13:11:40). The holder only notes that it listens; claimSize() moves the live panel
+                // here once this panel is the one shown.
+                java.lang.reflect.Field listening = ControlCentreModule.field(api.holder(), "isListening");
+                listening.setBoolean(owner, true);
+                RailPanel.trace("My Devices: card on a hidden panel mounted; live panel stays on the card on screen");
+                return;
+            }
             local.listen().invoke(owner, true);
             // setListening(true) built the plug-in's live panel in this card (onCreateView).
             LIVE_HOST.put(plugin, this);
@@ -954,7 +966,10 @@ final class NativePluginTile implements TileSource {
             if (live) LIVE_HOST.remove(plugin);
             if (local != null) {
                 try {
-                    if (owner != null) local.listen().invoke(owner, false);
+                    // setListening(false) also pauses the plug-in itself; a card without the live panel would pause
+                    // the panel of the card on screen, so it only notes that it stopped listening.
+                    if (owner != null && live) local.listen().invoke(owner, false);
+                    else if (owner != null) ControlCentreModule.field(api.holder(), "isListening").setBoolean(owner, false);
                     // Only drop the host ability when this card held the live panel; otherwise it belongs to the
                     // card on screen and clearing it breaks that card.
                     if (live) local.inject().invoke(plugin, new Object[]{null});

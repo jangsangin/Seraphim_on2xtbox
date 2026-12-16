@@ -371,7 +371,10 @@ internal class OosLspModuleEntry(private val module: XposedModule) : XposedModul
             FileManagerCardRules.PACKAGE_NAME -> com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("FileManagerHooker.hook") { FileManagerHooker.hook(classLoader, target.sourceDir) }
 
             "com.oplus.securitypermission" -> com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("SecurityPermissionHooker.hook") { SecurityPermissionHooker.hook(classLoader) }
-            AppLockDelaySettings.PACKAGE -> com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("AppLockDelayMenuHooker.hook") { AppLockDelayMenuHooker.hook(classLoader) }
+            AppLockDelaySettings.PACKAGE -> {
+                com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("AppLockDelayMenuHooker.hook") { AppLockDelayMenuHooker.hook(classLoader) }
+                com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("SafeCenterAccessibilityGuardHooker.hook") { SafeCenterAccessibilityGuardHooker.hook(classLoader) }
+            }
 
             PhoneManagerSettings.PACKAGE_NAME -> {
                 com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("PhoneManagerCountdownHooker.hook") { PhoneManagerCountdownHooker.hook(classLoader, target.sourceDir) }
