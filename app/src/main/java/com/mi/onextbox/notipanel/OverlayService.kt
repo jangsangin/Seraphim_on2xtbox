@@ -158,7 +158,12 @@ class OverlayService : Service() {
         updateWatcher()
         rebuildBar()
         handler.postDelayed(sampler, 800)
+        RootShell.warmUp()
         HeadsUp.restore(this)
+        // 재부팅 뒤 꺼진 접근성을 다시 켬: 보안 설정 쓰기 권한이 있으면 직접, 없으면 루트로
+        if (A11yService.instance == null && !A11yService.isEnabledInSettings(this)) {
+            if (!PermissionFixer.restoreNoRoot(this)) PermissionFixer.restore(this)
+        }
         // 재부팅 직후엔 접근성 서비스가 늦게 연결되므로 바로 경고하지 않고 기다렸다가,
         // 설정에서도 꺼져 있을 때만 경고
         handler.postDelayed({
