@@ -205,12 +205,16 @@ final class TileGrid extends ViewGroup {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        cornerObserver = getViewTreeObserver();
+        cornerObserver.addOnPreDrawListener(cornerGuard);
         getContext().getContentResolver().registerContentObserver(
                 Settings.System.getUriFor(SYSTEM_STROKE), false, folderStrokeObserver);
         updateFolderStrokeSetting();
     }
 
     @Override protected void onDetachedFromWindow() {
+        if (cornerObserver != null && cornerObserver.isAlive()) cornerObserver.removeOnPreDrawListener(cornerGuard);
+        cornerObserver = null;
         getContext().getContentResolver().unregisterContentObserver(folderStrokeObserver);
         super.onDetachedFromWindow();
     }
@@ -563,6 +567,27 @@ final class TileGrid extends ViewGroup {
         float fraction = appearance.radiusFraction(span);
         return fraction < 0 ? -1 : Math.min(width, height) * .5f * fraction;
     }
+
+    /**
+     * The corner of the plain tiles (the 1x1 setting) for a tile row of this height, or -1 when it is not set.
+     * Folders and the tiles in them take this one radius, so they match the tiles around them at every size.
+     */
+    private float tileRadius(float rowHeight) {
+        float fraction = appearance.radiusFraction(TileLayout.Span.SMALL);
+        return fraction < 0 ? -1 : rowHeight * .5f * fraction;
+    }
+
+    private float folderRadius(int width, int height) {
+        float radius = tileRadius(unit);
+        return radius < 0 ? configuredRadius(TileLayout.Span.LARGE, width, height)
+                : Math.min(radius, Math.min(width, height) / 2f);
+    }
+
+    private final android.view.ViewTreeObserver.OnPreDrawListener cornerGuard = () -> {
+        for (TileView view : tiles.values()) view.keepCorners();
+        return true;
+    };
+    private android.view.ViewTreeObserver cornerObserver;
 
     /** The icon size setting scales the glyph inside a compact stock tile, never its material. */
     private void applyCompactIconScale(View icon, View renderer) {
@@ -1778,7 +1803,8 @@ final class TileGrid extends ViewGroup {
             float widthProgress = Math.max(0, Math.min(1, (w - side) / pitch));
             float heightProgress = Math.max(0, Math.min(1, (h - side) / pitch));
             float corner = Math.min(w, h) * (.5f - .28f * Math.min(widthProgress, heightProgress));
-            float requested = configuredRadius(span, Math.round(w), Math.round(h));
+            float requested = tileRadius(side);
+            if (requested < 0) requested = configuredRadius(span, Math.round(w), Math.round(h));
             if (requested >= 0) corner = requested;
             handle.followCorner(Math.max(dp(2), corner));
         }
@@ -2024,7 +2050,9 @@ final class TileGrid extends ViewGroup {
             backdrop.layout(x, y, x + w, y + h);
             backdrop.setAlpha(drop != null && !draggedOut ? .28f : 1);
             float closedSide = Math.max(1, Math.min(anchor.width(), anchor.height()));
-            float requested = configuredRadius(TileLayout.Span.LARGE, w, h);
+            float requested = folderRadius(w, h);
+            // The opened card is far larger than a tile: its corner opens up a little around the tiles inside.
+            if (tileRadius(unit) >= 0) requested = Math.min(requested * (1 + .4f * fraction), Math.min(w, h) / 2f);
             backdropRadius = requested >= 0 ? requested : closedRadius * Math.min(w, h) / closedSide;
             if (surface != null) {
                 preview.nativeTile.cornerRadius(surface, requested, backdropRadius, true);
@@ -2088,7 +2116,8 @@ final class TileGrid extends ViewGroup {
                 getLocationOnScreen(origin);
                 float x = location[0] - origin[0] + cellLeft(drop), y = location[1] - origin[1] + cellTop(drop);
                 scrim.setColor(0x78b7ddfa);
-                canvas.drawRoundRect(x, y, x + unit, y + unit, unit / 2f, unit / 2f, scrim);
+                float corner = tileRadius(unit) < 0 ? unit / 2f : tileRadius(unit);
+                canvas.drawRoundRect(x, y, x + unit, y + unit, corner, corner, scrim);
             }
         }
 
@@ -2673,13 +2702,28 @@ final class TileGrid extends ViewGroup {
 
         private void applyAppearance() {
             if (surface != null && surface.getParent() != this) return;
-            float requested = configuredRadius(TileLayout.Span.LARGE, getWidth(), getHeight());
+            // Folders follow the plain tiles' corner (1x1 setting) when it is set.
+            float requested = folderRadius(getWidth(), getHeight());
             radius = requested >= 0 ? requested : Math.min(getWidth(), getHeight()) * .225f;
             if (surface != null) {
                 radius = nativeTile.cornerRadius(surface, requested, radius, true);
                 surface.invalidate();
             }
             invalidate();
+        }
+
+        /** Puts the corners back on the thumbnails after a stock tile update rebuilt their outline. */
+        void keepCorners() {
+            if (appearance.radiusFraction(TileLayout.Span.SMALL) < 0) return;
+            for (Thumbnail thumbnail : thumbnails.values()) {
+                if (thumbnail.tile().cornerLost(thumbnail.view())) shapeThumbnail(thumbnail);
+            }
+        }
+
+        private void shapeThumbnail(Thumbnail thumbnail) {
+            int size = thumbnail.view().getWidth();
+            thumbnail.tile().cornerRadius(thumbnail.view(), configuredRadius(TileLayout.Span.SMALL, size, size),
+                    size / 2f, false);
         }
 
         @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
@@ -2702,8 +2746,7 @@ final class TileGrid extends ViewGroup {
                 float scale = miniBounds.width() / Math.max(1, tileSize);
                 view.setScaleX(scale);
                 view.setScaleY(scale);
-                float compactRadius = configuredRadius(TileLayout.Span.SMALL, tileSize, tileSize);
-                thumbnail.tile().cornerRadius(view, compactRadius, tileSize / 2f, false);
+                shapeThumbnail(thumbnail);
                 applyCompactIconScale(thumbnail.tile().resizeContent(view), view);
             }
             if (creation != null) renderCreation(creationProgress);
@@ -4518,6 +4561,49 @@ final class TileGrid extends ViewGroup {
 
         @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
             super.onLayout(changed, left, top, right, bottom);
+            applyTileCorners();
+        }
+
+        /**
+         * Before every draw: a stock tile rebuilds its outline (as a circle or a capsule) on its own updates, which
+         * can come after our last layout. A 4x1 tile went back to a capsule that way as soon as a resize ended.
+         */
+        void keepCorners() {
+            if (!isAttachedToWindow() || getWidth() <= 0) return;
+            if (nativeView instanceof FolderPreview preview) {
+                preview.keepCorners();
+                return;
+            }
+            if (source instanceof NativeWidgets.Media media && nativeView != null) {
+                if (appearance.radiusFraction(TileLayout.Span.SMALL) >= 0 && media.cornerLost(nativeView)) {
+                    applyTileCorners();
+                }
+                return;
+            }
+            if (!(source instanceof NativeTile tile)) return;
+            boolean lost = false;
+            for (int i = 0; i < renderers.length && !lost; i++) {
+                lost = renderers[i] != null && rendererFraction(TileLayout.SIZES.get(i)) >= 0
+                        && tile.cornerLost(renderers[i]);
+            }
+            if (lost) applyTileCorners();
+            for (int i = 1; i < renderers.length; i++) {
+                tile.iconCorner(renderers[i], appearance.radiusFraction(TileLayout.Span.SMALL));
+            }
+        }
+
+        /** The corner setting of one renderer; every tile in an open folder follows the plain tiles. */
+        private float rendererFraction(TileLayout.Span span) {
+            float small = appearance.radiusFraction(TileLayout.Span.SMALL);
+            return inFolderPanel && small >= 0 ? small : appearance.radiusFraction(span);
+        }
+
+        private float rendererRadius(TileLayout.Span span, int width, int height) {
+            if (!inFolderPanel || tileRadius(1) < 0) return configuredRadius(span, width, height);
+            return tileRadius((height - (span.rows() - 1) * dp(10)) / (float) span.rows());
+        }
+
+        private void applyTileCorners() {
             float widthProgress = clampedProgress((getWidth() - unit) / (float) pitch());
             int bodyHeight = material.getHeight();
             float heightProgress = clampedProgress((bodyHeight - unit) / (float) pitch());
@@ -4527,13 +4613,20 @@ final class TileGrid extends ViewGroup {
             // corner at 2x2. It moves with the finger while resizing.
             final float shapeCorner = corner;
             TileLayout.Span current = this == gesture && resizing ? snap : renderedSpan;
-            float requested = configuredRadius(current, getWidth(), bodyHeight);
+            // The media card, like a folder, takes the plain tiles' corner.
+            float requested = source instanceof FolderSource || source instanceof NativeWidgets.Media
+                    ? folderRadius(getWidth(), bodyHeight)
+                    : current == null ? -1 : rendererRadius(current, getWidth(), bodyHeight);
             if (source instanceof NativeTile tile) {
                 for (int i = 0; i < renderers.length; i++) {
                     View renderer = renderers[i];
                     if (renderer == null) continue;
                     TileLayout.Span span = TileLayout.SIZES.get(i);
-                    float radius = configuredRadius(span, getWidth(), bodyHeight);
+                    // The 1x1 renderer that a folder member folds into (and a resize grows from) is smaller than the
+                    // tile around it: with the tile's size a 2x2 member got twice the radius and folded as a circle.
+                    boolean ownSize = i == 0 && renderer.getWidth() > 0 && renderer.getHeight() > 0;
+                    float radius = rendererRadius(span, ownSize ? renderer.getWidth() : getWidth(),
+                            ownSize ? renderer.getHeight() : bodyHeight);
                     float applied = tile.cornerRadius(renderer, radius, corner, span.equals(TileLayout.Span.LARGE));
                     if (renderer == nativeView) corner = applied;
                 }
@@ -4553,6 +4646,8 @@ final class TileGrid extends ViewGroup {
                 float fraction = appearance.radiusFraction(current);
                 slider.setRadius(nativeView, requested, current.equals(TileLayout.Span.TALL)
                         && fraction >= 0 && fraction < 1);
+            } else if (source instanceof NativePluginTile plugin && nativeView != null) {
+                plugin.setCornerFraction(nativeView, appearance.radiusFraction(current), gap);
             }
             if (requested >= 0) corner = requested;
             grip.followCorner(Math.max(dp(2), corner));

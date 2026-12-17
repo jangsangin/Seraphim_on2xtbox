@@ -1269,6 +1269,15 @@ final class NativeWidgets {
             ((MediaTileLayout) view).setSpan(span);
         }
 
+        boolean cornerLost(View view) {
+            if (api.mediaBackground == null || templates.outline == null) return false;
+            try {
+                return view instanceof MediaTileLayout media && media.cornerLost(templates.outline, api.mediaBackground);
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                return false;
+            }
+        }
+
         float cornerRadius(View view, float requested, float fallback) {
             if (api.mediaBackground == null || templates.outline == null) return fallback;
             try {
