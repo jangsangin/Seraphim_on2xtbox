@@ -144,6 +144,7 @@ public final class ControlCentreModule {
             installRecommendedCatalog(api, hooks);
             installCatalogOverflow(api, hooks);
             installPluginEditing(api, hooks);
+            DeviceCardCorners.install(this, loader, hooks);
             hooks.add(hook(attach).intercept(chain -> {
                 Object result = chain.proceed();
                 ensureSession(api, chain.getThisObject());
