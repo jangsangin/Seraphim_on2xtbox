@@ -157,11 +157,13 @@ say ""
 
 # 설정 파일과 앱 데이터 (읽기만, 복사)
 APPDATA=/data/data/$PKG
+[ -d "$APPDATA/shared_prefs" ] || APPDATA=/data/user/0/$PKG
 cp "$APPDATA/shared_prefs/"*.xml "$OUTDIR/state/" 2>/dev/null
 for db in app_errors.db app_errors.db-wal app_errors.db-shm; do
     [ -f "$APPDATA/databases/$db" ] && cp "$APPDATA/databases/$db" "$OUTDIR/state/"
 done
-ls -la "$APPDATA/shared_prefs" "$APPDATA/databases" "$APPDATA/files" > "$OUTDIR/state/appdata-ls.txt" 2>&1
+ls -la "$APPDATA/shared_prefs" "$APPDATA/databases" "$APPDATA/files" /data/user_de/0/$PKG > "$OUTDIR/state/appdata-ls.txt" 2>&1
+cp /data/user_de/0/$PKG/shared_prefs/*.xml "$OUTDIR/state/" 2>/dev/null
 
 # 안전 모드 상태
 {
@@ -210,7 +212,8 @@ if wake_and_wait_unlock; then
     s_cc() {
         cmd statusbar expand-settings; sleep 2.5; shot control-centre
         # 오른쪽 가장자리 레일을 누른 채로 아래로 끌어 패널 전환 애니메이션 확인
-        rx=$((W - W / 30)); y0=$((H * 35 / 100)); y1=$((H * 45 / 100)); y2=$((H * 55 / 100))
+        # 레일 아이콘 위치(PLK110 실측): x≈96%, y≈50%(하트)~63%(+)
+        rx=$((W * 96 / 100)); y0=$((H * 50 / 100)); y1=$((H * 54 / 100)); y2=$((H * 59 / 100))
         if input motionevent DOWN $rx $y0 >/dev/null 2>&1; then
             sleep 0.4
             input motionevent MOVE $rx $y1; sleep 0.5; shot cc-rail-scrub-1
