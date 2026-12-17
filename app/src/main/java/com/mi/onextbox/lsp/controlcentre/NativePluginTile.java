@@ -37,6 +37,15 @@ final class NativePluginTile implements TileSource {
      * stale 4x1 layout cut off square, and the extra panel's card showed small, then grew (리노, 12-09).
      */
     private static final java.util.Map<Object, Object> LIVE_HOST = new WeakHashMap<>();
+    /**
+     * Whether the plug-in shows only its "add device" entrance (no device yet), last seen. With no device the stock
+     * plug-in draws two different cards: a text card ("내 기기 / 탭하여 추가", RectangleEntranceCardView) at 2x1 and the
+     * multi-device card (ring + earbuds/tablet/watch glyphs, NoDeviceEntranceCardView) at 4x1. Every resize between
+     * them rebuilt the panel into the other card, so the tile changed shape and its icons flipped back and forth
+     * (리노, 12-17 video). 리노 wants the multi-device card at every size: a 2x1 entrance keeps the 4x1 card, laid
+     * out at the 2x1 width. Kept per plug-in so the next panel opens on the right card without a rebuild.
+     */
+    private static final java.util.Map<Object, Boolean> ENTRANCE_ONLY = new WeakHashMap<>();
 
     /**
      * The stock My Devices entrance card (no device yet) decides its tap from its subtitle: the "add device"
@@ -677,7 +686,9 @@ final class NativePluginTile implements TileSource {
                 float scale = previewScale;
                 // The card keeps one fixed layout (the widest size) and only the capsule opening
                 // changes: icons and text stay where they are and are revealed or hidden.
-                int fixedWidth = Math.max(width, previewFixedWidth);
+                // The multi-device entrance card is laid out at the live width instead (onLayout fits it), so it
+                // narrows and widens with the finger exactly as it looks once dropped at 2x1 or 4x1.
+                int fixedWidth = squeezedEntrance() ? width : Math.max(width, previewFixedWidth);
                 int nativeW = Math.max(1, Math.round((fixedWidth - 2 * previewOffsetX) / scale));
                 int nativeH = Math.max(1, Math.round((height - 2 * previewOffsetY) / scale));
                 if (tile.getMeasuredWidth() != nativeW || tile.getMeasuredHeight() != nativeH) {
@@ -708,6 +719,9 @@ final class NativePluginTile implements TileSource {
                         // The mounted contents still provide a fallback for a missing metrics contract.
                     }
                 }
+                // A 2x1 card showing the 4x1 entrance card: the stock row is still 4x1 wide until onLayout fits the
+                // card, and widening to it would scale the whole card down to half its height.
+                boolean squeezed = squeezedEntrance();
                 if (tile instanceof ViewGroup container) {
                     for (int i = 0; i < container.getChildCount(); i++) {
                         View child = container.getChildAt(i);
@@ -717,7 +731,7 @@ final class NativePluginTile implements TileSource {
                             childWidth += Math.max(0, margins.leftMargin) + Math.max(0, margins.rightMargin);
                             childHeight += Math.max(0, margins.topMargin) + Math.max(0, margins.bottomMargin);
                         }
-                        nativeWidth = Math.max(nativeWidth, childWidth);
+                        if (!squeezed) nativeWidth = Math.max(nativeWidth, childWidth);
                         nativeHeight = Math.max(nativeHeight, childHeight);
                     }
             }
@@ -742,10 +756,20 @@ final class NativePluginTile implements TileSource {
 
         @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
             super.onLayout(changed, left, top, right, bottom);
-            // Do not cache stale stock-card geometry during an active resize.
-            if (resizePreview != null) return;
             CardMetrics metrics = api.cardMetrics();
+            if (resizePreview != null) {
+                // Do not cache stale stock-card geometry during an active resize; only keep the entrance card fitted.
+                if (tile != null && owner != null && metrics != null && squeezedEntrance()) {
+                    try {
+                        if (metrics.card().invoke(owner, 0) instanceof View child) fitCard(child);
+                    } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                        // The card keeps its stock width for this frame.
+                    }
+                }
+                return;
+            }
             if (tile == null || owner == null || metrics == null) return;
+            readEntranceState();
             try {
                 Object result = metrics.card().invoke(owner, 0);
                 if (!(result instanceof View child)) return;
@@ -758,8 +782,10 @@ final class NativePluginTile implements TileSource {
                 }
                 if (current != tile) return;
                 int viewportWidth = getWidth();
-                boolean wider = measuredRight > tile.getMeasuredWidth() && measuredRight < viewportWidth * 2;
-                if (measuredRight >= viewportWidth * 2 && tile.getMeasuredWidth() > 0) {
+                boolean squeezed = squeezedEntrance() && measuredRight > tile.getMeasuredWidth() + 1;
+                // A fitted entrance card must not widen the card again (that loops and halves it).
+                boolean wider = !squeezed && measuredRight > tile.getMeasuredWidth() && measuredRight < viewportWidth * 2;
+                if ((measuredRight >= viewportWidth * 2 || squeezed) && tile.getMeasuredWidth() > 0) {
                     // In an extra panel the stock capsule is now and then laid out at the 4x1 width (1015 px in a
                     // 483 px card, LSPosed log 12-14) and was cut square at the card's right end. Lay the stock
                     // capsule out again at its card's width, keeping its own side inset, so it keeps its own
@@ -773,7 +799,8 @@ final class NativePluginTile implements TileSource {
                     child.layout(child.getLeft(), child.getTop(), child.getLeft() + fitted, child.getBottom());
                     measuredRight = inset + fitted;
                     String fit = "My Devices: stock capsule laid out to " + stockRight + " px in a "
-                            + tile.getMeasuredWidth() + " px card; fitted to " + fitted;
+                            + tile.getMeasuredWidth() + " px card; fitted to " + fitted
+                            + (squeezed ? " (multi-device entrance kept at 2x1)" : "");
                     if (!fit.equals(lastFit)) {
                         lastFit = fit;
                         RailPanel.trace(fit);
@@ -800,11 +827,59 @@ final class NativePluginTile implements TileSource {
             }
         }
 
+        /** Lays the stock capsule out again at the card's width, keeping its own side inset (preview frames). */
+        private void fitCard(View child) {
+            int x = 0;
+            View current = child;
+            while (current != tile && current.getParent() instanceof View parent) {
+                x += Math.round(current.getX());
+                current = parent;
+            }
+            if (current != tile || child.getHeight() <= 0) return;
+            int fitted = Math.max(1, tile.getMeasuredWidth() - 2 * Math.max(0, x));
+            if (Math.abs(child.getWidth() - fitted) <= 1) return;
+            child.measure(MeasureSpec.makeMeasureSpec(fitted, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(child.getHeight(), MeasureSpec.EXACTLY));
+            child.layout(child.getLeft(), child.getTop(), child.getLeft() + fitted, child.getBottom());
+        }
+
         private void syncSize() {
-            if (tile == null || requestedSize.equals(appliedSize) || api.sizing() == null) return;
-            applySize(requestedSize);
+            if (tile == null || api.sizing() == null) return;
+            TileLayout.Span wanted = pluginSize(requestedSize);
+            if (wanted.equals(appliedSize)) return;
+            applySize(wanted);
             actualCardRight = actualCardBottom = 0;
             requestLayout();
+        }
+
+        /** The size the plug-in itself is given for a card of {@code size} in the grid. */
+        private TileLayout.Span pluginSize(TileLayout.Span size) {
+            return TileLayout.Span.WIDE.equals(size) && Boolean.TRUE.equals(ENTRANCE_ONLY.get(plugin))
+                    ? TileLayout.Span.FULL_WIDE : size;
+        }
+
+        /** A 2x1 card that shows the plug-in's 4x1 multi-device entrance card in its own width. */
+        private boolean squeezedEntrance() {
+            return TileLayout.Span.FULL_WIDE.equals(appliedSize) && Boolean.TRUE.equals(ENTRANCE_ONLY.get(plugin))
+                    && (resizePreview != null || TileLayout.Span.WIDE.equals(requestedSize));
+        }
+
+        /** Notes whether the stock panel shows only its entrance card and switches the plug-in size if that changed. */
+        private void readEntranceState() {
+            if (!(tile instanceof ViewGroup) || api.sizing() == null) return;
+            java.util.List<View> cards = new java.util.ArrayList<>(4);
+            DeviceCardCorners.find(tile, cards);
+            if (cards.isEmpty()) return;
+            String first = cards.get(0).getClass().getSimpleName();
+            boolean entrance = cards.size() == 1 && ("NoDeviceEntranceCardView".equals(first)
+                    || "RectangleEntranceCardView".equals(first));
+            Boolean before = ENTRANCE_ONLY.put(plugin, entrance);
+            if (before != null && before.booleanValue() == entrance) return;
+            RailPanel.trace("My Devices: " + (entrance ? "entrance only (" + first + "), 2x1 keeps the multi-device card"
+                    : "device cards shown (" + cards.size() + "), plug-in follows the card size"));
+            // Only the card holding the plug-in's live panel changes the plug-in's size.
+            Object live = LIVE_HOST.get(plugin);
+            if (live == null || live == this) post(this::syncSize);
         }
 
         /** Another card of the same plug-in changed its size: give it this card's size back. */
@@ -814,17 +889,19 @@ final class NativePluginTile implements TileSource {
                 if (takeLivePanel()) {
                     RailPanel.trace("My Devices: live panel moved to the card on screen"
                             + ", size " + requestedSize.columns() + "x" + requestedSize.rows());
-                    applySize(requestedSize);
+                    applySize(pluginSize(requestedSize));
                     actualCardRight = actualCardBottom = 0;
                     requestLayout();
                     return;
                 }
             }
             TileLayout.Span current = PLUGIN_SIZES.get(plugin);
-            if (current == null || current.equals(requestedSize)) return;
+            TileLayout.Span wanted = pluginSize(requestedSize);
+            if (current == null || current.equals(wanted)) return;
             RailPanel.trace("My Devices: size " + current.columns() + "x" + current.rows() + " back to "
-                    + requestedSize.columns() + "x" + requestedSize.rows());
-            applySize(requestedSize);
+                    + wanted.columns() + "x" + wanted.rows() + " (card " + requestedSize.columns() + "x"
+                    + requestedSize.rows() + ")");
+            applySize(wanted);
             actualCardRight = actualCardBottom = 0;
             requestLayout();
         }
