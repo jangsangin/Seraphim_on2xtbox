@@ -75,7 +75,8 @@ svc power stayon true >/dev/null 2>&1
 # ---- 도우미 -------------------------------------------------------------
 pid_of() { pidof "$1" 2>/dev/null | tr ' ' '\n' | head -1; }
 
-WATCH="com.android.systemui com.android.launcher com.android.phone com.android.settings system_server"
+# 설정 앱은 백그라운드에서 시스템이 정리(cch)하는 일이 잦아 감시 대상에서 뺌 (12-18 오탐)
+WATCH="com.android.systemui com.android.launcher com.android.phone system_server"
 snapshot_pids() {
     for p in $WATCH; do echo "$p=$(pid_of $p)"; done
 }
