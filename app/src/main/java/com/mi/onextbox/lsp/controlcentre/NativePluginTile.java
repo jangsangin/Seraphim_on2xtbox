@@ -37,15 +37,6 @@ final class NativePluginTile implements TileSource {
      * stale 4x1 layout cut off square, and the extra panel's card showed small, then grew (리노, 12-09).
      */
     private static final java.util.Map<Object, Object> LIVE_HOST = new WeakHashMap<>();
-    /**
-     * Whether the plug-in shows only its "add device" entrance (no device yet), last seen. With no device the stock
-     * plug-in draws two different cards: a text card ("내 기기 / 탭하여 추가", RectangleEntranceCardView) at 2x1 and the
-     * multi-device card (ring + earbuds/tablet/watch glyphs, NoDeviceEntranceCardView) at 4x1. Every resize between
-     * them rebuilt the panel into the other card, so the tile changed shape and its icons flipped back and forth
-     * (리노, 12-17 video). 리노 wants the multi-device card at every size: a 2x1 entrance keeps the 4x1 card, laid
-     * out at the 2x1 width. Kept per plug-in so the next panel opens on the right card without a rebuild.
-     */
-    private static final java.util.Map<Object, Boolean> ENTRANCE_ONLY = new WeakHashMap<>();
 
     /**
      * The stock My Devices entrance card (no device yet) decides its tap from its subtitle: the "add device"
@@ -481,7 +472,10 @@ final class NativePluginTile implements TileSource {
         // Unknown until the first mount: the stock plug-in may still hold another size (for example a
         // 4x1 layout from before), so the requested size is always applied once when it is mounted.
         private TileLayout.Span appliedSize;
-        private boolean textCardRetried;
+        // Dragging a 2x1 text card ("내 기기 / 탭하여 추가"): it is laid out at the live width and keeps its own card
+        // until the finger lifts, instead of being rebuilt into the 4x1 card at the start of the drag.
+        private boolean previewTextCard;
+        private final Set<View> subtitleChecked = Collections.newSetFromMap(new WeakHashMap<>());
 
         Host(TileLayout.Span size) {
             super(context);
@@ -519,16 +513,17 @@ final class NativePluginTile implements TileSource {
             // Always lay the card out with its widest (4x1) design while dragging. Previously a
             // 2x1 card was stretched with its 2x1 layout and could vanish until release, while a
             // 4x1 card dragged smaller stayed visible.
-            if (api.sizing() != null && !TileLayout.Span.FULL_WIDE.equals(appliedSize)) {
+            previewTextCard = TileLayout.Span.WIDE.equals(appliedSize) && textCardShown();
+            if (api.sizing() != null && !TileLayout.Span.FULL_WIDE.equals(appliedSize) && !previewTextCard) {
                 beginFadeGuard();
                 applySize(TileLayout.Span.FULL_WIDE);
                 actualCardRight = actualCardBottom = 0;
                 keepOpaque(400);
             }
             resizePreview = new ResizePreview(originalWidth, destinationWidth);
-            // The multi-device entrance card is laid out at the live width and rounds its own corners (with the
-            // corner setting). Clipping it again with the card's capsule and drawing a second rim changed the corner
-            // shape while dragging (리노, 12-17 21:08).
+            // The text card is laid out at the live width and rounds its own corners (with the corner setting).
+            // Clipping it again with the card's capsule and drawing a second rim changed the corner shape while
+            // dragging (리노, 12-17 21:08).
             setClipToOutline(!squeezedEntrance());
             invalidateOutline();
             requestLayout();
@@ -690,8 +685,8 @@ final class NativePluginTile implements TileSource {
                 float scale = previewScale;
                 // The card keeps one fixed layout (the widest size) and only the capsule opening
                 // changes: icons and text stay where they are and are revealed or hidden.
-                // The multi-device entrance card is laid out at the live width instead (onLayout fits it), so it
-                // narrows and widens with the finger exactly as it looks once dropped at 2x1 or 4x1.
+                // The 2x1 text card is laid out at the live width instead (onLayout fits it): it only grows, its
+                // text stays whole, and the plug-in builds the 4x1 card once when the finger lifts.
                 int fixedWidth = squeezedEntrance() ? width : Math.max(width, previewFixedWidth);
                 int nativeW = Math.max(1, Math.round((fixedWidth - 2 * previewOffsetX) / scale));
                 int nativeH = Math.max(1, Math.round((height - 2 * previewOffsetY) / scale));
@@ -856,61 +851,62 @@ final class NativePluginTile implements TileSource {
             requestLayout();
         }
 
-        /** The size the plug-in itself is given for a card of {@code size} in the grid. */
+        /** The size the plug-in itself is given for a card of {@code size} in the grid: the stock size (리노 12-17 22:17). */
         private TileLayout.Span pluginSize(TileLayout.Span size) {
-            return TileLayout.Span.WIDE.equals(size) && Boolean.TRUE.equals(ENTRANCE_ONLY.get(plugin))
-                    ? TileLayout.Span.FULL_WIDE : size;
+            return size;
         }
 
-        /** A 2x1 card that shows the plug-in's 4x1 multi-device entrance card in its own width. */
+        /** A 2x1 text card being dragged: laid out at the live width, never clipped by the card's capsule. */
         private boolean squeezedEntrance() {
-            return TileLayout.Span.FULL_WIDE.equals(appliedSize) && Boolean.TRUE.equals(ENTRANCE_ONLY.get(plugin))
-                    && (resizePreview != null || TileLayout.Span.WIDE.equals(requestedSize));
+            return resizePreview != null && previewTextCard;
         }
 
-        /** Notes whether the stock panel shows only its entrance card and switches the plug-in size if that changed. */
-        private void readEntranceState() {
-            if (!(tile instanceof ViewGroup) || api.sizing() == null) return;
+        /** The plug-in's cards that are on screen (it keeps one hidden 0x0 card of every type in the tree). */
+        private java.util.List<View> shownCards() {
             java.util.List<View> cards = new java.util.ArrayList<>(4);
+            if (tile == null) return cards;
             DeviceCardCorners.find(tile, cards);
-            // The plug-in keeps one card of every type in the tree, hidden and 0x0 (LSPosed log 12-17 21:03): those
-            // made PR 118 see "5 device cards" and never keep the multi-device card. Only cards on screen count.
             cards.removeIf(card -> card.getWidth() <= 0 || !shownIn(card, tile));
-            if (cards.isEmpty()) return;
-            // While the plug-in rebuilds its panel the old and the new entrance card are both in the tree for a moment
-            // (2x1 text card + 4x1 multi-device card). Counting cards called that "devices shown", gave the plug-in
-            // 2x1, then 4x1 again: the text card flashed in between (리노, 12-17 21:08 photos). Only a device card
-            // (or the small square entrance that comes with devices) means devices.
-            boolean entrance = true;
-            boolean textCardAlone = cards.size() == 1;
-            StringBuilder names = new StringBuilder();
-            for (View card : cards) {
+            return cards;
+        }
+
+        private boolean textCardShown() {
+            java.util.List<View> cards = shownCards();
+            return cards.size() == 1 && "RectangleEntranceCardView".equals(cards.get(0).getClass().getSimpleName());
+        }
+
+        /**
+         * The entrance card hides its "탭하여 추가" line when a posted width check runs before the card is laid out
+         * (width 0, right after the plug-in rebuilt it); the line then came back only with the next stock refresh, so the
+         * card showed "내 기기" alone first (리노, 12-17 photos). Once the card has its width, run the card's own refresh
+         * (g(): it posts the same check again) once per card.
+         */
+        private void readEntranceState() {
+            if (!(tile instanceof ViewGroup)) return;
+            for (View card : shownCards()) {
                 String name = card.getClass().getSimpleName();
-                names.append(names.length() == 0 ? "" : ", ").append(name);
-                entrance &= "NoDeviceEntranceCardView".equals(name) || "RectangleEntranceCardView".equals(name);
-                textCardAlone &= "RectangleEntranceCardView".equals(name);
-            }
-            Boolean before = ENTRANCE_ONLY.put(plugin, entrance);
-            if (before != null && before.booleanValue() == entrance) {
-                // The plug-in took its 2x1 size from somewhere else (stock holder bind): the text card is back alone
-                // although this card wants the multi-device card. Give the plug-in 4x1 again once.
-                if (entrance && textCardAlone && resizePreview == null
-                        && TileLayout.Span.FULL_WIDE.equals(pluginSize(requestedSize))
-                        && TileLayout.Span.FULL_WIDE.equals(appliedSize) && !textCardRetried) {
-                    textCardRetried = true;
-                    RailPanel.trace("My Devices: 2x1 text card came back, multi-device card again");
-                    appliedSize = null;
-                    post(this::syncSize);
-                } else if (!textCardAlone) {
-                    textCardRetried = false;
+                if (!"RectangleEntranceCardView".equals(name) && !"NoDeviceEntranceCardView".equals(name)) continue;
+                if (subtitleChecked.contains(card)) continue;
+                try {
+                    java.lang.reflect.Field field = card.getClass().getDeclaredField("r");
+                    field.setAccessible(true);
+                    if (!(field.get(card) instanceof View line) || line.getVisibility() == VISIBLE) continue;
+                    if (line.getWidth() <= 0 && line.getParent() instanceof View row && row.getWidth() <= 0) continue;
+                    subtitleChecked.add(card);
+                    RailPanel.trace("My Devices: " + name + " add-device line hidden after a rebuild; checking it again at "
+                            + card.getWidth() + " px");
+                    java.lang.reflect.Method refresh = card.getClass().getMethod("g");
+                    card.post(() -> {
+                        try {
+                            refresh.invoke(card);
+                        } catch (ReflectiveOperationException | RuntimeException failed) {
+                            RailPanel.trace("My Devices: add-device line check failed (" + failed + ")");
+                        }
+                    });
+                } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                    subtitleChecked.add(card);
                 }
-                return;
             }
-            RailPanel.trace("My Devices: " + (entrance ? "entrance only (" + names + "), 2x1 keeps the multi-device card"
-                    : "device cards shown (" + names + "), plug-in follows the card size"));
-            // Only the card holding the plug-in's live panel changes the plug-in's size.
-            Object live = LIVE_HOST.get(plugin);
-            if (live == null || live == this) post(this::syncSize);
         }
 
         private boolean shownIn(View view, View root) {
