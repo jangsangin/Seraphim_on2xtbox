@@ -108,6 +108,10 @@ internal object SettingsHomeEntryHooker {
             }
             return
         }
+        // Read the add-on main page (and wake the ONextBox process) now, so the tap opens it without waiting.
+        if (SettingsHomeEntrySettings.addonXposed()) runCatching {
+            (call(fragment, "getContext") as? Context)?.let(SettingsAddonHost::prefetch)
+        }.onFailure { HookLog.w(TAG, "Add-on prefetch not started", it) }
         if (existing != null) {
             val extras = call(existing, "getExtras") as Bundle
             if (extras.getInt(POSITION_META, -1) == options.position.value &&

@@ -99,4 +99,18 @@ class SettingsAddonContractTest {
         assertTrue(host.contains("HookLog.i(TAG, \"Seek bar widget: \$name\")"))
         assertTrue(mainFile("res/drawable/ic_settings_addon_reset.xml").isFile)
     }
+
+    @Test fun openingTheEntryDoesNotWaitForTheAppOrIconsOnTheMainThread() {
+        val host = source("lsp/SettingsAddonHost")
+        // The Settings home reads the main page in the background (also waking the ONextBox process).
+        assertTrue(source("lsp/SettingsHomeEntryHooker").contains("SettingsAddonHost::prefetch"))
+        assertTrue(host.substringAfter("fun prefetch(").substringBefore("private fun pageOf(").contains("worker.execute"))
+        assertTrue(host.contains("prefetched?.second"))
+        // PackageManager icon reads only on the icon worker; bind uses the cache or a blank placeholder.
+        val rowIcon = host.substringAfter("private fun rowIcon(").substringBefore("private fun iconSize(")
+        assertTrue(rowIcon.contains("iconWorker.execute"))
+        assertFalse(host.substringAfter("private fun bind(").substringBefore("private fun pickArtwork(").contains("getApplicationIcon"))
+        // Timing stays visible in the LSPosed log.
+        assertTrue(host.contains("HookLog.i(TAG, \"Add-on main prefetched"))
+    }
 }
