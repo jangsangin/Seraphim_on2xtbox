@@ -33,7 +33,8 @@ final class ShadeThemeHooks {
         volatile long restoreTilesUntil;
 
         ThemeState(SharedPreferences settings) {
-            theme = selectedTheme(settings);
+            theme = selectedTheme(settings,
+                    android.content.res.Resources.getSystem().getConfiguration().isNightModeActive());
         }
     }
 
@@ -246,7 +247,10 @@ final class ShadeThemeHooks {
             updateFromSystem = repositoryType.getMethod("onUiModeChanged");
             updateConfiguration = repositoryType.getMethod("onConfigChanged", Configuration.class);
             hooks.add(module.hook(updateFromSystem).intercept(chain -> {
-                PanelSettings.ShadeTheme theme = state.theme;
+                // The system dark mode changed (Settings or the dark mode tile): "system" follows it right away.
+                PanelSettings.ShadeTheme theme = selectedTheme(settings,
+                        android.content.res.Resources.getSystem().getConfiguration().isNightModeActive());
+                state.theme = theme;
                 if (theme == PanelSettings.ShadeTheme.SYSTEM) return chain.proceed();
                 try {
                     setNight.invoke(nightMode.get(chain.getThisObject()), theme == PanelSettings.ShadeTheme.DARK);
@@ -258,7 +262,7 @@ final class ShadeThemeHooks {
         }
 
         boolean refresh(Configuration configuration) {
-            PanelSettings.ShadeTheme theme = selectedTheme(settings);
+            PanelSettings.ShadeTheme theme = selectedTheme(settings, configuration.isNightModeActive());
             state.theme = theme;
             if (theme == applied) return false;
             if (SystemClock.uptimeMillis() < retryAt) return false;
@@ -441,10 +445,16 @@ final class ShadeThemeHooks {
         };
     }
 
-    private static PanelSettings.ShadeTheme selectedTheme(SharedPreferences settings) {
+    /**
+     * The theme to apply. ONextBox: "system" in dark mode applies the dark palette, so the tiles turn dark with the
+     * system dark mode (Settings or the dark mode tile); the stock ColorOS 17 glass tiles barely change on their own.
+     * In light mode "system" leaves the firmware palette alone.
+     */
+    private static PanelSettings.ShadeTheme selectedTheme(SharedPreferences settings, boolean systemNight) {
         try {
             if (settings.getBoolean(PanelSettings.ENABLED, false)) {
-                return PanelSettings.ShadeTheme.read(settings);
+                PanelSettings.ShadeTheme chosen = PanelSettings.ShadeTheme.read(settings);
+                return chosen == PanelSettings.ShadeTheme.SYSTEM && systemNight ? PanelSettings.ShadeTheme.DARK : chosen;
             }
         } catch (RuntimeException unavailable) {
             // Use the firmware theme if remote preferences are unavailable.
