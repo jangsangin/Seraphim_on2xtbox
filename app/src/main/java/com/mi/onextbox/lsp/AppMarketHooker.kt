@@ -26,10 +26,10 @@ internal object AppMarketHooker {
     private const val SWITCH_UI_MANAGER_CLASS =
         "com.heytap.mspsdk.regionv3.switcher.ui.manager.a"
     private const val EXTRA_TARGET_REGION = "targetRegion"
-    private val SPLASH_TRANSACTION_CLASSES = listOf("a.a.a.w4f", "a.a.a.zwe")
+    private val SPLASH_TRANSACTION_CLASSES = listOf("a.a.a.w4f", "a.a.a.zwe", "a.a.a.npf")
     private const val SPLASH_DTO_V4_CLASS =
         "com.heytap.cdo.splash.domain.dto.v4.SplashDtoV4"
-    private val CARD_DATA_PROCESSOR_CLASSES = listOf("a.a.a.wo2", "a.a.a.sl2", "a.a.a.tk2")
+    private val CARD_DATA_PROCESSOR_CLASSES = listOf("a.a.a.wo2", "a.a.a.sl2", "a.a.a.tk2", "a.a.a.xp2")
     private const val CARD_ADAPTER_PRESENTER_CLASS =
         "com.heytap.cdo.client.cards.page.base.adapter.CardAdapterPresenter"
     private const val CARD_API_ADAPTER_CLASS =
@@ -571,7 +571,7 @@ internal object AppMarketHooker {
         val targets = contentClass.declaredMethods.mapNotNull { method ->
             if (method.returnType != Void.TYPE) return@mapNotNull null
             val payload = method.parameterTypes.singleOrNull() ?: return@mapNotNull null
-            if (payload.name !in setOf("a.a.a.sn2", "a.a.a.tm2")) return@mapNotNull null
+            if (payload.name !in setOf("a.a.a.sn2", "a.a.a.tm2", "a.a.a.zr2")) return@mapNotNull null
             val getter = payload.declaredMethods.singleOrNull {
                 it.parameterCount == 0 && it.returnType == dtoClass
             } ?: return@mapNotNull null

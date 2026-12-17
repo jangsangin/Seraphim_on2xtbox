@@ -6,7 +6,7 @@ import java.lang.reflect.Modifier
 
 internal object MediaUnlockTargets {
     const val CAMERA_CONFIG = "com.oplus.camera.configure.CameraConfig"
-    const val SCHEMA = "media-eligibility-v5"
+    const val SCHEMA = "media-eligibility-v6"
     private const val GALLERY_FUNCTIONS = "com.oplus.gallery.basebiz.helper.function.FunctionSwitchManager"
 
     /** Only boolean readers; never existence checks, numeric values or native configuration writes. */
@@ -44,9 +44,10 @@ internal object MediaUnlockTargets {
     }
 
     fun gallery(dex: DexKitBridge, loader: ClassLoader): Map<String, Array<Method>> {
+        // The storage class is R8-renamed in every gallery build, so match by key string and accept any known owner.
         val config = dex.findMethod {
-            matcher { declaredClass = GalleryAiRetouchRules.STORAGE; usingStrings(GalleryAiRetouchRules.CONFIG_KEY) }
-        }.filter { it.isMethod }.mapNotNull { data ->
+            matcher { usingStrings(GalleryAiRetouchRules.CONFIG_KEY) }
+        }.filter { it.isMethod && it.className in GalleryAiRetouchRules.storageOwners }.mapNotNull { data ->
             runCatching { data.getMethodInstance(loader) }.getOrNull()
                 ?.takeIf(GalleryAiRetouchRules::configMethod)?.let { data to it }
         }.single()
