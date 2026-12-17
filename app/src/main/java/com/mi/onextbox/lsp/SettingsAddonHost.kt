@@ -168,8 +168,8 @@ internal object SettingsAddonHost {
     }
 
     /**
-     * Called when the Settings home shows the entry: wakes the ONextBox process and reads the main page (and its
-     * icons) on the worker, so opening the entry neither cold-starts the app nor decodes ~30 icons on the main thread.
+     * Called when the Settings home shows the entry: wakes the ONextBox process (for the sub pages) and reads the main
+     * page's icons on the worker, so opening the entry decodes no icons on the main thread.
      */
     fun prefetch(context: Context) {
         val now = android.os.SystemClock.elapsedRealtime()
@@ -179,8 +179,9 @@ internal object SettingsAddonHost {
         worker.execute {
             try {
                 val started = android.os.SystemClock.elapsedRealtime()
+                // The provider call also starts the ONextBox process, so the sub pages (which still ask the app) open quickly.
                 val data = runCatching { providerCall(app, C.METHOD_PAGE, C.PAGE_MAIN) }
-                    .onFailure { HookLog.w(TAG, "Add-on main prefetch failed", it) }.getOrNull() ?: return@execute
+                    .onFailure { HookLog.w(TAG, "Add-on main prefetch failed", it) }.getOrNull() ?: localMain(app) ?: return@execute
                 val fetched = android.os.SystemClock.elapsedRealtime()
                 prefetched = fetched to data
                 @Suppress("DEPRECATION")
@@ -194,6 +195,21 @@ internal object SettingsAddonHost {
         }
     }
 
+    @Volatile private var localMainFailed = false
+
+    /** The main page built in the Settings process ([SettingsAddonMain]); null (provider is used) if that fails. */
+    private fun localMain(context: Context): Bundle? {
+        if (localMainFailed) return null
+        return runCatching {
+            // The ONextBox APK's resources in the Settings process (made each time, so a language change applies).
+            val module = context.createPackageContext(C.AUTHORITY.removeSuffix(".settingsaddon"), 0)
+            SettingsAddonMain.bundle(module)
+        }.onFailure {
+            localMainFailed = true
+            HookLog.w(TAG, "Add-on main could not be built in Settings; asking the ONextBox app", it)
+        }.getOrNull()
+    }
+
     private fun pageOf(fragment: Any): String? =
         (ModernReflect.callMethod(fragment, "getArguments") as? Bundle)?.getString(C.PAGE_ARG)
 
@@ -204,9 +220,11 @@ internal object SettingsAddonHost {
         val page = pageOf(fragment) ?: return
         val context = call(fragment, "getContext") as? Context ?: return
         val started = android.os.SystemClock.elapsedRealtime()
-        // The main page is static navigation: a prefetched copy is drawn at once and checked again in the background.
-        val cached = if (page == C.PAGE_MAIN && pages[fragment] == null) prefetched?.second else null
-        val data = cached ?: runCatching { providerCall(context, C.METHOD_PAGE, page) }
+        // The main page is fixed navigation: built here from the module's own code and resources, so the tap never
+        // waits for the ONextBox app. A prefetched copy and the provider stay as fallbacks.
+        val local = if (page == C.PAGE_MAIN) localMain(context) else null
+        val cached = if (local == null && page == C.PAGE_MAIN && pages[fragment] == null) prefetched?.second else null
+        val data = local ?: cached ?: runCatching { providerCall(context, C.METHOD_PAGE, page) }
             .onFailure { HookLog.w(TAG, "ONextBox did not answer for page $page", it) }.getOrNull()
         val fetched = android.os.SystemClock.elapsedRealtime()
         @Suppress("DEPRECATION")
@@ -256,9 +274,9 @@ internal object SettingsAddonHost {
         data?.getString(C.TITLE)?.let { title -> (context as? Activity)?.title = title }
         runCatching { fitUnderAppBar(fragment) }
         HookLog.i(TAG, "Add-on page $page built with ${rows.size} rows in ${android.os.SystemClock.elapsedRealtime() - started} ms " +
-            "(${if (cached != null) "prefetched" else "provider ${fetched - started} ms"})")
+            "(${when { local != null -> "in Settings ${fetched - started} ms"; cached != null -> "prefetched"; else -> "provider ${fetched - started} ms" }})")
         if (cached != null) refresh(fragment, loader)
-        if (page == C.PAGE_MAIN && cached == null) data?.let { prefetched = fetched to it }
+        if (page == C.PAGE_MAIN && local == null && cached == null) data?.let { prefetched = fetched to it }
     }
 
     private fun refresh(fragment: Any, loader: ClassLoader) {
