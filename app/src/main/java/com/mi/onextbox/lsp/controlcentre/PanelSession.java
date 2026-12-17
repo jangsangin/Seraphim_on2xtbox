@@ -237,7 +237,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                     || PanelSettings.FOLDER_TILE_SIZE.equals(key)
                     || PanelSettings.LOCK_SCREEN_ACTIONS.equals(key)
                     || PanelSettings.TILE_NAMES.equals(key) || PanelSettings.PAGE_RAIL.equals(key)
-                    || PanelSettings.PAGE_RAIL_ICONS.equals(key)) {
+                    || PanelSettings.PAGE_RAIL_ICONS.equals(key) || PanelSettings.isStockCornerKey(key)) {
                 root.post(applySettings);
             }
         };
@@ -252,7 +252,12 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         try {
             enabled = settings.getBoolean(PanelSettings.ENABLED, false);
             openingCascade = Math.max(0, Math.min(200, settings.getInt(PanelSettings.CASCADE, 100))) / 100f;
-            appearance = PanelSettings.readAppearance(settings);
+            PanelSettings.Appearance previousAppearance = appearance;
+            appearance = PanelSettings.readAppearanceWithStockCorners(settings);
+            if (!appearance.equals(previousAppearance)) {
+                com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
+                        "Grid tile corners (x/900, -1 = system): " + appearance.radii(), null);
+            }
             folderSpan = PanelSettings.readFolderSpan(settings);
             lockScreenActions = settings.getBoolean(PanelSettings.LOCK_SCREEN_ACTIONS, false);
             grid.setAppearance(appearance);

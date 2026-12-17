@@ -227,6 +227,24 @@ internal object QsTileCornerHooker {
 
     private fun updateSafely(view: View?, provider: Class<*>, refreshChildren: Boolean = false): Boolean {
         if (view == null || HotReloadLifecycle.isRetiring) return false
+        // Tiles hosted by the Control Centre grid get the same percentages from the grid itself
+        // (PanelSettings.readAppearanceWithStockCorners). Two owners would swap providers every layout.
+        if (isGridHosted(view)) {
+            if (reported.add("grid-hosted")) HookLog.i(TAG, "Control Centre grid tiles: corners applied by the grid")
+            // Hand back anything set before the view joined the grid, so the grid starts from the stock provider.
+            return runCatching {
+                target(view)?.let { target ->
+                    val state = synchronized(owned) { owned[target.drawable] }
+                    if (state != null && !isAnimating(target.drawable)) {
+                        restore(target.drawable, state)
+                        synchronized(owned) { owned.remove(target.drawable) }
+                    }
+                    restoreMediaClip(target.bg)
+                    restoreMediaClip(view)
+                }
+                true
+            }.onFailure { diagnose("Grid tile hand-back", it) }.getOrDefault(false)
+        }
         if (QsTileCornerSettings.enabledXposed()) {
             val root = generateSequence(view) { it.parent as? View }
                 .firstOrNull { it.javaClass.name == QS_ROOT }
@@ -236,6 +254,9 @@ internal object QsTileCornerHooker {
         return runCatching { update(view, provider, refreshChildren) }
             .onFailure { diagnose("Native tile corner update", it) }.getOrDefault(false)
     }
+
+    private fun isGridHosted(view: View): Boolean =
+        com.mi.onextbox.lsp.controlcentre.ControlCentreModule.hosts(view)
 
     private data class Target(val drawable: Drawable, val bg: View, val media: Boolean)
 

@@ -32,6 +32,20 @@ public final class ControlCentreModule {
     private volatile boolean retiring;
     private String panelInstallError;
 
+    /**
+     * Whether a SystemUI view sits inside the grid (its pages, folders or rail). The grid sets those tiles' corners
+     * itself, so the stock-panel corner hook leaves them alone. Compares packages, which R8 keeps here.
+     */
+    public static boolean hosts(View view) {
+        String prefix = ControlCentreModule.class.getName();
+        prefix = prefix.substring(0, prefix.lastIndexOf('.') + 1);
+        for (android.view.ViewParent parent = view == null ? null : view.getParent(); parent != null;
+                parent = parent.getParent()) {
+            if (parent.getClass().getName().startsWith(prefix)) return true;
+        }
+        return false;
+    }
+
     public ControlCentreModule(SharedPreferences settings) {
         this.settings = settings;
     }
