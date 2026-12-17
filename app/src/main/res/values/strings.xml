@@ -2645,6 +2645,11 @@
     <string name="control_centre_grid_lock_screen_actions_summary">Tap and long-press tiles, and open folders, on the lock screen without unlocking first. Tiles that the system itself protects may still ask to unlock. Applies immediately</string>
     <string name="control_centre_grid_page_rail_title">Page rail</string>
     <string name="control_centre_grid_page_rail_summary">Show a vertical rail at the right edge of the Control Centre: the main panel, the media player, then up to 4 panels you add with \"+\" (long-press an empty last panel to remove it). Slide along the rail to switch panels. Applies right away</string>
+    <string name="control_centre_grid_shade_theme_title">Control Centre theme</string>
+    <string name="control_centre_grid_shade_theme_summary">Default follows the system dark mode (Settings, or the dark mode tile). Dark and Light keep the panel that way. Applies when the panel opens</string>
+    <string name="control_centre_grid_shade_theme_system">Default (follow system)</string>
+    <string name="control_centre_grid_shade_theme_dark">Dark</string>
+    <string name="control_centre_grid_shade_theme_light">Light</string>
     <string name="control_centre_grid_page_rail_icon_main">Main panel mark</string>
     <string name="control_centre_grid_page_rail_icon_title">Extra panel %1$d mark</string>
     <string name="control_centre_grid_page_rail_icon_heart">Heart</string>

@@ -28,6 +28,7 @@ internal fun ControlCentreGridRow() {
     var lockScreenActions by remember { mutableStateOf(ControlCentreGridSettings.lockScreenActions(context)) }
     var pageRail by remember { mutableStateOf(ControlCentreGridSettings.pageRail(context)) }
     var railIcons by remember { mutableStateOf(ControlCentreGridSettings.pageRailIcons(context)) }
+    var shadeTheme by remember { mutableStateOf(ControlCentreGridSettings.shadeTheme(context)) }
     SettingsToggleRow(
         title = stringResource(R.string.control_centre_grid_title),
         summary = stringResource(R.string.control_centre_grid_summary),
@@ -49,6 +50,19 @@ internal fun ControlCentreGridRow() {
         },
         hasDividerAbove = true,
         hasDividerBelow = true,
+    )
+    SettingsDivider()
+    val shadeThemeLabels = ControlCentreGridSettings.SHADE_THEMES.map { stringResource(shadeThemeLabel(it)) }
+    SettingsWindowDropdownPreference(
+        items = shadeThemeLabels,
+        selectedIndex = ControlCentreGridSettings.SHADE_THEMES.indexOf(shadeTheme).coerceAtLeast(0),
+        title = stringResource(R.string.control_centre_grid_shade_theme_title),
+        summary = stringResource(R.string.control_centre_grid_shade_theme_summary),
+        onSelectedIndexChange = { index ->
+            val theme = ControlCentreGridSettings.SHADE_THEMES[index]
+            shadeTheme = theme
+            scope.launch { withContext(Dispatchers.IO) { ControlCentreGridSettings.setShadeTheme(context, theme) } }
+        },
     )
     SettingsDivider()
     val folderSizeLabels = PanelSettings.FOLDER_TILE_SIZES.map { stringResource(folderTileSizeLabel(it)) }
@@ -112,6 +126,12 @@ internal fun railIconLabel(icon: String): Int = when (icon) {
     "star" -> R.string.control_centre_grid_page_rail_icon_star
     "home" -> R.string.control_centre_grid_page_rail_icon_home
     else -> R.string.control_centre_grid_page_rail_icon_dot
+}
+
+internal fun shadeThemeLabel(theme: String): Int = when (theme) {
+    "dark" -> R.string.control_centre_grid_shade_theme_dark
+    "light" -> R.string.control_centre_grid_shade_theme_light
+    else -> R.string.control_centre_grid_shade_theme_system
 }
 
 internal fun folderTileSizeLabel(size: String): Int = when (size) {

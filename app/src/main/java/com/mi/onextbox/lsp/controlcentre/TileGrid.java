@@ -521,6 +521,22 @@ final class TileGrid extends ViewGroup {
         requestLayout();
     }
 
+    /** SystemUI rebuilt its QS materials (control centre theme change): take them into the native tile views. */
+    void refreshTileMaterials() {
+        for (TileView view : tiles.values()) {
+            if (view.source instanceof NativeTile tile) {
+                for (View renderer : view.renderers) tile.refreshMaterial(renderer);
+            } else if (view.source instanceof NativeWidgets.Media media) {
+                media.refreshMaterial(view.nativeView);
+            } else if (view.source instanceof NativeWidgets.Slider slider) {
+                slider.refreshMaterial(view.nativeView);
+            } else if (view.source instanceof NativeWidgets.SliderCard sliders) {
+                sliders.refreshMaterial(view.nativeView);
+            }
+            if (view.nativeView instanceof FolderPreview preview) preview.refreshCompactMaterials();
+        }
+    }
+
     void setAppearance(PanelSettings.Appearance next) {
         if (appearance.equals(next)) return;
         appearance = next;
@@ -2598,6 +2614,12 @@ final class TileGrid extends ViewGroup {
         private float creationProgress = 1;
 
         private record Thumbnail(NativeTile tile, View view) {}
+
+        void refreshCompactMaterials() {
+            for (Thumbnail thumbnail : thumbnails.values()) {
+                thumbnail.tile().refreshMaterial(thumbnail.view());
+            }
+        }
         // Exactly four members fill the preview as an even 2x2 instead of three tiles and one mini tile.
         private boolean fourFullTiles;
 

@@ -33,6 +33,33 @@ public final class PanelSettings {
      * main panel and extra panels 1..4 (the media mark is fixed). Missing or unknown entries use the default.
      */
     public static final String PAGE_RAIL_ICONS = "systemui_control_centre_grid_page_rail_icons";
+    /**
+     * Control centre theme (from Yamada 1.0.180): one of "system", "dark" or "light"; absent means "system", where the
+     * panel follows the system dark mode (Settings, Display and brightness, and the dark mode tile) like stock.
+     */
+    public static final String SHADE_THEME = "systemui_control_centre_grid_shade_theme";
+
+    public enum ShadeTheme {
+        SYSTEM, DARK, LIGHT;
+
+        public static ShadeTheme read(SharedPreferences preferences) {
+            return fromValue(preferences.getString(SHADE_THEME, "system"));
+        }
+
+        public static ShadeTheme fromValue(String value) {
+            if ("dark".equals(value)) return DARK;
+            if ("light".equals(value)) return LIGHT;
+            return SYSTEM;
+        }
+
+        public String settingValue() {
+            return switch (this) {
+                case SYSTEM -> "system";
+                case DARK -> "dark";
+                case LIGHT -> "light";
+            };
+        }
+    }
     /** Rail marks, in the order the ONextBox app offers them. */
     public static final List<String> RAIL_ICONS = List.of("heart", "music", "signal", "star", "home", "dot");
     /** Panels whose rail mark can be chosen: the main panel and the four extra panels. */

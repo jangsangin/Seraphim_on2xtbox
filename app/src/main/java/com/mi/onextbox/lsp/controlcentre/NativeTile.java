@@ -37,6 +37,8 @@ final class NativeTile implements TileSource {
         final Constructor<?> iconView, compactView, wideView, largeView;
         private final RingerViews ringer;
         final Method spanSize, init, setStateImmediately, onStateChanged, onRecycle;
+        /** Rebuild a tile view's material after a theme change (Yamada 1.0.180); null when unavailable. */
+        final Method tileViewSize, drawableUpdate;
         final Method tileIcon, iconImage, clickExpandable, expandableView;
         final SquareMaterial squareMaterial;
         final NativeOutline outline;
@@ -130,6 +132,16 @@ final class NativeTile implements TileSource {
             setStateImmediately = base.getMethod("setStateImmediately", tileState);
             onStateChanged = base.getMethod("onStateChanged", tileState);
             onRecycle = base.getMethod("onRecycle");
+            Method size = null;
+            Method drawableUpdate = null;
+            try {
+                size = base.getMethod("getTileViewSize");
+                drawableUpdate = base.getMethod("onDrawableUpdate", java.util.List.class, boolean.class);
+            } catch (NoSuchMethodException unavailable) {
+                Log.d(ControlCentreModule.TAG, "Compact tile material refresh is unavailable", unavailable);
+            }
+            tileViewSize = size;
+            this.drawableUpdate = drawableUpdate;
         }
 
         private static Method resolveMaterialBuilder(Class<?> builder) throws NoSuchMethodException {
@@ -504,6 +516,17 @@ final class NativeTile implements TileSource {
 
     boolean isThreeStageView(View view) {
         return threeStageRinger && api.ringer.tile().getDeclaringClass().isInstance(view);
+    }
+
+    /** Takes SystemUI's rebuilt tile material (control centre theme change) into a grid tile view. */
+    void refreshMaterial(View renderer) {
+        if (renderer == null || api.drawableUpdate == null
+                || !api.drawableUpdate.getDeclaringClass().isInstance(renderer)) return;
+        try {
+            api.drawableUpdate.invoke(renderer, java.util.List.of(api.tileViewSize.invoke(renderer)), false);
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            Log.d(ControlCentreModule.TAG, "Unable to refresh compact tile material", unavailable);
+        }
     }
 
     View resizeBadge(View renderer) {
