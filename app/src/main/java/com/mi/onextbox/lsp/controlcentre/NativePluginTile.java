@@ -475,7 +475,8 @@ final class NativePluginTile implements TileSource {
         // Dragging a 2x1 text card ("내 기기 / 탭하여 추가"): it is laid out at the live width and keeps its own card
         // until the finger lifts, instead of being rebuilt into the 4x1 card at the start of the drag.
         private boolean previewTextCard;
-        private final Set<View> subtitleChecked = Collections.newSetFromMap(new WeakHashMap<>());
+        // Card width at the last add-device line check, per card: checked again only when the card width changed.
+        private final Map<View, Integer> subtitleChecked = new WeakHashMap<>();
 
         Host(TileLayout.Span size) {
             super(context);
@@ -781,10 +782,17 @@ final class NativePluginTile implements TileSource {
                 }
                 if (current != tile) return;
                 int viewportWidth = getWidth();
+                // The 4x1 icon card squeezed or scaled into a 2x1 card shows only its icons or shrinks to half size
+                // (designs 리노 does not want, 12-17 22:17). It is only there for a frame while the plug-in rebuilds
+                // into the 2x1 text card: leave it as it is.
+                boolean iconCard = TileLayout.Span.WIDE.equals(requestedSize)
+                        && ("NoDeviceEntranceCardView".equals(child.getClass().getSimpleName())
+                        || (child.getParent() instanceof View holder
+                        && "NoDeviceEntranceCardView".equals(holder.getClass().getSimpleName())));
                 boolean squeezed = squeezedEntrance() && measuredRight > tile.getMeasuredWidth() + 1;
                 // A fitted entrance card must not widen the card again (that loops and halves it).
-                boolean wider = !squeezed && measuredRight > tile.getMeasuredWidth() && measuredRight < viewportWidth * 2;
-                if ((measuredRight >= viewportWidth * 2 || squeezed) && tile.getMeasuredWidth() > 0) {
+                boolean wider = !squeezed && !iconCard && measuredRight > tile.getMeasuredWidth() && measuredRight < viewportWidth * 2;
+                if ((measuredRight >= viewportWidth * 2 || squeezed) && tile.getMeasuredWidth() > 0 && !iconCard) {
                     // In an extra panel the stock capsule is now and then laid out at the 4x1 width (1015 px in a
                     // 483 px card, LSPosed log 12-14) and was cut square at the card's right end. Lay the stock
                     // capsule out again at its card's width, keeping its own side inset, so it keeps its own
@@ -886,25 +894,36 @@ final class NativePluginTile implements TileSource {
             for (View card : shownCards()) {
                 String name = card.getClass().getSimpleName();
                 if (!"RectangleEntranceCardView".equals(name) && !"NoDeviceEntranceCardView".equals(name)) continue;
-                if (subtitleChecked.contains(card)) continue;
+                Integer checkedAt = subtitleChecked.get(card);
+                if (checkedAt != null && checkedAt == card.getWidth()) continue;
                 try {
                     java.lang.reflect.Field field = card.getClass().getDeclaredField("r");
                     field.setAccessible(true);
                     if (!(field.get(card) instanceof View line) || line.getVisibility() == VISIBLE) continue;
-                    if (line.getWidth() <= 0 && line.getParent() instanceof View row && row.getWidth() <= 0) continue;
-                    subtitleChecked.add(card);
-                    RailPanel.trace("My Devices: " + name + " add-device line hidden after a rebuild; checking it again at "
-                            + card.getWidth() + " px");
+                    subtitleChecked.put(card, card.getWidth());
+                    // The stock check reads the line's own width, and a GONE line is never laid out (width 0): once
+                    // hidden it stayed hidden, also on the 4x1 card (video 12-17 22:41). Lay it out unseen first, then
+                    // let the card's own refresh (g()) run the same check against the real width.
                     java.lang.reflect.Method refresh = card.getClass().getMethod("g");
-                    card.post(() -> {
-                        try {
-                            refresh.invoke(card);
-                        } catch (ReflectiveOperationException | RuntimeException failed) {
-                            RailPanel.trace("My Devices: add-device line check failed (" + failed + ")");
+                    line.addOnLayoutChangeListener(new OnLayoutChangeListener() {
+                        @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                                                             int ol, int ot, int or, int ob) {
+                            if (r - l <= 0) return;
+                            v.removeOnLayoutChangeListener(this);
+                            v.post(() -> {
+                                try {
+                                    refresh.invoke(card);
+                                } catch (ReflectiveOperationException | RuntimeException failed) {
+                                    RailPanel.trace("My Devices: add-device line check failed (" + failed + ")");
+                                }
+                            });
                         }
                     });
+                    line.setVisibility(INVISIBLE);
+                    RailPanel.trace("My Devices: " + name + " add-device line hidden at " + card.getWidth()
+                            + " px; measuring it again");
                 } catch (ReflectiveOperationException | RuntimeException unavailable) {
-                    subtitleChecked.add(card);
+                    subtitleChecked.put(card, card.getWidth());
                 }
             }
         }
