@@ -481,6 +481,7 @@ final class NativePluginTile implements TileSource {
         // Unknown until the first mount: the stock plug-in may still hold another size (for example a
         // 4x1 layout from before), so the requested size is always applied once when it is mounted.
         private TileLayout.Span appliedSize;
+        private boolean textCardRetried;
 
         Host(TileLayout.Span size) {
             super(context);
@@ -525,7 +526,10 @@ final class NativePluginTile implements TileSource {
                 keepOpaque(400);
             }
             resizePreview = new ResizePreview(originalWidth, destinationWidth);
-            setClipToOutline(true);
+            // The multi-device entrance card is laid out at the live width and rounds its own corners (with the
+            // corner setting). Clipping it again with the card's capsule and drawing a second rim changed the corner
+            // shape while dragging (리노, 12-17 21:08).
+            setClipToOutline(!squeezedEntrance());
             invalidateOutline();
             requestLayout();
             invalidate();
@@ -663,7 +667,7 @@ final class NativePluginTile implements TileSource {
 
         @Override protected void dispatchDraw(android.graphics.Canvas canvas) {
             super.dispatchDraw(canvas);
-            if (resizePreview == null) return;
+            if (resizePreview == null || squeezedEntrance()) return;
             // The stock rim is cut off with the clipped card; redraw it along the live capsule.
             capsuleRect(rimBounds, rim.getStrokeWidth() / 2f);
             float radius = capsuleRadius(rimBounds);
@@ -869,17 +873,53 @@ final class NativePluginTile implements TileSource {
             if (!(tile instanceof ViewGroup) || api.sizing() == null) return;
             java.util.List<View> cards = new java.util.ArrayList<>(4);
             DeviceCardCorners.find(tile, cards);
+            // The plug-in keeps one card of every type in the tree, hidden and 0x0 (LSPosed log 12-17 21:03): those
+            // made PR 118 see "5 device cards" and never keep the multi-device card. Only cards on screen count.
+            cards.removeIf(card -> card.getWidth() <= 0 || !shownIn(card, tile));
             if (cards.isEmpty()) return;
-            String first = cards.get(0).getClass().getSimpleName();
-            boolean entrance = cards.size() == 1 && ("NoDeviceEntranceCardView".equals(first)
-                    || "RectangleEntranceCardView".equals(first));
+            // While the plug-in rebuilds its panel the old and the new entrance card are both in the tree for a moment
+            // (2x1 text card + 4x1 multi-device card). Counting cards called that "devices shown", gave the plug-in
+            // 2x1, then 4x1 again: the text card flashed in between (리노, 12-17 21:08 photos). Only a device card
+            // (or the small square entrance that comes with devices) means devices.
+            boolean entrance = true;
+            boolean textCardAlone = cards.size() == 1;
+            StringBuilder names = new StringBuilder();
+            for (View card : cards) {
+                String name = card.getClass().getSimpleName();
+                names.append(names.length() == 0 ? "" : ", ").append(name);
+                entrance &= "NoDeviceEntranceCardView".equals(name) || "RectangleEntranceCardView".equals(name);
+                textCardAlone &= "RectangleEntranceCardView".equals(name);
+            }
             Boolean before = ENTRANCE_ONLY.put(plugin, entrance);
-            if (before != null && before.booleanValue() == entrance) return;
-            RailPanel.trace("My Devices: " + (entrance ? "entrance only (" + first + "), 2x1 keeps the multi-device card"
-                    : "device cards shown (" + cards.size() + "), plug-in follows the card size"));
+            if (before != null && before.booleanValue() == entrance) {
+                // The plug-in took its 2x1 size from somewhere else (stock holder bind): the text card is back alone
+                // although this card wants the multi-device card. Give the plug-in 4x1 again once.
+                if (entrance && textCardAlone && resizePreview == null
+                        && TileLayout.Span.FULL_WIDE.equals(pluginSize(requestedSize))
+                        && TileLayout.Span.FULL_WIDE.equals(appliedSize) && !textCardRetried) {
+                    textCardRetried = true;
+                    RailPanel.trace("My Devices: 2x1 text card came back, multi-device card again");
+                    appliedSize = null;
+                    post(this::syncSize);
+                } else if (!textCardAlone) {
+                    textCardRetried = false;
+                }
+                return;
+            }
+            RailPanel.trace("My Devices: " + (entrance ? "entrance only (" + names + "), 2x1 keeps the multi-device card"
+                    : "device cards shown (" + names + "), plug-in follows the card size"));
             // Only the card holding the plug-in's live panel changes the plug-in's size.
             Object live = LIVE_HOST.get(plugin);
             if (live == null || live == this) post(this::syncSize);
+        }
+
+        private boolean shownIn(View view, View root) {
+            for (View current = view; current != root; ) {
+                if (current.getVisibility() != VISIBLE || current.getAlpha() == 0) return false;
+                if (!(current.getParent() instanceof View parent)) return false;
+                current = parent;
+            }
+            return true;
         }
 
         /** Another card of the same plug-in changed its size: give it this card's size back. */
@@ -1100,7 +1140,10 @@ final class NativePluginTile implements TileSource {
             try {
                 if (nativeView.getParent() == null && home != null && owner != null
                         && (long) api.holderId().invoke(owner) == itemId) {
-                    if (appliedSize != null && !appliedSize.equals(span)) applySize(span);
+                    // A 2x1 entrance keeps 4x1 here as well: back at 2x1 the next mount rebuilt the panel twice and
+                    // the text card flashed every time the panel opened.
+                    TileLayout.Span stockSize = pluginSize(span);
+                    if (appliedSize != null && !appliedSize.equals(stockSize)) applySize(stockSize);
                     home.addView(nativeView, Math.min(Math.max(0, index), home.getChildCount()), params);
                     if (editing && api.setEditing() != null) api.setEditing().invoke(owner, true);
                 }
