@@ -213,15 +213,13 @@ if wake_and_wait_unlock; then
         cmd statusbar expand-settings; sleep 2.5; shot control-centre
         # 오른쪽 가장자리 레일을 누른 채로 아래로 끌어 패널 전환 애니메이션 확인
         # 레일 아이콘 위치(PLK110 실측): x≈96%, y≈50%(하트)~63%(+)
-        rx=$((W * 96 / 100)); y0=$((H * 50 / 100)); y1=$((H * 54 / 100)); y2=$((H * 59 / 100))
-        if input motionevent DOWN $rx $y0 >/dev/null 2>&1; then
-            sleep 0.4
-            input motionevent MOVE $rx $y1; sleep 0.5; shot cc-rail-scrub-1
-            input motionevent MOVE $rx $y2; sleep 0.5; shot cc-rail-scrub-2
-            input motionevent UP $rx $y2; sleep 1.5; shot cc-rail-after
-        else
-            swipe $rx $y0 $rx $y2 900; sleep 1.5; shot cc-rail-after
-        fi
+        rx=$((W * 96 / 100)); y0=$((H * 50 / 100)); y2=$((H * 59 / 100))
+        # input motionevent 는 호출마다 별도 제스처로 취급돼 레일이 반응하지 않았음 (12-18 결과).
+        # 한 번의 느린 swipe 를 백그라운드로 돌리고, 손가락이 내려가 있는 동안 캡처한다.
+        input swipe $rx $y0 $rx $y2 4000 &
+        sleep 1.6; shot cc-rail-scrub-1
+        sleep 1.6; shot cc-rail-scrub-2
+        wait; sleep 1.5; shot cc-rail-after
         cmd statusbar collapse; sleep 1
         cmd statusbar expand-settings; sleep 2; shot control-centre-reopen
         cmd statusbar collapse; sleep 1.5
