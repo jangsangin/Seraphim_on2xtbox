@@ -137,6 +137,9 @@ public final class ControlCentreModule {
                 api.expandedMedia = null;
                 log(Log.INFO, TAG, "Rail media: expanded card API unavailable", unavailable);
             }
+            api.shadeTheme = ShadeThemeHooks.install(this, loader, api.specialModeProvider, settings, hooks);
+            log(Log.INFO, TAG, api.shadeTheme != null ? "Control centre theme ready"
+                    : "Control centre theme unavailable on this firmware");
             installTileDialogAnchors(loader, hooks);
             stage = "registering page gesture hooks";
             installGridPaging(loader, hooks);
@@ -155,7 +158,10 @@ public final class ControlCentreModule {
                 ensureSession(api, chain.getThisObject());
                 try {
                     PanelSession session = sessions.get(api.root.get(chain.getThisObject()));
-                    if (session != null && !(boolean) chain.getArg(0)) session.resetPageWhenCollapsed();
+                    if (session != null) {
+                        if ((boolean) chain.getArg(0)) session.refreshShadeTheme();
+                        else session.resetPageWhenCollapsed();
+                    }
                 } catch (ReflectiveOperationException | RuntimeException error) {
                     log(Log.WARN, TAG, "Unable to reset the grid page", error);
                 }
@@ -209,6 +215,12 @@ public final class ControlCentreModule {
         } catch (ClassNotFoundException | NoSuchMethodException unavailable) {
             // Older pagers route through the view interceptors above.
         }
+    }
+
+    /** SystemUI rebuilt its QS materials (theme change): let the grid's native tiles take the new ones. */
+    void refreshTileMaterials() {
+        if (retiring) return;
+        for (PanelSession session : sessions.values()) session.refreshTileMaterials();
     }
 
     private void ensureSession(PanelSession.Api api, Object controller) {

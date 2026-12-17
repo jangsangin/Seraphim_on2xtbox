@@ -32,6 +32,7 @@ import com.mi.onextbox.ui.screens.FeatureNavEntry
 import com.mi.onextbox.ui.screens.featureNavChildren
 import com.mi.onextbox.ui.screens.featureNavMain
 import com.mi.onextbox.ui.screens.folderTileSizeLabel
+import com.mi.onextbox.ui.screens.shadeThemeLabel
 import com.mi.onextbox.ui.screens.railIconLabel
 import com.mi.onextbox.ui.screens.systemCustomizationDefinition
 import com.mi.onextbox.lsp.SystemCustomizationSettings as Custom
@@ -185,6 +186,7 @@ internal object SettingsAddonPages {
     private const val CC_LOCK_ACTIONS = "cc.lock_actions"
     private const val CC_RAIL = "cc.rail"
     private const val CC_RAIL_ICON = "cc.rail_icon."
+    private const val CC_SHADE_THEME = "cc.shade_theme"
     private const val NP_ENABLED = "np.enabled"
     private const val NP_MODE = "np.mode"
     private const val NP_SHOW = "np.show"
@@ -1681,6 +1683,10 @@ internal object SettingsAddonPages {
                 context.getString(R.string.control_centre_grid_summary), ControlCentreGridSettings.enabled(context)),
             SettingsAddonRow.Switch(CC_TILE_NAMES, context.getString(R.string.control_centre_grid_tile_names_title),
                 context.getString(R.string.control_centre_grid_tile_names_summary), ControlCentreGridSettings.tileNames(context)),
+            SettingsAddonRow.Choice(CC_SHADE_THEME, context.getString(R.string.control_centre_grid_shade_theme_title),
+                context.getString(R.string.control_centre_grid_shade_theme_summary),
+                ControlCentreGridSettings.SHADE_THEMES.map { context.getString(shadeThemeLabel(it)) },
+                ControlCentreGridSettings.SHADE_THEMES, ControlCentreGridSettings.shadeTheme(context)),
             SettingsAddonRow.Choice(CC_FOLDER_SIZE, context.getString(R.string.control_centre_grid_folder_tile_size_title),
                 context.getString(R.string.control_centre_grid_folder_tile_size_summary),
                 PanelSettings.FOLDER_TILE_SIZES.map { context.getString(folderTileSizeLabel(it)) },
@@ -2226,6 +2232,7 @@ internal object SettingsAddonPages {
             key == CC_ENABLED -> ok(refresh = true) { ControlCentreGridSettings.set(context, value as Boolean) }
             key == CC_TILE_NAMES -> ok { ControlCentreGridSettings.setTileNames(context, value as Boolean) }
             key == CC_FOLDER_SIZE -> ok { ControlCentreGridSettings.setFolderTileSize(context, value as String) }
+            key == CC_SHADE_THEME -> ok { ControlCentreGridSettings.setShadeTheme(context, value as String) }
             key == CC_LOCK_ACTIONS -> ok { ControlCentreGridSettings.setLockScreenActions(context, value as Boolean) }
             key == CC_RAIL -> ok(refresh = true) { ControlCentreGridSettings.setPageRail(context, value as Boolean) }
             key.startsWith(CC_RAIL_ICON) -> {

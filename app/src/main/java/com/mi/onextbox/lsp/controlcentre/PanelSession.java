@@ -44,6 +44,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         final NativeWidgets.Api widgets;
         /** SystemUI's expanded media card (as on immo 1.0.149), or null when this firmware lacks it. */
         StockExpandedPlayer.Api expandedMedia;
+        /** Control centre theme (system, dark or light; from Yamada 1.0.180), or null when this firmware lacks it. */
+        ShadeThemeHooks.LivePalette shadeTheme;
         final ResizeSpring.Api resize;
         final PanelAnimation animation;
         final NativeReflow reflow;
@@ -157,6 +159,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private final ViewTreeObserver observer;
     private final SharedPreferences.OnSharedPreferenceChangeListener settingsListener;
     private final Runnable applySettings = this::loadSetting;
+    private final Runnable retryShadeTheme = this::refreshShadeTheme;
+    private int shadeThemeRetries;
     private final ViewGroup.MarginLayoutParams mountParams;
     private final int swipeOverflowTag;
     private Map<String, Entry> entries = Map.of();
@@ -237,7 +241,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                     || PanelSettings.FOLDER_TILE_SIZE.equals(key)
                     || PanelSettings.LOCK_SCREEN_ACTIONS.equals(key)
                     || PanelSettings.TILE_NAMES.equals(key) || PanelSettings.PAGE_RAIL.equals(key)
-                    || PanelSettings.PAGE_RAIL_ICONS.equals(key) || PanelSettings.isStockCornerKey(key)) {
+                    || PanelSettings.PAGE_RAIL_ICONS.equals(key) || PanelSettings.isStockCornerKey(key)
+                    || PanelSettings.SHADE_THEME.equals(key)) {
                 root.post(applySettings);
             }
         };
@@ -245,6 +250,12 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         observer = root.getViewTreeObserver();
         observer.addOnPreDrawListener(this);
         loadSetting();
+    }
+
+    void refreshTileMaterials() {
+        if (closed) return;
+        grid.refreshTileMaterials();
+        for (RailPanel panel : railPanels) panel.refreshTileMaterials();
     }
 
     private void loadSetting() {
@@ -260,6 +271,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             }
             folderSpan = PanelSettings.readFolderSpan(settings);
             lockScreenActions = settings.getBoolean(PanelSettings.LOCK_SCREEN_ACTIONS, false);
+            shadeThemeRetries = 0;
+            refreshShadeTheme();
             grid.setAppearance(appearance);
             grid.setFolderSpan(folderSpan);
             tileNames = settings.getBoolean(PanelSettings.TILE_NAMES, true);
@@ -270,6 +283,17 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         }
         if (!enabled) deactivate();
         root.invalidate();
+    }
+
+    /** Applies the control centre theme to SystemUI's QS palette; retried while SystemUI's repositories attach. */
+    void refreshShadeTheme() {
+        if (closed || api.shadeTheme == null) return;
+        root.removeCallbacks(retryShadeTheme);
+        if (api.shadeTheme.refresh(root.getResources().getConfiguration())) {
+            root.post(this::refreshTileMaterials);
+        } else if (api.shadeTheme.awaitingApply() && shadeThemeRetries++ < 10) {
+            root.postDelayed(retryShadeTheme, 125);
+        }
     }
 
     @Override public boolean onPreDraw() {
@@ -1863,6 +1887,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (observer.isAlive()) observer.removeOnPreDrawListener(this);
         settings.unregisterOnSharedPreferenceChangeListener(settingsListener);
         root.removeCallbacks(applySettings);
+        root.removeCallbacks(retryShadeTheme);
         deactivate();
         scroll.resetPosition();
         grid.dispose();

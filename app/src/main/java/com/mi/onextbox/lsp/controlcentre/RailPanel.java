@@ -27,6 +27,7 @@ import java.util.function.Consumer;
  */
 final class RailPanel extends FrameLayout {
     private final TileGrid grid;
+    void refreshTileMaterials() { grid.refreshTileMaterials(); }
     private final TileGrid.Pager pager;
     private final TextView addTiles, emptyHint;
     private final Consumer<List<String>> save;
