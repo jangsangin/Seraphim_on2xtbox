@@ -10,10 +10,12 @@ class PhoneManagerRiskCloudContractTest {
     @Test fun onlyTheRiskAppVisualContextIsIntercepted() {
         val source = File(root, "java/com/mi/onextbox/lsp/PhoneManagerRiskCloud.kt").readText()
         assertTrue(source.contains("com.oplus.phonemanager.virusdetect.riskapptips.RiskAppTipsCardHelperKt"))
-        assertTrue(source.contains("getDeclaredMethod(\"getVisualContext\", Context::class.java)"))
+        assertTrue(source.contains("getDeclaredMethod(\"createDisplayContext\", Display::class.java)"))
+        assertTrue(source.contains("inShowRiskTips.get() > 0"))
         assertTrue(source.contains("showRiskTips: no display context, fallback to notification"))
         assertTrue(source.contains("!PhoneManagerRiskCloudSettings.enabledXposed()) chain.proceed()"))
         assertTrue(source.contains(".deoptimize(it)"))
+        assertFalse(source.contains("getDeclaredMethod(\"getVisualContext\""))
         assertFalse(source.contains("NotificationManager::class"))
         assertFalse(source.contains("getDeclaredMethod(\"sendNotification\""))
         assertFalse(source.contains("getDeclaredMethod(\"dismissRiskTips\""))
