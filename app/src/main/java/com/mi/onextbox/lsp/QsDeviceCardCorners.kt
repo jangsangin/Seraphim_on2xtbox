@@ -6,6 +6,7 @@ import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewOutlineProvider
 import com.mi.onextbox.lsp.compat.HotReloadLifecycle
+import com.mi.onextbox.lsp.controlcentre.ControlCentreModule
 import com.mi.onextbox.lsp.compat.ModernHookRegistry
 import com.mi.onextbox.lsp.QsCornerReflect as Reflect
 import java.util.WeakHashMap
@@ -80,6 +81,8 @@ internal object QsDeviceCardCorners {
     }
 
     private fun contentState(view: View): List<Any?>? {
+        // Cards hosted by the Control Centre grid are owned by the grid (DeviceCardCorners.java).
+        if (ControlCentreModule.hosts(view)) return emptyList()
         val percent = percent(view)
         if (percent == null && synchronized(applied) { !applied.containsKey(view) }) return emptyList()
         if (view.width <= 0 || view.height <= 0) return null
@@ -99,6 +102,9 @@ internal object QsDeviceCardCorners {
 
     private fun update(view: View, refreshPaint: Boolean = false): Boolean {
         if (HotReloadLifecycle.isRetiring || nativeShape.get() == true || view.javaClass.name !in classNames) return false
+        // Two owners swap outline providers on every layout (rounded left, square right after a resize).
+        // The grid applies the same corner setting to its own cards, so this hook only hands back and stays out.
+        if (ControlCentreModule.hosts(view)) { handBack(view); return true }
         return runCatching {
             val percent = percent(view)
             if (percent == null) {
@@ -160,6 +166,19 @@ internal object QsDeviceCardCorners {
         synchronized(clips) { clips[view] = Clip(original, clipped, custom, radius, weight) }
         view.outlineProvider = custom
         view.invalidateOutline()
+    }
+
+    /** Drops what this hook set before the card joined the grid, without touching the native card state. */
+    private fun handBack(view: View) {
+        if (synchronized(applied) { applied.remove(view) } == null) return
+        listOfNotNull(view, innerView(view)).forEach { target ->
+            val state = synchronized(clips) { clips.remove(target) }
+            if (state != null && target.outlineProvider === state.custom) {
+                target.outlineProvider = state.original
+                target.clipToOutline = state.clipped
+                target.invalidateOutline()
+            }
+        }
     }
 
     private fun restore(view: View) {
