@@ -452,6 +452,8 @@ final class NativePluginTile implements TileSource {
         private final Map<View, Float> alphaBaseline = new WeakHashMap<>();
         private final Set<View> fadedViews = Collections.newSetFromMap(new WeakHashMap<>());
         private int guardWindows;
+        // Outgoing entrance cards hidden during the guard window; their alpha is given back when it ends.
+        private final Set<View> hiddenOutgoing = Collections.newSetFromMap(new WeakHashMap<>());
         // The only view the stock plug-in was seen fading (logcat: com.android.systemui:id/row_layout).
         // Resolved by name, never by number, so it survives firmware updates. If the name cannot be
         // resolved, every view that fades is held instead.
@@ -627,12 +629,26 @@ final class NativePluginTile implements TileSource {
                         if (observer.isAlive()) observer.removeOnPreDrawListener(this);
                         if (--guardWindows <= 0) {
                             guardWindows = 0;
+                            for (View card : hiddenOutgoing) {
+                                Float baseline = alphaBaseline.get(card);
+                                card.setAlpha(baseline != null ? baseline : 1f);
+                            }
+                            hiddenOutgoing.clear();
                             alphaBaseline.clear();
                             fadedViews.clear();
                         }
                         return true;
                     }
-                    holdFadedViews(tile, outgoingCards());
+                    java.util.Set<View> outgoing = outgoingCards();
+                    // The video (12-18 10:26) shows the old 2x1 card, plate and text, opaque on top of the new 4x1
+                    // card for a frame or two after release: hide it while the new card is already laid out.
+                    for (View card : outgoing) {
+                        if (card.getAlpha() != 0f) {
+                            hiddenOutgoing.add(card);
+                            card.setAlpha(0f);
+                        }
+                    }
+                    holdFadedViews(tile, outgoing);
                     return true;
                 }
             });

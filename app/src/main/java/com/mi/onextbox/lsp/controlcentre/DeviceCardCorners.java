@@ -196,6 +196,14 @@ final class DeviceCardCorners {
         Object path = call(drawable, "getPathProvider");
         float current = path == null ? -1 : ((Number) call(path, "getCornerRadius", drawable)).floatValue();
         boolean same = Math.abs(current - radius) < .1f;
+        // The stock card can come back with the same radius but the circular corner (weight 1) after a size change.
+        if (same && path != null) {
+            try {
+                same = Math.abs(((Number) call(path, "getCornerWeight", drawable)).floatValue() - SMOOTH_WEIGHT) < .01f;
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                // No weight to compare: the radius decides, as before.
+            }
+        }
         int width = drawable.getBounds().width(), height = drawable.getBounds().height();
         if (same && card.painted == drawable && Math.abs(card.radius - radius) < .1f
                 && card.width == width && card.height == height) return;
@@ -220,6 +228,10 @@ final class DeviceCardCorners {
             return new Clip(previous.stock(), previous.custom(), drawable, radius, view.getWidth(), view.getHeight());
         }
         ViewOutlineProvider stock = owned ? previous.stock() : view.getOutlineProvider();
+        // Without a blur drawable the card is clipped by this outline alone. A plain setRoundRect is a circular arc,
+        // flatter-looking than the stock card's smooth corner (weight 3): the 2x1 card's right end looked "made up"
+        // next to the 4x1 card's. Use the stock provider, as the QS tile hook does.
+        ViewOutlineProvider smooth = smoothOutline(view, radius);
         ViewOutlineProvider custom = new ViewOutlineProvider() {
             @Override public void getOutline(View target, Outline outline) {
                 try {
@@ -230,12 +242,26 @@ final class DeviceCardCorners {
                 } catch (ReflectiveOperationException | RuntimeException unavailable) {
                     // A plain rounded rectangle still has the requested corner.
                 }
+                if (smooth != null) {
+                    smooth.getOutline(target, outline);
+                    if (!outline.isEmpty()) return;
+                }
                 outline.setRoundRect(0, 0, target.getWidth(), target.getHeight(), radius);
             }
         };
         view.setOutlineProvider(custom);
         view.invalidateOutline();
         return new Clip(stock, custom, drawable, radius, view.getWidth(), view.getHeight());
+    }
+
+    private static ViewOutlineProvider smoothOutline(View view, float radius) {
+        try {
+            Class<?> type = view.getClass().getClassLoader()
+                    .loadClass("com.oplusos.systemui.common.outline.RoundRectOutlineProvider");
+            return (ViewOutlineProvider) type.getConstructor(float.class, Float.class).newInstance(radius, SMOOTH_WEIGHT);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            return null;
+        }
     }
 
     private static void unclip(View view, Card card) {
