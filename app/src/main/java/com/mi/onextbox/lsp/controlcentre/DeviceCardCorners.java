@@ -111,6 +111,7 @@ final class DeviceCardCorners {
 
     /** Called before every draw: the plug-in builds new cards and backgrounds when its state, size or theme changes. */
     void update(View root, float fraction) {
+        diagnose(root, fraction);
         // Unset and 100% are the stock capsule.
         if (root == null || fraction < 0 || fraction >= 1) {
             restore();
@@ -131,6 +132,47 @@ final class DeviceCardCorners {
         });
         for (View view : found) apply(view, cards.computeIfAbsent(view, ignored -> new Card()));
         traceCards();
+    }
+
+    private int diagTick;
+    private final Set<String> diagnosed = new java.util.HashSet<>();
+
+    /** Diagnostic: what shape each shown card really has (also with the corner setting off), once per change. */
+    private void diagnose(View root, float fraction) {
+        if (root == null || diagnosed.size() >= 40 || (diagTick++ % 10) != 0) return;
+        List<View> found = new ArrayList<>(3);
+        find(root, found);
+        for (View card : found) {
+            if (card.getWidth() <= 0) continue;
+            try {
+                View inner = innerOf(card);
+                Drawable background = inner == null ? null : inner.getBackground();
+                Drawable blur = (Drawable) call(card, "getBlurDrawable");
+                String path = "none";
+                if (blur != null && call(blur, "getPathProvider") instanceof Object provider) {
+                    path = provider.getClass().getSimpleName() + " r=" + call(provider, "getCornerRadius", blur)
+                            + " w=" + call(provider, "getCornerWeight", blur);
+                }
+                ViewOutlineProvider outer = card.getOutlineProvider(), in = inner == null ? null : inner.getOutlineProvider();
+                String text = "My Devices shape: " + card.getClass().getSimpleName() + " " + card.getWidth() + "x"
+                        + card.getHeight() + " fraction=" + fraction + " bg="
+                        + (background == null ? null : background.getClass().getSimpleName())
+                        + " blur=" + (blur == null ? null : blur.getClass().getSimpleName())
+                        + (blur != null && blur == background ? "(is bg)" : "") + " path=" + path
+                        + " cardOutline=" + (outer == null ? null : outer.getClass().getName())
+                        + " cardClip=" + card.getClipToOutline() + " innerOutline="
+                        + (in == null ? null : in.getClass().getName())
+                        + " innerClip=" + (inner != null && inner.getClipToOutline());
+                if (diagnosed.add(text)) {
+                    com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG, text, null);
+                }
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                String text = "My Devices shape: " + card.getClass().getSimpleName() + " unavailable: " + unavailable;
+                if (diagnosed.add(text)) {
+                    com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG, text, null);
+                }
+            }
+        }
     }
 
     private void apply(View view, Card card) {
