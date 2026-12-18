@@ -576,7 +576,30 @@ final class NativePluginTile implements TileSource {
             return fadeViewId;
         }
 
-        private void holdFadedViews(View view) {
+        /**
+         * While 2x1 and 4x1 entrance cards swap, the outgoing one is still in the tree. Holding its fade at the
+         * pre-resize alpha kept it opaque on top of the incoming card for the whole guard window (the 2x1 ghost).
+         */
+        private java.util.Set<View> outgoingCards() {
+            java.util.Set<View> outgoing = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            if (tile == null || requestedSize == null) return outgoing;
+            java.util.List<View> all = new java.util.ArrayList<>(5);
+            DeviceCardCorners.find(tile, all);
+            boolean incoming = false;
+            for (View card : all) {
+                if (card.getWidth() > 0 && DeviceCardCorners.isEntrance(card)
+                        && DeviceCardCorners.columns(card) == requestedSize.columns()) incoming = true;
+            }
+            if (!incoming) return outgoing;
+            for (View card : all) {
+                if (card.getWidth() > 0 && DeviceCardCorners.isEntrance(card)
+                        && DeviceCardCorners.columns(card) != requestedSize.columns()) outgoing.add(card);
+            }
+            return outgoing;
+        }
+
+        private void holdFadedViews(View view, java.util.Set<View> outgoing) {
+            if (outgoing.contains(view)) return;
             // A view that appeared after the snapshot has no baseline; assume it is meant to be opaque.
             Float recorded = alphaBaseline.get(view);
             float expected = recorded != null ? recorded : 1f;
@@ -589,7 +612,7 @@ final class NativePluginTile implements TileSource {
                 view.setAlpha(expected);
             }
             if (view instanceof ViewGroup group) {
-                for (int i = 0; i < group.getChildCount(); i++) holdFadedViews(group.getChildAt(i));
+                for (int i = 0; i < group.getChildCount(); i++) holdFadedViews(group.getChildAt(i), outgoing);
             }
         }
 
@@ -609,7 +632,7 @@ final class NativePluginTile implements TileSource {
                         }
                         return true;
                     }
-                    holdFadedViews(tile);
+                    holdFadedViews(tile, outgoingCards());
                     return true;
                 }
             });

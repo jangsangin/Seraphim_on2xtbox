@@ -42,7 +42,8 @@ final class DeviceCardCorners {
     private static final Map<View, DeviceCardCorners> OWNERS = new WeakHashMap<>();
     private static boolean working;
 
-    private record Clip(ViewOutlineProvider stock, ViewOutlineProvider custom, Drawable drawable, float radius) {}
+    private record Clip(ViewOutlineProvider stock, ViewOutlineProvider custom, Drawable drawable, float radius,
+                        int width, int height) {}
 
     private static final class Card {
         private View inner;
@@ -211,7 +212,13 @@ final class DeviceCardCorners {
     private static Clip clip(View view, Clip previous, Drawable drawable, float radius) {
         if (!view.getClipToOutline()) return previous;
         boolean owned = previous != null && view.getOutlineProvider() == previous.custom();
-        if (owned && previous.drawable() == drawable && Math.abs(previous.radius() - radius) < .1f) return previous;
+        if (owned && previous.drawable() == drawable && Math.abs(previous.radius() - radius) < .1f) {
+            if (previous.width() == view.getWidth() && previous.height() == view.getHeight()) return previous;
+            // Same radius, new size (2x1 <-> 4x1: the radius follows the height only). A RenderNode keeps the outline
+            // it built at the old size until told otherwise, so the old wider path was cut square at the new edge.
+            view.invalidateOutline();
+            return new Clip(previous.stock(), previous.custom(), drawable, radius, view.getWidth(), view.getHeight());
+        }
         ViewOutlineProvider stock = owned ? previous.stock() : view.getOutlineProvider();
         ViewOutlineProvider custom = new ViewOutlineProvider() {
             @Override public void getOutline(View target, Outline outline) {
@@ -227,7 +234,8 @@ final class DeviceCardCorners {
             }
         };
         view.setOutlineProvider(custom);
-        return new Clip(stock, custom, drawable, radius);
+        view.invalidateOutline();
+        return new Clip(stock, custom, drawable, radius, view.getWidth(), view.getHeight());
     }
 
     private static void unclip(View view, Card card) {
@@ -245,6 +253,12 @@ final class DeviceCardCorners {
     static int columns(View card) {
         String name = card.getClass().getSimpleName();
         return name.startsWith("Square") ? 1 : name.startsWith("Rectangle") ? 2 : 4;
+    }
+
+    /** The card that says "내 기기 / 탭하여 추가": the 2x1 or the 4x1 entrance, as opposed to a device card. */
+    static boolean isEntrance(View card) {
+        String name = card.getClass().getSimpleName();
+        return name.equals("RectangleEntranceCardView") || name.equals("NoDeviceEntranceCardView");
     }
 
     static void find(View view, List<View> found) {
