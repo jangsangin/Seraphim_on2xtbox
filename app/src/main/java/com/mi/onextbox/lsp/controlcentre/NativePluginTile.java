@@ -4,6 +4,7 @@ import android.content.Context;
 import android.util.Log;
 import android.graphics.Outline;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.view.ViewOutlineProvider;
 import android.view.View;
@@ -491,6 +492,12 @@ final class NativePluginTile implements TileSource {
                 @Override public void getOutline(View view, Outline outline) {
                     RectF r = capsuleRect(new RectF(), 0f);
                     if (r.width() > 0 && r.height() > 0) {
+                        if (stockCapsule() && android.os.Build.VERSION.SDK_INT >= 30) {
+                            Path path = new Path();
+                            smoothCapsule(path, r);
+                            outline.setPath(path);
+                            return;
+                        }
                         outline.setRoundRect(Math.round(r.left), Math.round(r.top), Math.round(r.right),
                                 Math.round(r.bottom), capsuleRadius(r));
                     }
@@ -671,6 +678,44 @@ final class NativePluginTile implements TileSource {
             return out;
         }
 
+        private final Path rimPath = new Path();
+
+        /** No corner setting (or 100%): the stock capsule, whose ends are not circles but a smooth superellipse. */
+        private boolean stockCapsule() {
+            return cornerFraction < 0 || cornerFraction >= 1;
+        }
+
+        /**
+         * The stock card's end shape, measured on a stock 2x1 card (fit error under 1 px): a superellipse of
+         * exponent 2.15 whose curved part is 1.13 times the half height wide. The circular clip and rim that were
+         * drawn here while dragging gave the card a different, plainly round end than the one it has at rest.
+         */
+        private void smoothCapsule(Path path, RectF r) {
+            path.rewind();
+            float b = r.height() / 2f;
+            float a = Math.min(b * 1.127f, r.width() / 2f);
+            if (b <= 0 || a <= 0) return;
+            final double exponent = 2.0 / 2.15;
+            final int steps = 24;
+            float cy = r.centerY();
+            path.moveTo(r.left + a, r.top);
+            path.lineTo(r.right - a, r.top);
+            for (int i = 1; i <= steps; i++) {
+                double t = -Math.PI / 2 + Math.PI * i / steps;
+                double c = Math.cos(t), s = Math.sin(t);
+                path.lineTo((float) (r.right - a + a * Math.pow(Math.abs(c), exponent)),
+                        (float) (cy + b * Math.signum(s) * Math.pow(Math.abs(s), exponent)));
+            }
+            path.lineTo(r.left + a, r.bottom);
+            for (int i = 1; i <= steps; i++) {
+                double t = Math.PI / 2 + Math.PI * i / steps;
+                double c = Math.cos(t), s = Math.sin(t);
+                path.lineTo((float) (r.left + a - a * Math.pow(Math.abs(c), exponent)),
+                        (float) (cy + b * Math.signum(s) * Math.pow(Math.abs(s), exponent)));
+            }
+            path.close();
+        }
+
         private float capsuleRadius(RectF bounds) {
             float half = Math.min(bounds.width(), bounds.height()) / 2f;
             return cornerFraction < 0 ? half : half * Math.min(1, cornerFraction);
@@ -705,6 +750,11 @@ final class NativePluginTile implements TileSource {
             if (resizePreview == null || squeezedEntrance()) return;
             // The stock rim is cut off with the clipped card; redraw it along the live capsule.
             capsuleRect(rimBounds, rim.getStrokeWidth() / 2f);
+            if (stockCapsule()) {
+                smoothCapsule(rimPath, rimBounds);
+                canvas.drawPath(rimPath, rim);
+                return;
+            }
             float radius = capsuleRadius(rimBounds);
             canvas.drawRoundRect(rimBounds, radius, radius, rim);
         }
