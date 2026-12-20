@@ -862,19 +862,23 @@ final class NativePluginTile implements TileSource {
                         // already given by the card it came from): ask for the other size and back, so it swaps to
                         // its own 2x1 text card instead of leaving the 4x1 icon card cut off at the cell.
                         retriedCard = card;
+                        staleSince = android.os.SystemClock.uptimeMillis();
                         final TileLayout.Span wanted = pluginSize(requestedSize);
-                        post(() -> {
-                            retryDoneCard = card;
-                            if (tile == null || LIVE_HOST.get(plugin) != this) {
-                                requestLayout();
-                                return;
-                            }
+                        Runnable reapply = () -> {
+                            if (tile == null || LIVE_HOST.get(plugin) != this) return;
                             RailPanel.trace("My Devices: 4x1 icon card shown in a 2x1 cell, re-applying the 2x1 size");
                             applySize(TileLayout.Span.FULL_WIDE);
                             applySize(wanted);
                             actualCardRight = actualCardBottom = 0;
                             requestLayout();
-                        });
+                        };
+                        post(reapply);
+                        // The plug-in swaps its card a frame or two later, and another panel switch can put the 4x1
+                        // card back: ask once more if it is still there, and always look again when the hold ends.
+                        postDelayed(() -> {
+                            if (tile != null && card.getWidth() > tile.getMeasuredWidth() + 1) reapply.run();
+                        }, 150);
+                        postDelayed(this::requestLayout, STALE_HOLD_MS + 20);
                     }
                     continue;
                 }
@@ -895,13 +899,14 @@ final class NativePluginTile implements TileSource {
             boolean pending = false;
             for (View card : shownCards()) {
                 if (card.getClass().getSimpleName().startsWith("NoDevice") && card.getWidth() > tile.getMeasuredWidth() + 1
-                        && card == retriedCard && card != retryDoneCard) pending = true;
+                        && card == retriedCard
+                        && android.os.SystemClock.uptimeMillis() - staleSince < STALE_HOLD_MS) pending = true;
             }
             if (pending != staleHidden) {
                 staleHidden = pending;
                 setTransitionAlpha(pending ? 0f : 1f);
             }
-            if (!overflow) retriedCard = retryDoneCard = null;
+            if (!overflow) retriedCard = null;
             if (overflow != overflowTraced) {
                 overflowTraced = overflow;
                 if (overflow) RailPanel.trace("My Devices: a shown card is wider than its " + tile.getMeasuredWidth() + " px cell");
@@ -911,7 +916,8 @@ final class NativePluginTile implements TileSource {
         private boolean overflowTraced;
         private View retriedCard;
         private boolean staleHidden;
-        private View retryDoneCard;
+        private long staleSince;
+        private static final long STALE_HOLD_MS = 400;
 
         /** Lays the stock capsule out again at the card's width, keeping its own side inset (preview frames). */
         private void fitCard(View child) {
@@ -1029,6 +1035,13 @@ final class NativePluginTile implements TileSource {
         void claimSize() {
             if (tile == null || api.sizing() == null || resizePreview != null) return;
             if (LIVE_HOST.get(plugin) != this && owner != null) {
+                // Give the plug-in the size before its panel is built in this card, not only after: built first at the
+                // other size it showed the 4x1 icon card in a 2x1 cell for a few frames after every panel switch.
+                TileLayout.Span before = pluginSize(requestedSize);
+                if (!TileLayout.Span.FULL_WIDE.equals(before) && api.sizing() != null) {
+                    applySize(TileLayout.Span.FULL_WIDE);
+                    applySize(before);
+                }
                 if (takeLivePanel()) {
                     RailPanel.trace("My Devices: live panel moved to the card on screen"
                             + ", size " + requestedSize.columns() + "x" + requestedSize.rows());
