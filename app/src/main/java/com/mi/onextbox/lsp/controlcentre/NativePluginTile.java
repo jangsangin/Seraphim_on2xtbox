@@ -150,6 +150,63 @@ final class NativePluginTile implements TileSource {
         }
     }
 
+    /** Set while one of our cards resizes the plug-in itself (setNewSize): that size is meant, never corrected. */
+    private static boolean applyingSize;
+
+    /**
+     * The plug-in rebuilds its panel by itself too (FixedSeparateModelPanel.onCreatePanel, panel class
+     * {@code com.oplus.deviceplugin.sdk.ui.panel.m}), and then with a size of its own choosing: in a 2x1 card on a rail
+     * that never moved it came back as the 4x1 icon card every time the control centre was shown, and our card swapped
+     * it back to the 2x1 text card 150 ms later (LSPosed log 12-21 06:33, "4x1 icon card shown in a 2x1 cell" about
+     * every 2 s; 리노: "하나만 있어도 깜빡여"). onCreatePanel picks the card from its span argument (2x1 = text card,
+     * anything else = icon card), so a panel built inside one of our cards is now built at that card's size.
+     */
+    static void installPanelSize(ControlCentreModule module, ClassLoader loader, List<HookHandle> hooks) {
+        try {
+            Class<?> panel = loader.loadClass("com.oplus.deviceplugin.sdk.ui.panel.m");
+            Class<?> spanType = loader.loadClass("com.android.systemui.plugins.qs.SpanSizeInPlugin");
+            Method create = null;
+            for (Method method : panel.getDeclaredMethods()) {
+                Class<?>[] types = method.getParameterTypes();
+                if ("onCreatePanel".equals(method.getName()) && types.length == 3 && types[2] == spanType) create = method;
+            }
+            if (create == null) throw new NoSuchMethodException("onCreatePanel");
+            Constructor<?> make = spanType.getConstructor(int.class, int.class);
+            Method columns = spanType.getMethod("getColSpan"), rows = spanType.getMethod("getRowSpan");
+            hooks.add(module.hook(create).intercept(chain -> {
+                if (applyingSize || !(chain.getArg(0) instanceof View container) || chain.getArg(2) == null) {
+                    return chain.proceed();
+                }
+                Host host = null;
+                for (Object current = container; current instanceof View view; current = view.getParent()) {
+                    if (current instanceof Host found) {
+                        host = found;
+                        break;
+                    }
+                }
+                if (host == null || host.requestedSize == null || host.resizePreview != null) return chain.proceed();
+                try {
+                    TileLayout.Span wanted = host.pluginSize(host.requestedSize);
+                    int asked = (int) columns.invoke(chain.getArg(2)), askedRows = (int) rows.invoke(chain.getArg(2));
+                    if (asked != wanted.columns() || askedRows != wanted.rows()) {
+                        RailPanel.trace("My Devices: plug-in rebuilt its panel as " + asked + "x" + askedRows + " in a "
+                                + wanted.columns() + "x" + wanted.rows() + " card; built at the card's size");
+                        host.appliedSize = wanted;
+                        PLUGIN_SIZES.put(host.plugin(), wanted);
+                        return chain.proceed(new Object[]{chain.getArg(0), chain.getArg(1),
+                                make.newInstance(wanted.columns(), wanted.rows())});
+                    }
+                } catch (ReflectiveOperationException | RuntimeException failed) {
+                    RailPanel.trace("My Devices: cannot keep the panel size (" + failed + ")");
+                }
+                return chain.proceed();
+            }));
+            module.log(Log.INFO, ControlCentreModule.TAG, "My Devices: plug-in panel builds follow the card size");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            module.log(Log.INFO, ControlCentreModule.TAG, "My Devices: panel build size unavailable (" + unavailable + ")");
+        }
+    }
+
     static boolean isMounted(Object holder) {
         return MOUNTED_HOLDERS.contains(holder);
     }
@@ -1168,6 +1225,10 @@ final class NativePluginTile implements TileSource {
         }
 
         /** Rebuilds the plug-in's single live panel inside this card's holder, as the stock holder does on bind. */
+        private Object plugin() {
+            return plugin;
+        }
+
         private boolean takeLivePanel() {
             if (LIVE_HOST.get(plugin) instanceof Host previous && previous != this) previous.captureNow();
             try {
@@ -1208,7 +1269,12 @@ final class NativePluginTile implements TileSource {
             if (LIVE_HOST.get(plugin) instanceof Host live && live != this && live.isAttachedToWindow()) return;
             try {
                 Sizing sizing = api.sizing();
-                sizing.apply().invoke(plugin, sizing.span().newInstance(size.columns(), size.rows()));
+                applyingSize = true;
+                try {
+                    sizing.apply().invoke(plugin, sizing.span().newInstance(size.columns(), size.rows()));
+                } finally {
+                    applyingSize = false;
+                }
                 appliedSize = size;
                 PLUGIN_SIZES.put(plugin, size);
             } catch (ReflectiveOperationException | RuntimeException unavailable) {
