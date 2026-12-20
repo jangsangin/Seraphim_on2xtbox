@@ -108,6 +108,42 @@ final class NativePluginTile implements TileSource {
         module.log(Log.INFO, ControlCentreModule.TAG, "My Devices: entrance tap fix on " + hooked + " card types");
     }
 
+    /**
+     * The span the stock holder hands to the plug-in when it builds the live panel in a card is its grid data size
+     * (doubled for the personal area): {@code EditablePluginViewHolder.attachPluginViewIfNeeded} ->
+     * {@code BaseEditableViewHolder.getCurrRealSize}. My Devices builds its 2x1 text card for a 2x1 span and the 4x1
+     * icon card for anything else (SysUiPluginService / FixedSeparateModelPanel.onCreatePanel). A card of ours whose
+     * grid data does not carry that size made the panel start as the 4x1 icon card in a 2x1 cell. While we move the
+     * live panel into a card, that holder now reports the size the card is supposed to have.
+     */
+    private static final ThreadLocal<Object[]> ATTACH_SPAN = new ThreadLocal<>();
+
+    static void installAttachSize(ControlCentreModule module, ClassLoader loader, List<HookHandle> hooks) {
+        try {
+            Class<?> base = loader.loadClass("com.oplus.systemui.plugins.qs.customize.view.viewholder.BaseEditableViewHolder");
+            Method real = base.getDeclaredMethod("getCurrRealSize");
+            Class<?> spanType = real.getReturnType();
+            Class<?> cache = loader.loadClass("com.oplusos.systemui.common.model.SpanCache");
+            Object instance = cache.getField("INSTANCE").get(null);
+            Method make = cache.getMethod("spanSize", int.class, int.class);
+            hooks.add(module.hook(real).intercept(chain -> {
+                Object[] wanted = ATTACH_SPAN.get();
+                if (wanted != null && wanted[0] == chain.getThisObject()) {
+                    try {
+                        Object forced = make.invoke(instance, wanted[1], wanted[2]);
+                        if (spanType.isInstance(forced)) return forced;
+                    } catch (ReflectiveOperationException | RuntimeException failed) {
+                        RailPanel.trace("My Devices: cannot force the panel size (" + failed + ")");
+                    }
+                }
+                return chain.proceed();
+            }));
+            module.log(Log.INFO, ControlCentreModule.TAG, "My Devices: panel size at attach hooked");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            module.log(Log.INFO, ControlCentreModule.TAG, "My Devices: panel size at attach unavailable (" + unavailable + ")");
+        }
+    }
+
     static boolean isMounted(Object holder) {
         return MOUNTED_HOLDERS.contains(holder);
     }
@@ -1067,7 +1103,13 @@ final class NativePluginTile implements TileSource {
             try {
                 java.lang.reflect.Field attached = ControlCentreModule.field(api.holder(), "isPluginViewAttached");
                 attached.setBoolean(owner, false);
-                api.holder().getMethod("attachPluginViewIfNeeded").invoke(owner);
+                TileLayout.Span built = pluginSize(requestedSize);
+                ATTACH_SPAN.set(new Object[]{owner, built.columns(), built.rows()});
+                try {
+                    api.holder().getMethod("attachPluginViewIfNeeded").invoke(owner);
+                } finally {
+                    ATTACH_SPAN.remove();
+                }
                 if (!attached.getBoolean(owner)) {
                     RailPanel.trace("My Devices: holder not listening, live panel stays where it is");
                     return false;
