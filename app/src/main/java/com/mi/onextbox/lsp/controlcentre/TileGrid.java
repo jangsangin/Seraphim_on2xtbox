@@ -3326,12 +3326,7 @@ final class TileGrid extends ViewGroup {
             if (mediaPage != null) removeView(mediaPage);
             mediaPage = page;
             if (page != null) {
-                FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(mediaWidth > 0 ? mediaWidth : -1, -1);
-                if (mediaWidth > 0) {
-                    params.gravity = Gravity.RIGHT;
-                    params.rightMargin = mediaRight;
-                }
-                addView(page, params);
+                addView(page, new FrameLayout.LayoutParams(-1, -1));
                 page.setTranslationX(getScrollX());
             }
             if (showingView != null && showingView != page && showingView == mediaPage) showingView = null;
@@ -3345,17 +3340,12 @@ final class TileGrid extends ViewGroup {
 
         /** Landscape: the media player is {@code width} wide, {@code right} from the panel's right edge (0 width = whole panel). */
         void setMediaWidth(int width, int right) {
-            mediaWidth = Math.max(0, width);
-            mediaRight = mediaWidth > 0 ? Math.max(0, right) : 0;
-            if (mediaPage == null) return;
-            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) mediaPage.getLayoutParams();
-            int wanted = mediaWidth > 0 ? mediaWidth : -1;
-            int gravity = mediaWidth > 0 ? Gravity.RIGHT : Gravity.NO_GRAVITY;
-            if (params.width == wanted && params.gravity == gravity && params.rightMargin == mediaRight) return;
-            params.width = wanted;
-            params.gravity = gravity;
-            params.rightMargin = mediaRight;
-            mediaPage.setLayoutParams(params);
+            int newWidth = Math.max(0, width);
+            int newRight = newWidth > 0 ? Math.max(0, right) : 0;
+            if (newWidth == mediaWidth && newRight == mediaRight) return;
+            mediaWidth = newWidth;
+            mediaRight = newRight;
+            if (mediaPage != null) requestLayout();
         }
 
         /** Adds an independent extra panel after the others. */
@@ -3700,7 +3690,10 @@ final class TileGrid extends ViewGroup {
             grid().measure(MeasureSpec.makeMeasureSpec(getMeasuredWidth(), MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY));
             for (int i = 1; i < getChildCount(); i++) {
-                getChildAt(i).measure(MeasureSpec.makeMeasureSpec(getMeasuredWidth(), MeasureSpec.EXACTLY),
+                View child = getChildAt(i);
+                int childWidth = child == mediaPage && mediaWidth > 0
+                        ? Math.min(mediaWidth, getMeasuredWidth()) : getMeasuredWidth();
+                child.measure(MeasureSpec.makeMeasureSpec(childWidth, MeasureSpec.EXACTLY),
                         MeasureSpec.makeMeasureSpec(viewportHeight(), MeasureSpec.EXACTLY));
             }
         }
@@ -3710,7 +3703,10 @@ final class TileGrid extends ViewGroup {
             grid.layout(0, 0, grid.getMeasuredWidth(), grid.getMeasuredHeight());
             for (int i = 1; i < getChildCount(); i++) {
                 View panel = getChildAt(i);
-                panel.layout(0, 0, panel.getMeasuredWidth(), panel.getMeasuredHeight());
+                // Landscape media page: as wide as asked and mediaRight from the right edge (the rest on its left).
+                int panelLeft = panel == mediaPage && mediaWidth > 0
+                        ? Math.max(0, getMeasuredWidth() - mediaRight - panel.getMeasuredWidth()) : 0;
+                panel.layout(panelLeft, 0, panelLeft + panel.getMeasuredWidth(), panel.getMeasuredHeight());
                 panel.setTranslationX(getScrollX());
             }
             if (panelAfterLayout >= 0) {

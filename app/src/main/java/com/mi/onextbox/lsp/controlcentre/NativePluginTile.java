@@ -368,7 +368,7 @@ final class NativePluginTile implements TileSource {
         // Keep the capsule clip through the resync so the stock card never flashes a square
         // edge while it switches from the 4x1 to the 2x1 layout.
         host.postDelayed(() -> {
-            if (host.resizePreview == null) host.setClipToOutline(host.overflowClip);
+            if (host.resizePreview == null) host.setClipToOutline(false);
         }, 250);
     }
 
@@ -870,16 +870,13 @@ final class NativePluginTile implements TileSource {
                 }
                 overflow |= card.getWidth() > tile.getMeasuredWidth() + 1;
             }
-            // A card wider than its cell is cut at the cell's edge: through the outline that edge is a round end,
-            // not the square one (My Devices 2x1, right side).
-            if (resizePreview == null && overflow != overflowClip) {
-                overflowClip = overflow;
-                setClipToOutline(overflow);
-                invalidateOutline();
+            if (overflow != overflowTraced) {
+                overflowTraced = overflow;
+                if (overflow) RailPanel.trace("My Devices: a shown card is wider than its " + tile.getMeasuredWidth() + " px cell");
             }
         }
 
-        private boolean overflowClip;
+        private boolean overflowTraced;
 
         /** Lays the stock capsule out again at the card's width, keeping its own side inset (preview frames). */
         private void fitCard(View child) {
