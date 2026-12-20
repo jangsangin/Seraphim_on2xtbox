@@ -474,6 +474,18 @@ final class TileGrid extends ViewGroup {
     int pageCount() { return pageCount; }
 
     /** Bounds of the tiles on {@code page} in grid coordinates, or false when the page has none. */
+    /**
+     * The area a page covers with every cell filled (4x8 in portrait, 6x4 in landscape), whatever tiles it holds.
+     * The panels shrink around this box, so a panel with few or off-centre tiles shrinks like a full one.
+     */
+    boolean fullPageBounds(int page, RectF out) {
+        if (unit <= 0) return pageContentBounds(page, out);
+        int left = pageOffset(page) + gridLeft;
+        int top = getPaddingTop();
+        out.set(left, top, left + spanPixels(layout.columns), top + spanPixels(layout.rowsPerPage));
+        return true;
+    }
+
     boolean pageContentBounds(int page, RectF out) {
         boolean any = false;
         for (TileView view : views) {
@@ -3632,7 +3644,7 @@ final class TileGrid extends ViewGroup {
             if (view instanceof RailPanel railPanel) return railPanel.contentBounds(out);
             if (view instanceof RailMediaPanel media) return media.contentBounds(out);
             if (view != null) return false;
-            if (!grid().pageContentBounds(gridPage, out)) return false;
+            if (!grid().fullPageBounds(gridPage, out)) return false;
             out.offset(-grid().pageOffset(gridPage), 0);
             return true;
         }

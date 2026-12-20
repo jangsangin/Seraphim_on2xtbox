@@ -213,7 +213,7 @@ final class RailPanel extends FrameLayout {
 
     /** Bounds of this panel's tiles in panel coordinates, or false when it has none. */
     boolean contentBounds(android.graphics.RectF out) {
-        if (!grid.pageContentBounds(pager.currentPage(), out)) return false;
+        if (!grid.fullPageBounds(pager.currentPage(), out)) return false;
         out.offset(grid.getLeft() - pager.getScrollX() + pager.getLeft(), grid.getTop() + pager.getTop());
         return true;
     }
