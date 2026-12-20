@@ -855,7 +855,23 @@ final class NativePluginTile implements TileSource {
                 if (name.startsWith("NoDevice") || name.startsWith("Square")) {
                     // The plug-in's single live panel can still be on another card: this 2x1 card then shows the 4x1
                     // icon card, wider than the cell. It cannot be re-laid here, so round it off with the cell's capsule.
-                    overflow |= card.getWidth() > tile.getMeasuredWidth() + 1;
+                    boolean wide = card.getWidth() > tile.getMeasuredWidth() + 1;
+                    overflow |= wide;
+                    if (wide && card != retriedCard && LIVE_HOST.get(plugin) == this && api.sizing() != null) {
+                        // A plug-in panel built here starts as 4x1 and takes "2x1" as no change (the size it was
+                        // already given by the card it came from): ask for the other size and back, so it swaps to
+                        // its own 2x1 text card instead of leaving the 4x1 icon card cut off at the cell.
+                        retriedCard = card;
+                        final TileLayout.Span wanted = pluginSize(requestedSize);
+                        post(() -> {
+                            if (tile == null || LIVE_HOST.get(plugin) != this) return;
+                            RailPanel.trace("My Devices: 4x1 icon card shown in a 2x1 cell, re-applying the 2x1 size");
+                            applySize(TileLayout.Span.FULL_WIDE);
+                            applySize(wanted);
+                            actualCardRight = actualCardBottom = 0;
+                            requestLayout();
+                        });
+                    }
                     continue;
                 }
                 int before = card.getWidth();
@@ -870,6 +886,7 @@ final class NativePluginTile implements TileSource {
                 }
                 overflow |= card.getWidth() > tile.getMeasuredWidth() + 1;
             }
+            if (!overflow) retriedCard = null;
             if (overflow != overflowTraced) {
                 overflowTraced = overflow;
                 if (overflow) RailPanel.trace("My Devices: a shown card is wider than its " + tile.getMeasuredWidth() + " px cell");
@@ -877,6 +894,7 @@ final class NativePluginTile implements TileSource {
         }
 
         private boolean overflowTraced;
+        private View retriedCard;
 
         /** Lays the stock capsule out again at the card's width, keeping its own side inset (preview frames). */
         private void fitCard(View child) {
