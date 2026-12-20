@@ -4084,6 +4084,9 @@ final class TileGrid extends ViewGroup {
         void setViewportHeight(int height) {
             if (viewportHeight == height) return;
             viewportHeight = height;
+            // The media panel sizes its player from the viewport: one measured before the viewport was known (after a
+            // rotation) kept that taller size until something else touched it.
+            if (mediaPage != null) mediaPage.requestLayout();
             requestLayout();
         }
 
