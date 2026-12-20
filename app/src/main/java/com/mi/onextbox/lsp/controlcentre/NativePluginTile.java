@@ -368,7 +368,7 @@ final class NativePluginTile implements TileSource {
         // Keep the capsule clip through the resync so the stock card never flashes a square
         // edge while it switches from the 4x1 to the 2x1 layout.
         host.postDelayed(() -> {
-            if (host.resizePreview == null) host.setClipToOutline(false);
+            if (host.resizePreview == null) host.setClipToOutline(host.overflowClip);
         }, 250);
     }
 
@@ -849,9 +849,15 @@ final class NativePluginTile implements TileSource {
          */
         private void fitShownTextCard() {
             if (tile == null || tile.getMeasuredWidth() <= 0) return;
+            boolean overflow = false;
             for (View card : shownCards()) {
                 String name = card.getClass().getSimpleName();
-                if (name.startsWith("NoDevice") || name.startsWith("Square")) continue;
+                if (name.startsWith("NoDevice") || name.startsWith("Square")) {
+                    // The plug-in's single live panel can still be on another card: this 2x1 card then shows the 4x1
+                    // icon card, wider than the cell. It cannot be re-laid here, so round it off with the cell's capsule.
+                    overflow |= card.getWidth() > tile.getMeasuredWidth() + 1;
+                    continue;
+                }
                 int before = card.getWidth();
                 fitCard(card);
                 if (card.getWidth() != before) {
@@ -862,8 +868,18 @@ final class NativePluginTile implements TileSource {
                         RailPanel.trace(fit);
                     }
                 }
+                overflow |= card.getWidth() > tile.getMeasuredWidth() + 1;
+            }
+            // A card wider than its cell is cut at the cell's edge: through the outline that edge is a round end,
+            // not the square one (My Devices 2x1, right side).
+            if (resizePreview == null && overflow != overflowClip) {
+                overflowClip = overflow;
+                setClipToOutline(overflow);
+                invalidateOutline();
             }
         }
+
+        private boolean overflowClip;
 
         /** Lays the stock capsule out again at the card's width, keeping its own side inset (preview frames). */
         private void fitCard(View child) {

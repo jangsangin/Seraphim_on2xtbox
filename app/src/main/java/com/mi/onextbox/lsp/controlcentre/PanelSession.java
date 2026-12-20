@@ -1432,7 +1432,20 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (!landscape && railMedia != null && railMedia.player().getWidth() > 0) {
             portraitMediaWidth = railMedia.player().getWidth();
         }
-        scroll.setMediaWidth(landscape ? Math.round(root.getWidth() * 0.85f) : 0);
+        int markCenter = left + dp(PageRail.restMarkDp());
+        if (!landscape && railMedia != null && railMedia.player().getWidth() > 0 && scroll.showsPanelView()
+                && scroll.viewOfPanel(scroll.currentPanel()) == railMedia) {
+            // The gap between the player's right edge and the rail marks, in portrait, for landscape to keep.
+            android.graphics.Rect player = new android.graphics.Rect(0, 0, railMedia.player().getWidth(),
+                    railMedia.player().getHeight());
+            root.offsetDescendantRectToMyCoords(railMedia.player(), player);
+            if (markCenter > player.right) portraitMediaGap = markCenter - player.right;
+        }
+        // Landscape: the player is 85% of the screen's width, as far from the rail marks as in portrait; what is
+        // left over goes to its left side.
+        int mediaWidth = landscape ? Math.round(root.getWidth() * 0.85f) : 0;
+        int mediaRight = landscape ? Math.max(0, box.right - (markCenter - (portraitMediaGap > 0 ? portraitMediaGap : dp(20)))) : 0;
+        scroll.setMediaWidth(mediaWidth, mediaRight);
         ensureRailMedia();
         ensureRailPanels();
         boolean listening = root.isShown() && tilePanel.isShown();
@@ -1786,6 +1799,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     /** The media player's width in portrait, kept for landscape (a rotation rebuilds nothing of the panel's own). */
     private static int portraitMediaWidth;
+    private static int portraitMediaGap;
 
     /**
      * Portrait: the whole panel height. Landscape: the player is as tall as it is wide in portrait (the portrait width

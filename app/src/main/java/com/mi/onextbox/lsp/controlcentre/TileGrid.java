@@ -575,8 +575,8 @@ final class TileGrid extends ViewGroup {
      */
     private int gripVisibility(TileView view) {
         if (!editing || view.source.resizeSizes().size() <= 1) return INVISIBLE;
-        if (view.source instanceof NativePluginTile plugin
-                && (plugin.inExtraPanel() || !plugin.hasCard(view.nativeView))) return INVISIBLE;
+        // My Devices has no resize grip anywhere: its size (2x1 or 4x1) is the one picked in the catalog, as stock.
+        if (view.source instanceof NativePluginTile) return INVISIBLE;
         return VISIBLE;
     }
 
@@ -3327,7 +3327,10 @@ final class TileGrid extends ViewGroup {
             mediaPage = page;
             if (page != null) {
                 FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(mediaWidth > 0 ? mediaWidth : -1, -1);
-                if (mediaWidth > 0) params.gravity = Gravity.CENTER_HORIZONTAL;
+                if (mediaWidth > 0) {
+                    params.gravity = Gravity.RIGHT;
+                    params.rightMargin = mediaRight;
+                }
                 addView(page, params);
                 page.setTranslationX(getScrollX());
             }
@@ -3338,18 +3341,20 @@ final class TileGrid extends ViewGroup {
 
         boolean hasMediaPanel() { return mediaPage != null; }
 
-        private int mediaWidth;
+        private int mediaWidth, mediaRight;
 
-        /** Landscape: the media player is as wide as the grid (0 = the whole panel), centred. */
-        void setMediaWidth(int width) {
+        /** Landscape: the media player is {@code width} wide, {@code right} from the panel's right edge (0 width = whole panel). */
+        void setMediaWidth(int width, int right) {
             mediaWidth = Math.max(0, width);
+            mediaRight = mediaWidth > 0 ? Math.max(0, right) : 0;
             if (mediaPage == null) return;
             FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) mediaPage.getLayoutParams();
             int wanted = mediaWidth > 0 ? mediaWidth : -1;
-            int gravity = mediaWidth > 0 ? Gravity.CENTER_HORIZONTAL : Gravity.NO_GRAVITY;
-            if (params.width == wanted && params.gravity == gravity) return;
+            int gravity = mediaWidth > 0 ? Gravity.RIGHT : Gravity.NO_GRAVITY;
+            if (params.width == wanted && params.gravity == gravity && params.rightMargin == mediaRight) return;
             params.width = wanted;
             params.gravity = gravity;
+            params.rightMargin = mediaRight;
             mediaPage.setLayoutParams(params);
         }
 
