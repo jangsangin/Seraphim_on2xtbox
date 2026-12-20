@@ -1404,8 +1404,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     /**
-     * Places the page rail in the gutter right of the grid, level with the grid's viewport. Only shown in
-     * portrait with more than one page, and not while the tile catalog is open.
+     * Places the page rail in the gutter right of the grid, level with the grid's viewport. Shown in portrait and
+     * landscape with more than one page, and not while the tile catalog is open.
      */
     private void updateRail(boolean adding, boolean horizontalSwipe, boolean editing, boolean locked) {
         // The stock catalog opened from an extra panel keeps that panel behind it (the rail itself hides).
@@ -1413,7 +1413,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         // The panel shown behind the catalog takes no touches: a tap on the catalog would otherwise reach the
         // panel's tiles first (removing one with its "−", or swallowing the tap meant for the catalog).
         for (RailPanel panel : railPanels) panel.setTouchesBlocked(catalogOverPanel);
-        boolean show = railEnabled && !landscape && (!adding || catalogOverPanel)
+        boolean show = railEnabled && (!adding || catalogOverPanel)
                 && scroll.isLaidOut() && scroll.getWidth() > 0;
         if (!show) {
             unmountRail();

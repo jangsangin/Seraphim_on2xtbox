@@ -955,7 +955,8 @@ final class TileGrid extends ViewGroup {
                 resizeChoices.put(size, layout);
                 stops.add(new float[]{width, height});
             }
-            if (springApi != null) {
+            // My Devices has two fixed sizes and swaps its stock card on release: nothing springs while dragging.
+            if (springApi != null && !(view.source instanceof NativePluginTile)) {
                 spring = springApi.begin(resizeStart.width(), resizeStart.height(), stops, resizeOvertravel,
                         (w, h) -> drawResizeFrame(view, w, h), () -> post(finishResize), event);
             }
@@ -1003,8 +1004,11 @@ final class TileGrid extends ViewGroup {
                 resizeMoved |= dragged;
                 updateSizeTarget(view, dx, dy);
                 float travelX, travelY;
-                if (view.source instanceof NativePluginTile && minWidth < maxWidth) {
-                    travelX = resistedSize(resizeStart.width() + dx, minWidth, maxWidth) - resizeStart.width();
+                if (view.source instanceof NativePluginTile) {
+                    // Like the stock editor, My Devices is only ever 2x1 or 4x1: the tile keeps its size under the
+                    // finger (a tick marks the other size) and the stock card swaps to it on release. Following the
+                    // finger stretched the card between the two sizes, with a clip and rim of our own.
+                    travelX = 0;
                     travelY = 0;
                 } else {
                     travelX = resistedTravel(dx, resizeStart.width(), resizePixels(view, snap, snap.columns()));
@@ -1141,16 +1145,13 @@ final class TileGrid extends ViewGroup {
         float targetHeight = resizePixels(view, snap, snap.rows());
         boolean vacated = (targetWidth >= resizeStart.width() || width <= targetWidth + gap / 2f)
                 && (targetHeight >= resizeStart.height() || height <= targetHeight + gap / 2f);
-        setPreview(vacated ? resizeTargetLayout : null);
+        setPreview(vacated && !(view.source instanceof NativePluginTile) ? resizeTargetLayout : null);
         float widthProgress = (width - unit) / pitch();
         float heightProgress = (height - unit) / pitch();
         float widthPhase = widthProgress <= 1 ? widthProgress : (widthProgress - 1) / 2;
         float blur = Math.max(transitionPeak(widthPhase), transitionPeak(heightProgress));
         if (view.source instanceof NativeWidgets.Slider && view.nativeView != null) {
             view.source.resizeView(view.nativeView, snap);
-        }
-        if (minWidth < maxWidth && view.source instanceof NativePluginTile plugin) {
-            plugin.previewResize(view.nativeView, width, minWidth, maxWidth, view.cell.span());
         }
         view.blendResize(widthProgress, heightProgress, Math.round(blur * (dragBlur.length - 1)));
         moveFrame.set(resizeStart.left, resizeStart.top, resizeStart.left + width, resizeStart.top + height);
