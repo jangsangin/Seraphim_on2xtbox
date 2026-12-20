@@ -1438,6 +1438,17 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         scroll.setMediaWidth(landscape ? Math.round(root.getWidth() * LANDSCAPE_MEDIA_WIDTH) : 0, 0);
         ensureRailMedia();
         ensureRailPanels();
+        if (railMedia != null) {
+            // For the odd moment the media panel is the whole screen's size: log every size it takes.
+            String size = (landscape ? "landscape" : "portrait") + " panel " + railMedia.getWidth() + "x"
+                    + railMedia.getHeight() + ", player " + railMedia.player().getWidth() + "x"
+                    + railMedia.player().getHeight() + ", root " + root.getWidth() + "x" + root.getHeight()
+                    + ", stock card " + railMedia.usesStockCard();
+            if (!size.equals(lastMediaSize)) {
+                lastMediaSize = size;
+                RailPanel.trace("Rail media size: " + size);
+            }
+        }
         if (keepMediaPanel && railMedia != null) {
             keepMediaPanel = false;
             scroll.showViewAfterLayout(railMedia);
@@ -1474,6 +1485,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         updateStockAddButton();
     }
 
+    private String lastMediaSize;
     private boolean keepMediaPanel;
     private int keepExtraPanel = -1;
     private float railVerticalAlpha = 1f;
