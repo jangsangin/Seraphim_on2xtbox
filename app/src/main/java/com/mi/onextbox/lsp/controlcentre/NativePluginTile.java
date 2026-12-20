@@ -507,6 +507,11 @@ final class NativePluginTile implements TileSource {
         private final RectF rimBounds = new RectF();
         private TileLayout.Span requestedSize;
         private long lastSnapshot;
+        // When this card took the plug-in's live panel. Until the panel has rebuilt into this card's own size the
+        // card keeps showing its picture: scrolling from a rail with a 2x1 My Devices card to one with a 4x1 card
+        // showed the 2x1 text card in the 4x1 cell for a few frames, then the icon card (리노, 12-21 video).
+        private long liveSince;
+        private static final long LIVE_HOLD_MS = 700;
         private boolean capturing;
         private final Runnable snapshotTask = this::captureNow;
         // A card added from the stock catalog comes before the stock adapter has bound its holder (or before
@@ -710,8 +715,13 @@ final class NativePluginTile implements TileSource {
 
         /** The picture shown by a card that does not hold the live panel; null when there is none yet. */
         private android.graphics.Bitmap snapshotToShow() {
-            if (capturing || tile == null || LIVE_HOST.get(plugin) == this || resizePreview != null
-                    || getWidth() <= 0 || getHeight() <= 0) return null;
+            if (capturing || tile == null || resizePreview != null || getWidth() <= 0 || getHeight() <= 0) return null;
+            if (LIVE_HOST.get(plugin) == this) {
+                long held = android.os.SystemClock.uptimeMillis() - liveSince;
+                if (held >= LIVE_HOLD_MS || liveCardComplete()) return null;
+                // Look again once the hold ends, even if nothing in the card changes by then.
+                postInvalidateDelayed(LIVE_HOLD_MS - held + 16);
+            }
             java.util.Map<TileLayout.Span, android.graphics.Bitmap> bySize = SNAPSHOTS.get(plugin);
             return bySize == null ? null : bySize.get(requestedSize);
         }
@@ -1175,7 +1185,14 @@ final class NativePluginTile implements TileSource {
                     return false;
                 }
                 Object old = LIVE_HOST.put(plugin, this);
-                if (old instanceof Host previous && previous != this) previous.invalidate();
+                if (old instanceof Host previous && previous != this) {
+                    previous.invalidate();
+                    liveSince = android.os.SystemClock.uptimeMillis();
+                    if (SNAPSHOTS.get(plugin) instanceof java.util.Map<?, ?> pictures && pictures.get(requestedSize) != null) {
+                        RailPanel.trace("My Devices: live panel moved here (" + requestedSize.columns() + "x"
+                                + requestedSize.rows() + "); showing its picture until the panel is rebuilt");
+                    }
+                }
                 return true;
             } catch (ReflectiveOperationException | RuntimeException unavailable) {
                 RailPanel.trace("My Devices: cannot move the live panel (" + unavailable + ")");
