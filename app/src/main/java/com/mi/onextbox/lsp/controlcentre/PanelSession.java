@@ -44,6 +44,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         final NativeWidgets.Api widgets;
         /** SystemUI's expanded media card (as on immo 1.0.149), or null when this firmware lacks it. */
         StockExpandedPlayer.Api expandedMedia;
+        /** Control centre theme (system, dark or light; from Yamada 1.0.180), or null when this firmware lacks it. */
+        ShadeThemeHooks.LivePalette shadeTheme;
         final ResizeSpring.Api resize;
         final PanelAnimation animation;
         final NativeReflow reflow;
@@ -157,6 +159,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private final ViewTreeObserver observer;
     private final SharedPreferences.OnSharedPreferenceChangeListener settingsListener;
     private final Runnable applySettings = this::loadSetting;
+    private final Runnable retryShadeTheme = this::refreshShadeTheme;
+    private int shadeThemeRetries;
     private final ViewGroup.MarginLayoutParams mountParams;
     private final int swipeOverflowTag;
     private Map<String, Entry> entries = Map.of();
@@ -237,7 +241,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                     || PanelSettings.FOLDER_TILE_SIZE.equals(key)
                     || PanelSettings.LOCK_SCREEN_ACTIONS.equals(key)
                     || PanelSettings.TILE_NAMES.equals(key) || PanelSettings.PAGE_RAIL.equals(key)
-                    || PanelSettings.PAGE_RAIL_ICONS.equals(key)) {
+                    || PanelSettings.PAGE_RAIL_ICONS.equals(key) || PanelSettings.isStockCornerKey(key)
+                    || PanelSettings.SHADE_THEME.equals(key)) {
                 root.post(applySettings);
             }
         };
@@ -247,14 +252,27 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         loadSetting();
     }
 
+    void refreshTileMaterials() {
+        if (closed) return;
+        grid.refreshTileMaterials();
+        for (RailPanel panel : railPanels) panel.refreshTileMaterials();
+    }
+
     private void loadSetting() {
         if (closed) return;
         try {
             enabled = settings.getBoolean(PanelSettings.ENABLED, false);
             openingCascade = Math.max(0, Math.min(200, settings.getInt(PanelSettings.CASCADE, 100))) / 100f;
-            appearance = PanelSettings.readAppearance(settings);
+            PanelSettings.Appearance previousAppearance = appearance;
+            appearance = PanelSettings.readAppearanceWithStockCorners(settings);
+            if (!appearance.equals(previousAppearance)) {
+                com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
+                        "Grid tile corners (x/900, -1 = system): " + appearance.radii(), null);
+            }
             folderSpan = PanelSettings.readFolderSpan(settings);
             lockScreenActions = settings.getBoolean(PanelSettings.LOCK_SCREEN_ACTIONS, false);
+            shadeThemeRetries = 0;
+            refreshShadeTheme();
             grid.setAppearance(appearance);
             grid.setFolderSpan(folderSpan);
             tileNames = settings.getBoolean(PanelSettings.TILE_NAMES, true);
@@ -265,6 +283,17 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         }
         if (!enabled) deactivate();
         root.invalidate();
+    }
+
+    /** Applies the control centre theme to SystemUI's QS palette; retried while SystemUI's repositories attach. */
+    void refreshShadeTheme() {
+        if (closed || api.shadeTheme == null) return;
+        root.removeCallbacks(retryShadeTheme);
+        if (api.shadeTheme.refresh(root.getResources().getConfiguration())) {
+            root.post(this::refreshTileMaterials);
+        } else if (api.shadeTheme.awaitingApply() && shadeThemeRetries++ < 10) {
+            root.postDelayed(retryShadeTheme, 125);
+        }
     }
 
     @Override public boolean onPreDraw() {
@@ -292,6 +321,11 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             boolean landscapeNow = root.getResources().getConfiguration().orientation
                     == Configuration.ORIENTATION_LANDSCAPE;
             if (landscape != landscapeNow) {
+                // Turning the phone keeps the rail panel that was open (media or an extra panel), not the main one.
+                View openPanel = railMounted && scroll.showsPanelView() ? scroll.viewOfPanel(scroll.currentPanel()) : null;
+                keepMediaPanel = openPanel != null && openPanel == railMedia;
+                keepExtraPanel = -1;
+                for (int i = 0; i < railPanels.size(); i++) if (railPanels.get(i) == openPanel) keepExtraPanel = i;
                 deactivate();
                 normalTop = 0;
                 landscape = landscapeNow;
@@ -1375,8 +1409,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     /**
-     * Places the page rail in the gutter right of the grid, level with the grid's viewport. Only shown in
-     * portrait with more than one page, and not while the tile catalog is open.
+     * Places the page rail in the gutter right of the grid, level with the grid's viewport. Shown in portrait and
+     * landscape with more than one page, and not while the tile catalog is open.
      */
     private void updateRail(boolean adding, boolean horizontalSwipe, boolean editing, boolean locked) {
         // The stock catalog opened from an extra panel keeps that panel behind it (the rail itself hides).
@@ -1384,7 +1418,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         // The panel shown behind the catalog takes no touches: a tap on the catalog would otherwise reach the
         // panel's tiles first (removing one with its "−", or swallowing the tap meant for the catalog).
         for (RailPanel panel : railPanels) panel.setTouchesBlocked(catalogOverPanel);
-        boolean show = railEnabled && !landscape && (!adding || catalogOverPanel)
+        boolean show = railEnabled && (!adding || catalogOverPanel)
                 && scroll.isLaidOut() && scroll.getWidth() > 0;
         if (!show) {
             unmountRail();
@@ -1400,12 +1434,34 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         int top = box.top;
         int height = Math.max(0, box.height());
         scroll.setStackMode(true);
+        // Landscape: the stock full-screen player's size, centred like every other rail panel.
+        scroll.setMediaWidth(landscape ? Math.round(root.getWidth() * LANDSCAPE_MEDIA_WIDTH) : 0, 0);
         ensureRailMedia();
         ensureRailPanels();
+        if (railMedia != null) {
+            // For the odd moment the media panel is the whole screen's size: log every size it takes.
+            String size = (landscape ? "landscape" : "portrait") + " panel " + railMedia.getWidth() + "x"
+                    + railMedia.getHeight() + ", player " + railMedia.player().getWidth() + "x"
+                    + railMedia.player().getHeight() + ", root " + root.getWidth() + "x" + root.getHeight()
+                    + ", stock card " + railMedia.usesStockCard();
+            if (!size.equals(lastMediaSize)) {
+                lastMediaSize = size;
+                RailPanel.trace("Rail media size: " + size);
+            }
+        }
+        if (keepMediaPanel && railMedia != null) {
+            keepMediaPanel = false;
+            scroll.showViewAfterLayout(railMedia);
+        } else if (keepExtraPanel >= 0 && keepExtraPanel < railPanels.size()) {
+            int index = keepExtraPanel;
+            keepExtraPanel = -1;
+            scroll.showViewAfterLayout(railPanels.get(index));
+        }
         boolean listening = root.isShown() && tilePanel.isShown();
         for (RailPanel panel : railPanels) {
             panel.setViewportHeight(scroll.viewportHeight());
-            panel.sync(appearance, folderSpan, tileNames, locked, lockScreenActions, editing, listening, null);
+            panel.sync(appearance, folderSpan, tileNames, locked, lockScreenActions, editing, listening,
+                    landscape ? new TileLayout(6, 4) : null);
         }
         if (!railMounted) {
             railParams.leftMargin = left;
@@ -1429,6 +1485,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         updateStockAddButton();
     }
 
+    private String lastMediaSize;
+    private boolean keepMediaPanel;
+    private int keepExtraPanel = -1;
     private float railVerticalAlpha = 1f;
     private boolean railOutputHidden;
 
@@ -1750,6 +1809,16 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (railTilePool != null) railTilePool.release();
     }
 
+    /** The stock landscape player takes 73% of the screen's width and 77% of its height (measured on the stock screen). */
+    private static final float LANDSCAPE_MEDIA_WIDTH = .731f, LANDSCAPE_MEDIA_HEIGHT = .773f;
+
+    /** Portrait: the whole panel height. Landscape: the stock player's height, never taller than the panel. */
+    private int mediaPlayerHeight() {
+        int viewport = scroll.viewportHeight();
+        if (!landscape || root.getHeight() <= 0) return viewport;
+        return Math.min(viewport, Math.round(root.getHeight() * LANDSCAPE_MEDIA_HEIGHT));
+    }
+
     private void ensureRailMedia() {
         if (railMedia != null && !railMedia.usesStockCard() && api.expandedMedia != null && api.expandedMedia.ready()
                 && !(scroll.showsPanelView() && scroll.viewOfPanel(scroll.currentPanel()) == railMedia)) {
@@ -1765,11 +1834,11 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         try {
             StockExpandedPlayer stock = StockExpandedPlayer.create(api.expandedMedia, other.getContext());
             if (stock != null) {
-                railMedia = new RailMediaPanel(root.getContext(), stock, () -> scroll.viewportHeight());
+                railMedia = new RailMediaPanel(root.getContext(), stock, this::mediaPlayerHeight);
                 railMedia.setOutputShownListener(this::hideRailForOutput);
             } else {
                 RailExpandedPlayer expanded = new RailExpandedPlayer(other.getContext());
-                railMedia = new RailMediaPanel(root.getContext(), expanded, () -> scroll.viewportHeight());
+                railMedia = new RailMediaPanel(root.getContext(), expanded, this::mediaPlayerHeight);
                 com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
                         "Rail media: using the drawn player (RailExpandedPlayer) for now", null);
             }
@@ -1858,6 +1927,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (observer.isAlive()) observer.removeOnPreDrawListener(this);
         settings.unregisterOnSharedPreferenceChangeListener(settingsListener);
         root.removeCallbacks(applySettings);
+        root.removeCallbacks(retryShadeTheme);
         deactivate();
         scroll.resetPosition();
         grid.dispose();

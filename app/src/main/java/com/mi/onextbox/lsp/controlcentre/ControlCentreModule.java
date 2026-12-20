@@ -32,6 +32,20 @@ public final class ControlCentreModule {
     private volatile boolean retiring;
     private String panelInstallError;
 
+    /**
+     * Whether a SystemUI view sits inside the grid (its pages, folders or rail). The grid sets those tiles' corners
+     * itself, so the stock-panel corner hook leaves them alone. Compares packages, which R8 keeps here.
+     */
+    public static boolean hosts(View view) {
+        String prefix = ControlCentreModule.class.getName();
+        prefix = prefix.substring(0, prefix.lastIndexOf('.') + 1);
+        for (android.view.ViewParent parent = view == null ? null : view.getParent(); parent != null;
+                parent = parent.getParent()) {
+            if (parent.getClass().getName().startsWith(prefix)) return true;
+        }
+        return false;
+    }
+
     public ControlCentreModule(SharedPreferences settings) {
         this.settings = settings;
     }
@@ -115,6 +129,7 @@ public final class ControlCentreModule {
             api.animation.install(this, this::swipeSession, hooks);
             api.widgets.install(this, hooks);
             NativePluginTile.installEntranceTap(this, loader, hooks);
+            NativePluginTile.installAttachSize(this, loader, hooks);
             try {
                 api.expandedMedia = new StockExpandedPlayer.Api(loader);
                 api.expandedMedia.install(this, hooks);
@@ -123,6 +138,9 @@ public final class ControlCentreModule {
                 api.expandedMedia = null;
                 log(Log.INFO, TAG, "Rail media: expanded card API unavailable", unavailable);
             }
+            api.shadeTheme = ShadeThemeHooks.install(this, loader, api.specialModeProvider, settings, hooks);
+            log(Log.INFO, TAG, api.shadeTheme != null ? "Control centre theme ready"
+                    : "Control centre theme unavailable on this firmware");
             installTileDialogAnchors(loader, hooks);
             stage = "registering page gesture hooks";
             installGridPaging(loader, hooks);
@@ -130,6 +148,7 @@ public final class ControlCentreModule {
             installRecommendedCatalog(api, hooks);
             installCatalogOverflow(api, hooks);
             installPluginEditing(api, hooks);
+            DeviceCardCorners.install(this, loader, hooks);
             hooks.add(hook(attach).intercept(chain -> {
                 Object result = chain.proceed();
                 ensureSession(api, chain.getThisObject());
@@ -140,7 +159,10 @@ public final class ControlCentreModule {
                 ensureSession(api, chain.getThisObject());
                 try {
                     PanelSession session = sessions.get(api.root.get(chain.getThisObject()));
-                    if (session != null && !(boolean) chain.getArg(0)) session.resetPageWhenCollapsed();
+                    if (session != null) {
+                        if ((boolean) chain.getArg(0)) session.refreshShadeTheme();
+                        else session.resetPageWhenCollapsed();
+                    }
                 } catch (ReflectiveOperationException | RuntimeException error) {
                     log(Log.WARN, TAG, "Unable to reset the grid page", error);
                 }
@@ -194,6 +216,12 @@ public final class ControlCentreModule {
         } catch (ClassNotFoundException | NoSuchMethodException unavailable) {
             // Older pagers route through the view interceptors above.
         }
+    }
+
+    /** SystemUI rebuilt its QS materials (theme change): let the grid's native tiles take the new ones. */
+    void refreshTileMaterials() {
+        if (retiring) return;
+        for (PanelSession session : sessions.values()) session.refreshTileMaterials();
     }
 
     private void ensureSession(PanelSession.Api api, Object controller) {

@@ -20,6 +20,7 @@ internal object QsDeviceCardCorners {
     private val classNames = targets.keys
     private data class Clip(val original: ViewOutlineProvider?, val clipped: Boolean, val custom: ViewOutlineProvider, val radius: Float, val weight: Float?)
     private val clips = WeakHashMap<View, Clip>()
+    private val clipSizes = WeakHashMap<View, Pair<Int, Int>>()
     private val applied = WeakHashMap<View, Boolean>()
     private val painted = WeakHashMap<Drawable, Float>()
     private val nativeShape = ThreadLocal<Boolean>()
@@ -149,7 +150,14 @@ internal object QsDeviceCardCorners {
         val previous = synchronized(clips) { clips[view] }
         if (previous?.radius == radius && previous.weight == weight && view.outlineProvider === previous.custom &&
             (if (drawable == null) previous.custom !is QsCornerDrawableOutline
-             else (previous.custom as? QsCornerDrawableOutline)?.usesDrawable(drawable) == true)) return
+             else (previous.custom as? QsCornerDrawableOutline)?.usesDrawable(drawable) == true)) {
+            // Same shape but a new size (2x1 <-> 4x1): the cached outline is still the old size, which cut the card square.
+            val size = view.width to view.height
+            val resized = synchronized(clipSizes) { clipSizes.put(view, size) != size }
+            if (resized) view.invalidateOutline()
+            return
+        }
+        synchronized(clipSizes) { clipSizes[view] = view.width to view.height }
         val owned = previous != null && view.outlineProvider === previous.custom
         val original = if (owned) previous.original else view.outlineProvider
         val clipped = if (owned) previous.clipped else view.clipToOutline

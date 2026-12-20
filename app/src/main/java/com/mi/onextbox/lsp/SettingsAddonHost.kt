@@ -24,6 +24,7 @@ import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Modifier
 import java.lang.reflect.Proxy
 import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -88,6 +89,16 @@ internal object SettingsAddonHost {
     private const val ARTWORK_REQUEST = 0x0E0C
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "onextbox-settings-addon").apply { isDaemon = true } }
+    /** Row icons are read off the main thread (PackageManager + other apps' resources, ColorOS icon theming). */
+    private val iconWorker = Executors.newSingleThreadExecutor { Thread(it, "onextbox-settings-addon-icons").apply { isDaemon = true } }
+    /** Rasterised row icons by package list; Settings keeps its process, so later opens draw them at once. */
+    private val iconCache = ConcurrentHashMap<String, android.graphics.Bitmap>()
+    /** Packages with no icon (not installed and no fallback wanted). */
+    private val noIcon = ConcurrentHashMap.newKeySet<String>()
+    /** Main page rows fetched in the background while the Settings home is shown, so the tap needs no cross-process call. */
+    @Volatile private var prefetched: Pair<Long, Bundle>? = null
+    @Volatile private var prefetching = false
+    private const val PREFETCH_TTL_MS = 60_000L
     @Volatile private var hostFragment: String? = null
     @Volatile private var hostLoader: ClassLoader? = null
 
@@ -156,6 +167,49 @@ internal object SettingsAddonHost {
             .putExtra(":settings:show_fragment_args", Bundle().apply { putString(C.PAGE_ARG, page) })
     }
 
+    /**
+     * Called when the Settings home shows the entry: wakes the ONextBox process (for the sub pages) and reads the main
+     * page's icons on the worker, so opening the entry decodes no icons on the main thread.
+     */
+    fun prefetch(context: Context) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (prefetching || prefetched?.let { now - it.first < PREFETCH_TTL_MS } == true) return
+        prefetching = true
+        val app = context.applicationContext ?: context
+        worker.execute {
+            try {
+                val started = android.os.SystemClock.elapsedRealtime()
+                // The provider call also starts the ONextBox process, so the sub pages (which still ask the app) open quickly.
+                val data = runCatching { providerCall(app, C.METHOD_PAGE, C.PAGE_MAIN) }
+                    .onFailure { HookLog.w(TAG, "Add-on main prefetch failed", it) }.getOrNull() ?: localMain(app) ?: return@execute
+                val fetched = android.os.SystemClock.elapsedRealtime()
+                prefetched = fetched to data
+                @Suppress("DEPRECATION")
+                val rows = data.getParcelableArrayList<Bundle>(C.ROWS).orEmpty()
+                val icons = rows.mapNotNull { it.getStringArray(C.ICONS) }.count { loadIcon(app, it) != null }
+                HookLog.i(TAG, "Add-on main prefetched: ${rows.size} rows in ${fetched - started} ms, " +
+                    "$icons icons in ${android.os.SystemClock.elapsedRealtime() - fetched} ms")
+            } finally {
+                prefetching = false
+            }
+        }
+    }
+
+    @Volatile private var localMainFailed = false
+
+    /** The main page built in the Settings process ([SettingsAddonMain]); null (provider is used) if that fails. */
+    private fun localMain(context: Context): Bundle? {
+        if (localMainFailed) return null
+        return runCatching {
+            // The ONextBox APK's resources in the Settings process (made each time, so a language change applies).
+            val module = context.createPackageContext(C.AUTHORITY.removeSuffix(".settingsaddon"), 0)
+            SettingsAddonMain.bundle(module)
+        }.onFailure {
+            localMainFailed = true
+            HookLog.w(TAG, "Add-on main could not be built in Settings; asking the ONextBox app", it)
+        }.getOrNull()
+    }
+
     private fun pageOf(fragment: Any): String? =
         (ModernReflect.callMethod(fragment, "getArguments") as? Bundle)?.getString(C.PAGE_ARG)
 
@@ -165,8 +219,14 @@ internal object SettingsAddonHost {
     private fun build(fragment: Any, loader: ClassLoader) {
         val page = pageOf(fragment) ?: return
         val context = call(fragment, "getContext") as? Context ?: return
-        val data = runCatching { providerCall(context, C.METHOD_PAGE, page) }
+        val started = android.os.SystemClock.elapsedRealtime()
+        // The main page is fixed navigation: built here from the module's own code and resources, so the tap never
+        // waits for the ONextBox app. A prefetched copy and the provider stay as fallbacks.
+        val local = if (page == C.PAGE_MAIN) localMain(context) else null
+        val cached = if (local == null && page == C.PAGE_MAIN && pages[fragment] == null) prefetched?.second else null
+        val data = local ?: cached ?: runCatching { providerCall(context, C.METHOD_PAGE, page) }
             .onFailure { HookLog.w(TAG, "ONextBox did not answer for page $page", it) }.getOrNull()
+        val fetched = android.os.SystemClock.elapsedRealtime()
         @Suppress("DEPRECATION")
         val rows = data?.getParcelableArrayList<Bundle>(C.ROWS) ?: emptyList()
         val manager = call(fragment, "getPreferenceManager") ?: return
@@ -213,7 +273,10 @@ internal object SettingsAddonHost {
         if (!menuHooks || state.started && !state.menuShown) runCatching { addScopeRow(fragment, loader, state) }
         data?.getString(C.TITLE)?.let { title -> (context as? Activity)?.title = title }
         runCatching { fitUnderAppBar(fragment) }
-        HookLog.i(TAG, "Add-on page $page built with ${rows.size} rows")
+        HookLog.i(TAG, "Add-on page $page built with ${rows.size} rows in ${android.os.SystemClock.elapsedRealtime() - started} ms " +
+            "(${when { local != null -> "in Settings ${fetched - started} ms"; cached != null -> "prefetched"; else -> "provider ${fetched - started} ms" }})")
+        if (cached != null) refresh(fragment, loader)
+        if (page == C.PAGE_MAIN && local == null && cached == null) data?.let { prefetched = fetched to it }
     }
 
     private fun refresh(fragment: Any, loader: ClassLoader) {
@@ -440,9 +503,7 @@ internal object SettingsAddonHost {
         title?.takeIf { it.isNotEmpty() }?.let { call(preference, "setTitle", it) }
         row.getString(C.SUMMARY)?.takeIf { it.isNotEmpty() }?.let { call(preference, "setSummary", it) }
         // Page rows (app icons in the 기능 list) and app-picker switches carry the app's icon.
-        row.getStringArray(C.ICONS)?.let { packages -> pageIcon(context, packages)?.let {
-            runCatching { call(preference, "setIcon", it) }.onFailure { e -> HookLog.w(TAG, "Row icon not set", e) }
-        } }
+        row.getStringArray(C.ICONS)?.let { packages -> rowIcon(preference, context, packages) }
         when (row.getString(C.TYPE)) {
             C.TYPE_SWITCH -> {
                 call(preference, "setChecked", row.getBoolean(C.VALUE))
@@ -966,21 +1027,50 @@ internal object SettingsAddonHost {
     /**
      * The app icon a 기능 entry shows in the app (first installed package), or the ONextBox icon for entries the app
      * draws a glyph for. Drawn at a fixed size so stock rows don't stretch full-size adaptive icons.
+     * A cached icon is set at once; otherwise the row gets a blank icon of the same size (no layout jump) and the
+     * icon is read on [iconWorker] and set when ready.
      */
-    private fun pageIcon(context: Context, packages: Array<String>): android.graphics.drawable.Drawable? {
+    private fun rowIcon(preference: Any, context: Context, packages: Array<String>) {
+        fun set(bitmap: android.graphics.Bitmap) = runCatching {
+            call(preference, "setIcon", android.graphics.drawable.BitmapDrawable(context.resources, bitmap))
+        }.onFailure { e -> HookLog.w(TAG, "Row icon not set", e) }
+        pageIcon(context, packages)?.let { set(it); return }
+        if (packages.joinToString(",") in noIcon) return
+        val size = iconSize(context)
+        runCatching { call(preference, "setIcon", blank(context, size)) }
+        val app = context.applicationContext ?: context
+        iconWorker.execute {
+            val bitmap = loadIcon(app, packages) ?: return@execute
+            main.post { set(bitmap) }
+        }
+    }
+
+    /** The icon if it was already read (prefetch or an earlier open); never touches PackageManager. */
+    private fun pageIcon(context: Context, packages: Array<String>): android.graphics.Bitmap? = iconCache[packages.joinToString(",")]
+
+    private fun iconSize(context: Context) = (36 * context.resources.displayMetrics.density).toInt()
+
+    private fun blank(context: Context, size: Int) = android.graphics.drawable.BitmapDrawable(context.resources,
+        android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ALPHA_8))
+
+    /** Reads and rasterises one row icon (any thread); cached by package list. */
+    private fun loadIcon(context: Context, packages: Array<String>): android.graphics.Bitmap? {
+        val key = packages.joinToString(",")
+        iconCache[key]?.let { return it }
         val pm = context.packageManager
         val icon = packages.firstNotNullOfOrNull { name ->
             runCatching {
                 if (name == C.MODULE_ICON) pm.getApplicationIcon(C.AUTHORITY.removeSuffix(".settingsaddon"))
                 else pm.getApplicationIcon(name)
             }.getOrNull()
-        } ?: if (packages.any { it != C.MODULE_ICON }) pm.defaultActivityIcon else return null
+        } ?: if (packages.any { it != C.MODULE_ICON }) pm.defaultActivityIcon else { noIcon += key; return null }
         // Not installed: the app shows the system's default app icon for these entries, so do the same.
-        val size = (36 * context.resources.displayMetrics.density).toInt()
+        val size = iconSize(context)
         val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
         icon.setBounds(0, 0, size, size)
         icon.draw(android.graphics.Canvas(bitmap))
-        return android.graphics.drawable.BitmapDrawable(context.resources, bitmap)
+        iconCache[key] = bitmap
+        return bitmap
     }
 
     /** Reset icon from the ONextBox APK, tinted like secondary text (the app's history icon). */

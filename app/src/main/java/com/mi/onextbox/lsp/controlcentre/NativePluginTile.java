@@ -37,6 +37,12 @@ final class NativePluginTile implements TileSource {
      * stale 4x1 layout cut off square, and the extra panel's card showed small, then grew (리노, 12-09).
      */
     private static final java.util.Map<Object, Object> LIVE_HOST = new WeakHashMap<>();
+    /**
+     * The plug-in draws one live panel, so a card of it that is not the live one has nothing to show (empty, or a card
+     * of the other size). Such a card shows the last picture taken of the live card of its size instead.
+     */
+    private static final java.util.Map<Object, java.util.Map<TileLayout.Span, android.graphics.Bitmap>> SNAPSHOTS =
+            new WeakHashMap<>();
 
     /**
      * The stock My Devices entrance card (no device yet) decides its tap from its subtitle: the "add device"
@@ -106,6 +112,42 @@ final class NativePluginTile implements TileSource {
             }
         }
         module.log(Log.INFO, ControlCentreModule.TAG, "My Devices: entrance tap fix on " + hooked + " card types");
+    }
+
+    /**
+     * The span the stock holder hands to the plug-in when it builds the live panel in a card is its grid data size
+     * (doubled for the personal area): {@code EditablePluginViewHolder.attachPluginViewIfNeeded} ->
+     * {@code BaseEditableViewHolder.getCurrRealSize}. My Devices builds its 2x1 text card for a 2x1 span and the 4x1
+     * icon card for anything else (SysUiPluginService / FixedSeparateModelPanel.onCreatePanel). A card of ours whose
+     * grid data does not carry that size made the panel start as the 4x1 icon card in a 2x1 cell. While we move the
+     * live panel into a card, that holder now reports the size the card is supposed to have.
+     */
+    private static final ThreadLocal<Object[]> ATTACH_SPAN = new ThreadLocal<>();
+
+    static void installAttachSize(ControlCentreModule module, ClassLoader loader, List<HookHandle> hooks) {
+        try {
+            Class<?> base = loader.loadClass("com.oplus.systemui.plugins.qs.customize.view.viewholder.BaseEditableViewHolder");
+            Method real = base.getDeclaredMethod("getCurrRealSize");
+            Class<?> spanType = real.getReturnType();
+            Class<?> cache = loader.loadClass("com.oplusos.systemui.common.model.SpanCache");
+            Object instance = cache.getField("INSTANCE").get(null);
+            Method make = cache.getMethod("spanSize", int.class, int.class);
+            hooks.add(module.hook(real).intercept(chain -> {
+                Object[] wanted = ATTACH_SPAN.get();
+                if (wanted != null && wanted[0] == chain.getThisObject()) {
+                    try {
+                        Object forced = make.invoke(instance, wanted[1], wanted[2]);
+                        if (spanType.isInstance(forced)) return forced;
+                    } catch (ReflectiveOperationException | RuntimeException failed) {
+                        RailPanel.trace("My Devices: cannot force the panel size (" + failed + ")");
+                    }
+                }
+                return chain.proceed();
+            }));
+            module.log(Log.INFO, ControlCentreModule.TAG, "My Devices: panel size at attach hooked");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            module.log(Log.INFO, ControlCentreModule.TAG, "My Devices: panel size at attach unavailable (" + unavailable + ")");
+        }
     }
 
     static boolean isMounted(Object holder) {
@@ -320,6 +362,8 @@ final class NativePluginTile implements TileSource {
     boolean wraps(Object current, View list, Object data) {
         return plugin == current && recycler == list && gridData.equals(data);
     }
+    /** My Devices on an extra panel keeps the size picked in the catalog (2x1 or 4x1); it is not resized there. */
+    boolean inExtraPanel() { return local != null; }
     @Override public String id() { return id; }
     @Override public TileLayout.Span defaultSize() { return span; }
     @Override public TileLayout.Span allowedSize(TileLayout.Span proposed) {
@@ -411,6 +455,15 @@ final class NativePluginTile implements TileSource {
         if (view instanceof Host host) host.cardMounted = listener;
     }
 
+    /** The corner setting for this card's size, 0..1 of half its height; negative keeps the stock capsule. */
+    void setCornerFraction(View view, float fraction, int gap) {
+        if (view instanceof Host tile) tile.gridGap = gap;
+        if (!(view instanceof Host host) || host.cornerFraction == fraction) return;
+        host.cornerFraction = fraction;
+        host.invalidateOutline();
+        host.invalidate();
+    }
+
     private record ResizePreview(int startWidth, int endWidth) {}
 
     private final class Host extends FrameLayout {
@@ -424,6 +477,18 @@ final class NativePluginTile implements TileSource {
         private String lastGeometry, lastFit;
         private boolean editing;
         private ResizePreview resizePreview;
+        private float cornerFraction = -1;
+        private int gridGap;
+        private final DeviceCardCorners corners = new DeviceCardCorners();
+        private final DeviceCardGrid cardGrid = new DeviceCardGrid();
+        private android.view.ViewTreeObserver cornerObserver;
+        private final android.view.ViewTreeObserver.OnPreDrawListener cornerUpdate = () -> {
+            if (tile instanceof ViewGroup cards && resizePreview == null) {
+                cardGrid.update(cards, getWidth(), getHeight(), Host.this.requestedSize.columns(), gridGap);
+            }
+            corners.update(tile, cornerFraction);
+            return true;
+        };
         private float previewScale = 1f, previewOffsetX, previewOffsetY;
         private int previewFixedWidth;
         // Fade guard: alpha of every view in the stock card right before setNewSize(), plus the
@@ -441,6 +506,9 @@ final class NativePluginTile implements TileSource {
         private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rimBounds = new RectF();
         private TileLayout.Span requestedSize;
+        private long lastSnapshot;
+        private boolean capturing;
+        private final Runnable snapshotTask = this::captureNow;
         // A card added from the stock catalog comes before the stock adapter has bound its holder (or before
         // this view is attached): mount() found nothing and only the next panel refresh mounted it, so the grip
         // showed on an empty tile for a while. It now retries on the following frames.
@@ -451,6 +519,11 @@ final class NativePluginTile implements TileSource {
         // Unknown until the first mount: the stock plug-in may still hold another size (for example a
         // 4x1 layout from before), so the requested size is always applied once when it is mounted.
         private TileLayout.Span appliedSize;
+        // Dragging a 2x1 text card ("내 기기 / 탭하여 추가"): it is laid out at the live width and keeps its own card
+        // until the finger lifts, instead of being rebuilt into the 4x1 card at the start of the drag.
+        private boolean previewTextCard;
+        // Card width at the last add-device line check, per card: checked again only when the card width changed.
+        private final Map<View, Integer> subtitleChecked = new WeakHashMap<>();
 
         Host(TileLayout.Span size) {
             super(context);
@@ -464,7 +537,7 @@ final class NativePluginTile implements TileSource {
                     RectF r = capsuleRect(new RectF(), 0f);
                     if (r.width() > 0 && r.height() > 0) {
                         outline.setRoundRect(Math.round(r.left), Math.round(r.top), Math.round(r.right),
-                                Math.round(r.bottom), r.height() / 2f);
+                                Math.round(r.bottom), capsuleRadius(r));
                     }
                 }
             });
@@ -488,14 +561,18 @@ final class NativePluginTile implements TileSource {
             // Always lay the card out with its widest (4x1) design while dragging. Previously a
             // 2x1 card was stretched with its 2x1 layout and could vanish until release, while a
             // 4x1 card dragged smaller stayed visible.
-            if (api.sizing() != null && !TileLayout.Span.FULL_WIDE.equals(appliedSize)) {
+            previewTextCard = TileLayout.Span.WIDE.equals(appliedSize) && textCardShown();
+            if (api.sizing() != null && !TileLayout.Span.FULL_WIDE.equals(appliedSize) && !previewTextCard) {
                 beginFadeGuard();
                 applySize(TileLayout.Span.FULL_WIDE);
                 actualCardRight = actualCardBottom = 0;
                 keepOpaque(400);
             }
             resizePreview = new ResizePreview(originalWidth, destinationWidth);
-            setClipToOutline(true);
+            // The text card is laid out at the live width and rounds its own corners (with the corner setting).
+            // Clipping it again with the card's capsule and drawing a second rim changed the corner shape while
+            // dragging (리노, 12-17 21:08).
+            setClipToOutline(!squeezedEntrance());
             invalidateOutline();
             requestLayout();
             invalidate();
@@ -602,6 +679,11 @@ final class NativePluginTile implements TileSource {
             return out;
         }
 
+        private float capsuleRadius(RectF bounds) {
+            float half = Math.min(bounds.width(), bounds.height()) / 2f;
+            return cornerFraction < 0 ? half : half * Math.min(1, cornerFraction);
+        }
+
         private void readCardInsets() {
             cardHeight = 0;
             CardMetrics metrics = api.cardMetrics();
@@ -626,12 +708,66 @@ final class NativePluginTile implements TileSource {
             }
         }
 
+        /** The picture shown by a card that does not hold the live panel; null when there is none yet. */
+        private android.graphics.Bitmap snapshotToShow() {
+            if (capturing || tile == null || LIVE_HOST.get(plugin) == this || resizePreview != null
+                    || getWidth() <= 0 || getHeight() <= 0) return null;
+            java.util.Map<TileLayout.Span, android.graphics.Bitmap> bySize = SNAPSHOTS.get(plugin);
+            return bySize == null ? null : bySize.get(requestedSize);
+        }
+
+        /** Whether the live card in this host is complete at this host's size (safe to keep a picture of). */
+        private boolean liveCardComplete() {
+            if (tile == null || capturing || resizePreview != null || staleHidden || getWidth() <= 0 || getHeight() <= 0
+                    || LIVE_HOST.get(plugin) != this || requestedSize == null) return false;
+            boolean wide = TileLayout.Span.WIDE.equals(requestedSize);
+            boolean full = TileLayout.Span.FULL_WIDE.equals(requestedSize);
+            if (!wide && !full) return false;
+            java.util.List<View> cards = shownCards();
+            if (cards.size() != 1) return false;
+            View card = cards.get(0);
+            String name = card.getClass().getSimpleName();
+            if (wide ? !name.startsWith("Rectangle") : !name.startsWith("NoDevice")) return false;
+            return card.getWidth() <= getWidth() + 2 && card.getWidth() > 0;
+        }
+
+        /** Keeps a picture of the live card for the cards of the same size that are not live. */
+        void captureNow() {
+            if (!liveCardComplete()) return;
+            try {
+                android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(getWidth(), getHeight(),
+                        android.graphics.Bitmap.Config.ARGB_8888);
+                capturing = true;
+                try {
+                    draw(new android.graphics.Canvas(bitmap));
+                } finally {
+                    capturing = false;
+                }
+                SNAPSHOTS.computeIfAbsent(plugin, key -> new java.util.HashMap<>()).put(requestedSize, bitmap);
+                lastSnapshot = android.os.SystemClock.uptimeMillis();
+            } catch (RuntimeException | OutOfMemoryError failed) {
+                capturing = false;
+                Log.d(ControlCentreModule.TAG, "My Devices: cannot keep a card picture", failed);
+            }
+        }
+
         @Override protected void dispatchDraw(android.graphics.Canvas canvas) {
+            android.graphics.Bitmap picture = snapshotToShow();
+            if (picture != null) {
+                canvas.drawBitmap(picture, null, new android.graphics.Rect(0, 0, getWidth(), getHeight()), null);
+                return;
+            }
             super.dispatchDraw(canvas);
-            if (resizePreview == null) return;
+            if (!capturing && android.os.SystemClock.uptimeMillis() - lastSnapshot > 700) {
+                lastSnapshot = android.os.SystemClock.uptimeMillis();
+                removeCallbacks(snapshotTask);
+                post(snapshotTask);
+            }
+            if (resizePreview == null || squeezedEntrance()) return;
             // The stock rim is cut off with the clipped card; redraw it along the live capsule.
             capsuleRect(rimBounds, rim.getStrokeWidth() / 2f);
-            canvas.drawRoundRect(rimBounds, rimBounds.height() / 2f, rimBounds.height() / 2f, rim);
+            float radius = capsuleRadius(rimBounds);
+            canvas.drawRoundRect(rimBounds, radius, radius, rim);
         }
 
         @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
@@ -650,7 +786,9 @@ final class NativePluginTile implements TileSource {
                 float scale = previewScale;
                 // The card keeps one fixed layout (the widest size) and only the capsule opening
                 // changes: icons and text stay where they are and are revealed or hidden.
-                int fixedWidth = Math.max(width, previewFixedWidth);
+                // The 2x1 text card is laid out at the live width instead (onLayout fits it): it only grows, its
+                // text stays whole, and the plug-in builds the 4x1 card once when the finger lifts.
+                int fixedWidth = squeezedEntrance() ? width : Math.max(width, previewFixedWidth);
                 int nativeW = Math.max(1, Math.round((fixedWidth - 2 * previewOffsetX) / scale));
                 int nativeH = Math.max(1, Math.round((height - 2 * previewOffsetY) / scale));
                 if (tile.getMeasuredWidth() != nativeW || tile.getMeasuredHeight() != nativeH) {
@@ -681,6 +819,9 @@ final class NativePluginTile implements TileSource {
                         // The mounted contents still provide a fallback for a missing metrics contract.
                     }
                 }
+                // A 2x1 card showing the 4x1 entrance card: the stock row is still 4x1 wide until onLayout fits the
+                // card, and widening to it would scale the whole card down to half its height.
+                boolean squeezed = squeezedEntrance();
                 if (tile instanceof ViewGroup container) {
                     for (int i = 0; i < container.getChildCount(); i++) {
                         View child = container.getChildAt(i);
@@ -690,7 +831,7 @@ final class NativePluginTile implements TileSource {
                             childWidth += Math.max(0, margins.leftMargin) + Math.max(0, margins.rightMargin);
                             childHeight += Math.max(0, margins.topMargin) + Math.max(0, margins.bottomMargin);
                         }
-                        nativeWidth = Math.max(nativeWidth, childWidth);
+                        if (!squeezed) nativeWidth = Math.max(nativeWidth, childWidth);
                         nativeHeight = Math.max(nativeHeight, childHeight);
                     }
             }
@@ -715,10 +856,21 @@ final class NativePluginTile implements TileSource {
 
         @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
             super.onLayout(changed, left, top, right, bottom);
-            // Do not cache stale stock-card geometry during an active resize.
-            if (resizePreview != null) return;
             CardMetrics metrics = api.cardMetrics();
+            if (resizePreview != null) {
+                // Do not cache stale stock-card geometry during an active resize; only keep the entrance card fitted.
+                if (tile != null && owner != null && metrics != null && squeezedEntrance()) {
+                    try {
+                        if (metrics.card().invoke(owner, 0) instanceof View child) fitCard(child);
+                    } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                        // The card keeps its stock width for this frame.
+                    }
+                }
+                return;
+            }
             if (tile == null || owner == null || metrics == null) return;
+            readEntranceState();
+            if (TileLayout.Span.WIDE.equals(requestedSize)) fitShownTextCard();
             try {
                 Object result = metrics.card().invoke(owner, 0);
                 if (!(result instanceof View child)) return;
@@ -731,8 +883,22 @@ final class NativePluginTile implements TileSource {
                 }
                 if (current != tile) return;
                 int viewportWidth = getWidth();
-                boolean wider = measuredRight > tile.getMeasuredWidth() && measuredRight < viewportWidth * 2;
-                if (measuredRight >= viewportWidth * 2 && tile.getMeasuredWidth() > 0) {
+                // The 4x1 icon card squeezed or scaled into a 2x1 card shows only its icons or shrinks to half size
+                // (designs 리노 does not want, 12-17 22:17). It is only there for a frame while the plug-in rebuilds
+                // into the 2x1 text card: leave it as it is.
+                boolean iconCard = TileLayout.Span.WIDE.equals(requestedSize)
+                        && ("NoDeviceEntranceCardView".equals(child.getClass().getSimpleName())
+                        || (child.getParent() instanceof View holder
+                        && "NoDeviceEntranceCardView".equals(holder.getClass().getSimpleName())));
+                boolean squeezed = squeezedEntrance() && measuredRight > tile.getMeasuredWidth() + 1;
+                // A fitted entrance card must not widen the card again (that loops and halves it).
+                // A 2x1 text card is never wider than its cell: a stock capsule laid out past the cell's right edge
+                // (any width, not only twice the cell's) is cut square there. Lay it out at the card's width again.
+                boolean overflow = TileLayout.Span.WIDE.equals(requestedSize) && !iconCard && !squeezed
+                        && tile.getMeasuredWidth() > 0 && measuredRight > tile.getMeasuredWidth() + 1;
+                boolean wider = !squeezed && !iconCard && !overflow && measuredRight > tile.getMeasuredWidth()
+                        && measuredRight < viewportWidth * 2;
+                if ((measuredRight >= viewportWidth * 2 || squeezed || overflow) && tile.getMeasuredWidth() > 0 && !iconCard) {
                     // In an extra panel the stock capsule is now and then laid out at the 4x1 width (1015 px in a
                     // 483 px card, LSPosed log 12-14) and was cut square at the card's right end. Lay the stock
                     // capsule out again at its card's width, keeping its own side inset, so it keeps its own
@@ -746,7 +912,8 @@ final class NativePluginTile implements TileSource {
                     child.layout(child.getLeft(), child.getTop(), child.getLeft() + fitted, child.getBottom());
                     measuredRight = inset + fitted;
                     String fit = "My Devices: stock capsule laid out to " + stockRight + " px in a "
-                            + tile.getMeasuredWidth() + " px card; fitted to " + fitted;
+                            + tile.getMeasuredWidth() + " px card; fitted to " + fitted
+                            + (squeezed ? " (multi-device entrance kept at 2x1)" : "");
                     if (!fit.equals(lastFit)) {
                         lastFit = fit;
                         RailPanel.trace(fit);
@@ -761,7 +928,7 @@ final class NativePluginTile implements TileSource {
                         + (local != null ? " (extra panel)" : " (main)") + ": host " + getWidth() + "x" + getHeight()
                         + ", stock card right " + measuredRight + " bottom " + measuredBottom + ", tile "
                         + tile.getMeasuredWidth() + "x" + tile.getMeasuredHeight() + " scale " + tile.getScaleX()
-                        + ", live " + (LIVE_HOST.get(plugin) == this) + ", plugin size "
+                        + ", shown " + shownCardNames() + ", live " + (LIVE_HOST.get(plugin) == this) + ", plugin size "
                         + (PLUGIN_SIZES.get(plugin) == null ? "?" : PLUGIN_SIZES.get(plugin).columns() + "x"
                         + PLUGIN_SIZES.get(plugin).rows());
                 if (!geometry.equals(lastGeometry)) {
@@ -773,46 +940,242 @@ final class NativePluginTile implements TileSource {
             }
         }
 
+        /**
+         * A 2x1 card shows the plug-in's text card; the plug-in keeps the 4x1 icon card hidden in the same tree and
+         * metrics.card(0) may be that one, so the card on screen is found directly. When it is still laid out at the
+         * 4x1 width its capsule is cut square at the cell's right edge: lay it out at the cell's width.
+         */
+        private void fitShownTextCard() {
+            if (tile == null || tile.getMeasuredWidth() <= 0) return;
+            boolean overflow = false;
+            for (View card : shownCards()) {
+                String name = card.getClass().getSimpleName();
+                if (name.startsWith("NoDevice") || name.startsWith("Square")) {
+                    // The plug-in's single live panel can still be on another card: this 2x1 card then shows the 4x1
+                    // icon card, wider than the cell. It cannot be re-laid here, so round it off with the cell's capsule.
+                    boolean wide = card.getWidth() > tile.getMeasuredWidth() + 1;
+                    overflow |= wide;
+                    if (wide && card != retriedCard && LIVE_HOST.get(plugin) == this && api.sizing() != null) {
+                        // A plug-in panel built here starts as 4x1 and takes "2x1" as no change (the size it was
+                        // already given by the card it came from): ask for the other size and back, so it swaps to
+                        // its own 2x1 text card instead of leaving the 4x1 icon card cut off at the cell.
+                        retriedCard = card;
+                        staleSince = android.os.SystemClock.uptimeMillis();
+                        final TileLayout.Span wanted = pluginSize(requestedSize);
+                        Runnable reapply = () -> {
+                            if (tile == null || LIVE_HOST.get(plugin) != this) return;
+                            RailPanel.trace("My Devices: 4x1 icon card shown in a 2x1 cell, re-applying the 2x1 size");
+                            applySize(TileLayout.Span.FULL_WIDE);
+                            applySize(wanted);
+                            actualCardRight = actualCardBottom = 0;
+                            requestLayout();
+                        };
+                        post(reapply);
+                        // The plug-in swaps its card a frame or two later, and another panel switch can put the 4x1
+                        // card back: ask once more if it is still there, and always look again when the hold ends.
+                        postDelayed(() -> {
+                            if (tile != null && card.getWidth() > tile.getMeasuredWidth() + 1) reapply.run();
+                        }, 150);
+                        postDelayed(this::requestLayout, STALE_HOLD_MS + 20);
+                    }
+                    continue;
+                }
+                int before = card.getWidth();
+                fitCard(card);
+                if (card.getWidth() != before) {
+                    String fit = "My Devices: shown " + name + " was " + before + " px in a " + tile.getMeasuredWidth()
+                            + " px 2x1 card; fitted to " + card.getWidth();
+                    if (!fit.equals(lastFit)) {
+                        lastFit = fit;
+                        RailPanel.trace(fit);
+                    }
+                }
+                overflow |= card.getWidth() > tile.getMeasuredWidth() + 1;
+            }
+            // The stale 4x1 card is not drawn (cut square) until the re-applied 2x1 size has replaced it; if the plug-in
+            // does not swap it after that one retry it is shown as it is, never hidden for good.
+            boolean pending = false;
+            for (View card : shownCards()) {
+                if (card.getClass().getSimpleName().startsWith("NoDevice") && card.getWidth() > tile.getMeasuredWidth() + 1
+                        && card == retriedCard
+                        && android.os.SystemClock.uptimeMillis() - staleSince < STALE_HOLD_MS) pending = true;
+            }
+            if (pending != staleHidden) {
+                staleHidden = pending;
+                setTransitionAlpha(pending ? 0f : 1f);
+            }
+            if (!overflow) retriedCard = null;
+            if (overflow != overflowTraced) {
+                overflowTraced = overflow;
+                if (overflow) RailPanel.trace("My Devices: a shown card is wider than its " + tile.getMeasuredWidth() + " px cell");
+            }
+        }
+
+        private boolean overflowTraced;
+        private View retriedCard;
+        private boolean staleHidden;
+        private long staleSince;
+        private static final long STALE_HOLD_MS = 400;
+
+        /** Lays the stock capsule out again at the card's width, keeping its own side inset (preview frames). */
+        private void fitCard(View child) {
+            int x = 0;
+            View current = child;
+            while (current != tile && current.getParent() instanceof View parent) {
+                x += Math.round(current.getX());
+                current = parent;
+            }
+            if (current != tile || child.getHeight() <= 0) return;
+            int fitted = Math.max(1, tile.getMeasuredWidth() - 2 * Math.max(0, x));
+            if (Math.abs(child.getWidth() - fitted) <= 1) return;
+            child.measure(MeasureSpec.makeMeasureSpec(fitted, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(child.getHeight(), MeasureSpec.EXACTLY));
+            child.layout(child.getLeft(), child.getTop(), child.getLeft() + fitted, child.getBottom());
+        }
+
         private void syncSize() {
-            if (tile == null || requestedSize.equals(appliedSize) || api.sizing() == null) return;
-            applySize(requestedSize);
+            if (tile == null || api.sizing() == null) return;
+            TileLayout.Span wanted = pluginSize(requestedSize);
+            if (wanted.equals(appliedSize)) return;
+            applySize(wanted);
             actualCardRight = actualCardBottom = 0;
             requestLayout();
+        }
+
+        /** The size the plug-in itself is given for a card of {@code size} in the grid: the stock size (리노 12-17 22:17). */
+        private TileLayout.Span pluginSize(TileLayout.Span size) {
+            return size;
+        }
+
+        /** A 2x1 text card being dragged: laid out at the live width, never clipped by the card's capsule. */
+        private boolean squeezedEntrance() {
+            return resizePreview != null && previewTextCard;
+        }
+
+        /** The plug-in's cards that are on screen (it keeps one hidden 0x0 card of every type in the tree). */
+        private java.util.List<View> shownCards() {
+            java.util.List<View> cards = new java.util.ArrayList<>(4);
+            if (tile == null) return cards;
+            DeviceCardCorners.find(tile, cards);
+            cards.removeIf(card -> card.getWidth() <= 0 || !shownIn(card, tile));
+            return cards;
+        }
+
+        private String shownCardNames() {
+            StringBuilder names = new StringBuilder();
+            for (View card : shownCards()) {
+                if (names.length() > 0) names.append(',');
+                names.append(card.getClass().getSimpleName()).append(' ').append(card.getWidth()).append('x').append(card.getHeight());
+            }
+            return names.toString();
+        }
+
+        private boolean textCardShown() {
+            java.util.List<View> cards = shownCards();
+            return cards.size() == 1 && "RectangleEntranceCardView".equals(cards.get(0).getClass().getSimpleName());
+        }
+
+        /**
+         * The entrance card hides its "탭하여 추가" line when a posted width check runs before the card is laid out
+         * (width 0, right after the plug-in rebuilt it); the line then came back only with the next stock refresh, so the
+         * card showed "내 기기" alone first (리노, 12-17 photos). Once the card has its width, run the card's own refresh
+         * (g(): it posts the same check again) once per card.
+         */
+        private void readEntranceState() {
+            if (!(tile instanceof ViewGroup)) return;
+            for (View card : shownCards()) {
+                String name = card.getClass().getSimpleName();
+                if (!"RectangleEntranceCardView".equals(name) && !"NoDeviceEntranceCardView".equals(name)) continue;
+                Integer checkedAt = subtitleChecked.get(card);
+                if (checkedAt != null && checkedAt == card.getWidth()) continue;
+                try {
+                    java.lang.reflect.Field field = card.getClass().getDeclaredField("r");
+                    field.setAccessible(true);
+                    if (!(field.get(card) instanceof View line) || line.getVisibility() == VISIBLE) continue;
+                    subtitleChecked.put(card, card.getWidth());
+                    // The stock check reads the line's own width, and a GONE line is never laid out (width 0): once
+                    // hidden it stayed hidden, also on the 4x1 card (video 12-17 22:41). Lay it out unseen first, then
+                    // let the card's own refresh (g()) run the same check against the real width.
+                    java.lang.reflect.Method refresh = card.getClass().getMethod("g");
+                    line.addOnLayoutChangeListener(new OnLayoutChangeListener() {
+                        @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                                                             int ol, int ot, int or, int ob) {
+                            if (r - l <= 0) return;
+                            v.removeOnLayoutChangeListener(this);
+                            v.post(() -> {
+                                try {
+                                    refresh.invoke(card);
+                                } catch (ReflectiveOperationException | RuntimeException failed) {
+                                    RailPanel.trace("My Devices: add-device line check failed (" + failed + ")");
+                                }
+                            });
+                        }
+                    });
+                    line.setVisibility(INVISIBLE);
+                    RailPanel.trace("My Devices: " + name + " add-device line hidden at " + card.getWidth()
+                            + " px; measuring it again");
+                } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                    subtitleChecked.put(card, card.getWidth());
+                }
+            }
+        }
+
+        private boolean shownIn(View view, View root) {
+            for (View current = view; current != root; ) {
+                if (current.getVisibility() != VISIBLE || current.getAlpha() == 0) return false;
+                if (!(current.getParent() instanceof View parent)) return false;
+                current = parent;
+            }
+            return true;
         }
 
         /** Another card of the same plug-in changed its size: give it this card's size back. */
         void claimSize() {
             if (tile == null || api.sizing() == null || resizePreview != null) return;
             if (LIVE_HOST.get(plugin) != this && owner != null) {
+                // takeLivePanel() builds the panel at this card's size itself (installAttachSize), so the plug-in is not
+                // resized before the move: that rebuilt the card still holding the panel for nothing.
                 if (takeLivePanel()) {
                     RailPanel.trace("My Devices: live panel moved to the card on screen"
                             + ", size " + requestedSize.columns() + "x" + requestedSize.rows());
-                    applySize(requestedSize);
+                    // The panel was just built at this size, so there is nothing to resize (setNewSize would rebuild it).
+                    appliedSize = pluginSize(requestedSize);
+                    PLUGIN_SIZES.put(plugin, appliedSize);
                     actualCardRight = actualCardBottom = 0;
                     requestLayout();
                     return;
                 }
             }
             TileLayout.Span current = PLUGIN_SIZES.get(plugin);
-            if (current == null || current.equals(requestedSize)) return;
+            TileLayout.Span wanted = pluginSize(requestedSize);
+            if (current == null || current.equals(wanted)) return;
             RailPanel.trace("My Devices: size " + current.columns() + "x" + current.rows() + " back to "
-                    + requestedSize.columns() + "x" + requestedSize.rows());
-            applySize(requestedSize);
+                    + wanted.columns() + "x" + wanted.rows() + " (card " + requestedSize.columns() + "x"
+                    + requestedSize.rows() + ")");
+            applySize(wanted);
             actualCardRight = actualCardBottom = 0;
             requestLayout();
         }
 
         /** Rebuilds the plug-in's single live panel inside this card's holder, as the stock holder does on bind. */
         private boolean takeLivePanel() {
+            if (LIVE_HOST.get(plugin) instanceof Host previous && previous != this) previous.captureNow();
             try {
                 java.lang.reflect.Field attached = ControlCentreModule.field(api.holder(), "isPluginViewAttached");
                 attached.setBoolean(owner, false);
-                api.holder().getMethod("attachPluginViewIfNeeded").invoke(owner);
+                TileLayout.Span built = pluginSize(requestedSize);
+                ATTACH_SPAN.set(new Object[]{owner, built.columns(), built.rows()});
+                try {
+                    api.holder().getMethod("attachPluginViewIfNeeded").invoke(owner);
+                } finally {
+                    ATTACH_SPAN.remove();
+                }
                 if (!attached.getBoolean(owner)) {
                     RailPanel.trace("My Devices: holder not listening, live panel stays where it is");
                     return false;
                 }
-                LIVE_HOST.put(plugin, this);
+                Object old = LIVE_HOST.put(plugin, this);
+                if (old instanceof Host previous && previous != this) previous.invalidate();
                 return true;
             } catch (ReflectiveOperationException | RuntimeException unavailable) {
                 RailPanel.trace("My Devices: cannot move the live panel (" + unavailable + ")");
@@ -822,6 +1185,10 @@ final class NativePluginTile implements TileSource {
         }
 
         private void applySize(TileLayout.Span size) {
+            // setNewSize() rebuilds the plug-in's live panel wherever it is. A card that does not hold it must not
+            // resize it: a 2x1 card re-applying its size rebuilt the 4x1 card on screen as a 2x1 one, which the 4x1
+            // card then rebuilt again (two flashes, a small card in a wide cell).
+            if (LIVE_HOST.get(plugin) instanceof Host live && live != this && live.isAttachedToWindow()) return;
             try {
                 Sizing sizing = api.sizing();
                 sizing.apply().invoke(plugin, sizing.span().newInstance(size.columns(), size.rows()));
@@ -946,6 +1313,7 @@ final class NativePluginTile implements TileSource {
                 RailPanel.trace("My Devices: card on a hidden panel mounted; live panel stays on the card on screen");
                 return;
             }
+            if (LIVE_HOST.get(plugin) instanceof Host previous && previous != this) previous.captureNow();
             local.listen().invoke(owner, true);
             // setListening(true) built the plug-in's live panel in this card (onCreateView).
             LIVE_HOST.put(plugin, this);
@@ -956,6 +1324,8 @@ final class NativePluginTile implements TileSource {
 
         void restore() {
             if (tile == null && owner == null) return;
+            corners.restore();
+            cardGrid.restore();
             View nativeView = tile;
             resizePreview = null;
             guardWindows = 0;
@@ -994,7 +1364,10 @@ final class NativePluginTile implements TileSource {
             try {
                 if (nativeView.getParent() == null && home != null && owner != null
                         && (long) api.holderId().invoke(owner) == itemId) {
-                    if (appliedSize != null && !appliedSize.equals(span)) applySize(span);
+                    // A 2x1 entrance keeps 4x1 here as well: back at 2x1 the next mount rebuilt the panel twice and
+                    // the text card flashed every time the panel opened.
+                    TileLayout.Span stockSize = pluginSize(span);
+                    if (appliedSize != null && !appliedSize.equals(stockSize)) applySize(stockSize);
                     home.addView(nativeView, Math.min(Math.max(0, index), home.getChildCount()), params);
                     if (editing && api.setEditing() != null) api.setEditing().invoke(owner, true);
                 }
@@ -1007,8 +1380,17 @@ final class NativePluginTile implements TileSource {
             appliedSize = null;
         }
 
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            cornerObserver = getViewTreeObserver();
+            cornerObserver.addOnPreDrawListener(cornerUpdate);
+        }
+
         @Override protected void onDetachedFromWindow() {
+            removeCallbacks(snapshotTask);
             cancelMountRetry();
+            if (cornerObserver != null && cornerObserver.isAlive()) cornerObserver.removeOnPreDrawListener(cornerUpdate);
+            cornerObserver = null;
             restore();
             super.onDetachedFromWindow();
         }

@@ -33,10 +33,48 @@ public final class PanelSettings {
      * main panel and extra panels 1..4 (the media mark is fixed). Missing or unknown entries use the default.
      */
     public static final String PAGE_RAIL_ICONS = "systemui_control_centre_grid_page_rail_icons";
+    /**
+     * Control centre theme (from Yamada 1.0.180): one of "system", "dark" or "light"; absent means "system", where the
+     * panel follows the system dark mode (Settings, Display and brightness, and the dark mode tile) like stock.
+     */
+    public static final String SHADE_THEME = "systemui_control_centre_grid_shade_theme";
+
+    public enum ShadeTheme {
+        SYSTEM, DARK, LIGHT;
+
+        public static ShadeTheme read(SharedPreferences preferences) {
+            return fromValue(preferences.getString(SHADE_THEME, "system"));
+        }
+
+        public static ShadeTheme fromValue(String value) {
+            if ("dark".equals(value)) return DARK;
+            if ("light".equals(value)) return LIGHT;
+            return SYSTEM;
+        }
+
+        public String settingValue() {
+            return switch (this) {
+                case SYSTEM -> "system";
+                case DARK -> "dark";
+                case LIGHT -> "light";
+            };
+        }
+    }
     /** Rail marks, in the order the ONextBox app offers them. */
     public static final List<String> RAIL_ICONS = List.of("heart", "music", "signal", "star", "home", "dot");
     /** Panels whose rail mark can be chosen: the main panel and the four extra panels. */
     public static final int RAIL_ICON_PAGES = 5;
+
+    /**
+     * The ONextBox "Control Centre corners" page (QsTileCornerSettings): an on/off switch and one percentage per
+     * tile size (-1 = system). Its hook only reaches the stock panel's tiles, so the grid reads the same keys itself.
+     */
+    public static final String STOCK_CORNERS_ENABLED = "systemui_qs_tile_corner_enabled";
+    private static final String STOCK_CORNER_PREFIX = "systemui_qs_tile_corner_radius_percent_";
+
+    static boolean isStockCornerKey(String key) {
+        return STOCK_CORNERS_ENABLED.equals(key) || (key != null && key.startsWith(STOCK_CORNER_PREFIX));
+    }
 
     private static final String RADIUS_FORMAT = "radius,";
     // 900 is divisible by both the old 90-degree scale and the 100-percent scale.
@@ -85,6 +123,28 @@ public final class PanelSettings {
         } catch (NumberFormatException invalid) {
             return DEFAULT_APPEARANCE;
         }
+    }
+
+    /**
+     * The grid's own radii, with every size it leaves at the system value taken from the ONextBox corner page
+     * while that page is switched on (100% = half the short side, the same scale on both).
+     */
+    static Appearance readAppearanceWithStockCorners(SharedPreferences preferences) {
+        Appearance own = readAppearance(preferences);
+        if (!preferences.getBoolean(STOCK_CORNERS_ENABLED, false)) return own;
+        List<Integer> radii = new java.util.ArrayList<>(own.radii());
+        for (int i = 0; i < radii.size() && i < TileLayout.SIZES.size(); i++) {
+            if (radii.get(i) >= 0) continue;
+            TileLayout.Span span = TileLayout.SIZES.get(i);
+            int percent;
+            try {
+                percent = preferences.getInt(STOCK_CORNER_PREFIX + span.columns() + "x" + span.rows(), -1);
+            } catch (ClassCastException invalid) {
+                percent = -1;
+            }
+            if (percent >= 0) radii.set(i, Math.min(100, percent) * 9);
+        }
+        return new Appearance(List.copyOf(radii), own.iconPercent());
     }
 
     /** Default rail mark: a heart for the main panel, an antenna for the first extra panel, then dots. */

@@ -61,7 +61,7 @@ class SettingsAddonContractTest {
 
     @Test fun addonStringsExistInEnglishAndKorean() {
         val keys = Regex("R\\.string\\.((?:settings_addon|setting_settings_home_entry_addon)[a-z_]*)")
-            .findAll(source("lsp/SettingsAddonPages") + source("ui/settings/SettingsHomeEntrySettingsGroup"))
+            .findAll(source("lsp/SettingsAddonPages") + source("lsp/SettingsAddonMain") + source("ui/settings/SettingsHomeEntrySettingsGroup"))
             .map { it.groupValues[1] }.toSet()
         assertTrue(keys.size >= 6)
         listOf("values", "values-ko").forEach { locale ->
@@ -75,7 +75,7 @@ class SettingsAddonContractTest {
     @Test fun mainFollowsTheAppNavigationAndPagesShowEveryOptionWithAScopeButton() {
         val pages = source("lsp/SettingsAddonPages")
         // Same 기능 entries, hub pages and words as the app (one shared list, not a copy).
-        assertTrue(pages.contains("featureNavMain()"))
+        assertTrue(source("lsp/SettingsAddonMain").contains("featureNavMain()"))
         assertTrue(pages.contains("featureNavChildren(mode)"))
         val features = source("ui/screens/FeaturesScreen")
         assertTrue(features.contains("FeaturePageMode.Desktop -> desktopCategoryLinks().nav()"))
@@ -98,5 +98,25 @@ class SettingsAddonContractTest {
         assertTrue(host.contains("\"onBindViewHolder\""))
         assertTrue(host.contains("HookLog.i(TAG, \"Seek bar widget: \$name\")"))
         assertTrue(mainFile("res/drawable/ic_settings_addon_reset.xml").isFile)
+    }
+
+    @Test fun openingTheEntryDoesNotWaitForTheAppOrIconsOnTheMainThread() {
+        val host = source("lsp/SettingsAddonHost")
+        // The Settings home reads the main page in the background (also waking the ONextBox process).
+        assertTrue(source("lsp/SettingsHomeEntryHooker").contains("SettingsAddonHost::prefetch"))
+        assertTrue(host.substringAfter("fun prefetch(").substringBefore("private fun pageOf(").contains("worker.execute"))
+        assertTrue(host.contains("prefetched?.second"))
+        // PackageManager icon reads only on the icon worker; bind uses the cache or a blank placeholder.
+        val rowIcon = host.substringAfter("private fun rowIcon(").substringBefore("private fun iconSize(")
+        assertTrue(rowIcon.contains("iconWorker.execute"))
+        assertFalse(host.substringAfter("private fun bind(").substringBefore("private fun pickArtwork(").contains("getApplicationIcon"))
+        // The main page is built in the Settings process from the module's resources; the app is only a fallback.
+        val main = source("lsp/SettingsAddonMain")
+        listOf("AppLogStore", "LspPreferenceStore", "RootShell", "runBlocking").forEach { assertFalse(it, main.contains(it)) }
+        assertTrue(host.contains("SettingsAddonMain.bundle(module)"))
+        assertTrue(host.contains("createPackageContext(C.AUTHORITY.removeSuffix(\".settingsaddon\"), 0)"))
+        assertTrue(source("lsp/SettingsAddonPages").contains("SettingsAddonMain.rows(context)"))
+        // Timing stays visible in the LSPosed log.
+        assertTrue(host.contains("HookLog.i(TAG, \"Add-on main prefetched"))
     }
 }

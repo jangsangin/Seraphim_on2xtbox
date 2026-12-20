@@ -2617,6 +2617,11 @@
     <string name="control_centre_grid_lock_screen_actions_summary">在锁屏上无需解锁即可点按、长按磁贴并展开文件夹。系统自身保护的部分磁贴仍可能要求解锁。立即生效</string>
     <string name="control_centre_grid_page_rail_title">页面导航条</string>
     <string name="control_centre_grid_page_rail_summary">在控制中心右侧显示竖向导航条：主面板、媒体播放器，以及用\"+\"添加的面板（最多 4 个，长按空的最后一个面板可删除）。沿导航条滑动即可切换面板。立即生效</string>
+    <string name="control_centre_grid_shade_theme_title">控制中心主题</string>
+    <string name="control_centre_grid_shade_theme_summary">默认跟随系统深色模式（设置或深色模式磁贴）。深色、浅色会固定面板主题。打开面板时生效</string>
+    <string name="control_centre_grid_shade_theme_system">默认（跟随系统）</string>
+    <string name="control_centre_grid_shade_theme_dark">深色</string>
+    <string name="control_centre_grid_shade_theme_light">浅色</string>
     <string name="control_centre_grid_page_rail_icon_main">主面板标记</string>
     <string name="control_centre_grid_page_rail_icon_title">附加面板 %1$d 标记</string>
     <string name="control_centre_grid_page_rail_icon_heart">爱心</string>

@@ -6,8 +6,8 @@ import java.lang.reflect.Modifier
 /** Behavioral reference: the user-supplied AiRetouchUnlock 1.0 APK. No APK code is bundled. */
 internal object GalleryAiRetouchRules {
     const val STORAGE = "com.oplus.gallery.framework.abilities.config.storage.OtherSystemStorage"
-    // Gallery 17.31.12 packages OtherSystemStorage under this R8 name.
-    val storageOwners = setOf(STORAGE, "com.oplus.aiunit.vision.u620")
+    // R8 renames OtherSystemStorage per gallery build: u620 (17.31.12), r520 (ColorOS 17.0.2.301 build).
+    val storageOwners = setOf(STORAGE, "com.oplus.aiunit.vision.u620", "com.oplus.aiunit.vision.r520")
     const val CONFIG_KEY = "feature_is_support_ai_retouch"
     const val SYSTEM_FEATURE = "os.graphic.gallery.photoeditor.ai_retoucher"
     const val UNSUPPORTED_LOG = "[isSupportAiRetouch] unsupported, osVersion:"

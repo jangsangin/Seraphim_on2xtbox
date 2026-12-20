@@ -2567,6 +2567,11 @@
     <string name="control_centre_grid_lock_screen_actions_summary">在鎖定畫面上無需解鎖即可點按、長按磁貼並展開資料夾。系統自身保護的部分磁貼仍可能要求解鎖。立即生效</string>
     <string name="control_centre_grid_page_rail_title">頁面導覽列</string>
     <string name="control_centre_grid_page_rail_summary">在控制中心右側顯示直向導覽列：主面板、媒體播放器，以及用「+」新增的面板（最多 4 個，長按空的最後一個面板可刪除）。沿導覽列滑動即可切換面板。立即生效</string>
+    <string name="control_centre_grid_shade_theme_title">控制中心主題</string>
+    <string name="control_centre_grid_shade_theme_summary">預設跟隨系統深色模式（設定或深色模式圖塊）。深色、淺色會固定面板主題。開啟面板時生效</string>
+    <string name="control_centre_grid_shade_theme_system">預設（跟隨系統）</string>
+    <string name="control_centre_grid_shade_theme_dark">深色</string>
+    <string name="control_centre_grid_shade_theme_light">淺色</string>
     <string name="control_centre_grid_page_rail_icon_main">主面板標記</string>
     <string name="control_centre_grid_page_rail_icon_title">附加面板 %1$d 標記</string>
     <string name="control_centre_grid_page_rail_icon_heart">愛心</string>

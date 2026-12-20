@@ -15,7 +15,7 @@ internal object PhoneManagerCountdownHooker {
         SystemUiHookActivation.installReversible(
             "phone-manager:countdown", setOf(PhoneManagerSettings.ENABLED),
             enabled = PhoneManagerSettings::isEnabledXposed,
-            legacyTarget = { it.declaringClass.name.startsWith("$OWNER\$") && it.name == "onTick" },
+            legacyTarget = { isCountdownTick(it) },
         ) { install(loader, apkPath) }
     }
 
@@ -44,28 +44,34 @@ internal object PhoneManagerCountdownHooker {
         }
     }
 
+    // ColorOS 17.0.2: initCountdown was inlined into onCreate and the timer became a top-level
+    // obfuscated class (oj1), so neither the method nor the "$OWNER$..." inner class exists any more.
+    // Resolve the timer by structure: any CountDownTimer built by an OWNER method that passes validate().
+    private fun isCountdownTick(member: java.lang.reflect.Executable): Boolean {
+        if (member.name != "onTick" || member.parameterCount != 1) return false
+        val type = member.declaringClass
+        return CountDownTimer::class.java.isAssignableFrom(type) && type.declaredFields.any { it.type.name == OWNER }
+    }
+
     private fun resolve(loader: ClassLoader, apkPath: String): Method {
         val owner = HostClassLookup.load(OWNER, false, loader)
         val data = HostClassLookup.load(DATA, false, loader)
-        val initializer = owner.getDeclaredMethod("initCountdown", data)
-        require(initializer.returnType == Void.TYPE && !Modifier.isStatic(initializer.modifiers))
         val direct = runCatching {
             validate(HostClassLookup.load("$OWNER\$initCountdown\$2", false, loader), owner, data)
         }.getOrNull()
         if (direct != null) return direct
-        return HostDexMetadata.methods(loader, apkPath, "phone-manager-countdown", "v1") { dex ->
-            val init = dex.findMethod {
-                matcher {
-                    declaredClass = OWNER
-                    name = "initCountdown"
-                    returnType = "void"
-                    paramTypes(DATA)
-                }
-            }.single()
-            val method = init.invokes.asSequence()
-                .filter { it.name == "<init>" && it.className.startsWith("$OWNER\$") }
-                .mapNotNull {
-                    runCatching { validate(HostClassLookup.load(it.className, false, loader), owner, data) }.getOrNull()
+        return HostDexMetadata.methods(loader, apkPath, "phone-manager-countdown", "v2") { dex ->
+            val methods = dex.findMethod {
+                matcher { declaredClass = OWNER }
+            }
+            val method = methods.asSequence()
+                .flatMap { it.invokes.asSequence() }
+                .filter { it.name == "<init>" }
+                .map { it.className }
+                .filterNot { it.startsWith("android.") || it.startsWith("java.") || it.startsWith("kotlin.") || it.startsWith("androidx.") }
+                .distinct()
+                .mapNotNull { name ->
+                    runCatching { validate(HostClassLookup.load(name, false, loader), owner, data) }.getOrNull()
                 }
                 .distinct()
                 .single()

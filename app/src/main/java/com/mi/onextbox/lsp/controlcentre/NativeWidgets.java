@@ -738,6 +738,22 @@ final class NativeWidgets {
             }
         }
 
+        /** Rebuilds the slider's material after a control centre theme change (Yamada 1.0.180). */
+        void refreshMaterial(View view) {
+            if (!(view instanceof SliderFrame frame) || frame.progress == null) return;
+            frame.releaseMaterial();
+            frame.invalidate();
+            try {
+                Class<?> type = frame.progress.getClass();
+                var mix = type.getField("isSupportMixColor");
+                type.getMethod("updateColor", boolean.class, boolean.class)
+                        .invoke(frame.progress, mix.getBoolean(frame.progress), false);
+                frame.progress.invalidate();
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                // Older ROMs refresh the seek bar from their native configuration callback.
+            }
+        }
+
         private void updateListening() {
             try {
                 if (acquiredFromPair) pair.setListening(brightness, listening);
@@ -808,6 +824,12 @@ final class NativeWidgets {
             if (!(view instanceof Pair pair)) return;
             brightness.setRadius(pair.first, radius, squircle);
             volume.setRadius(pair.second, radius, squircle);
+        }
+
+        void refreshMaterial(View view) {
+            if (!(view instanceof Pair pair)) return;
+            brightness.refreshMaterial(pair.first);
+            volume.refreshMaterial(pair.second);
         }
 
         /** The two slider frames side by side, with the grid's gap between them. */
@@ -1269,6 +1291,15 @@ final class NativeWidgets {
             ((MediaTileLayout) view).setSpan(span);
         }
 
+        boolean cornerLost(View view) {
+            if (api.mediaBackground == null || templates.outline == null) return false;
+            try {
+                return view instanceof MediaTileLayout media && media.cornerLost(templates.outline, api.mediaBackground);
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                return false;
+            }
+        }
+
         float cornerRadius(View view, float requested, float fallback) {
             if (api.mediaBackground == null || templates.outline == null) return fallback;
             try {
@@ -1335,6 +1366,17 @@ final class NativeWidgets {
                 return null;
             } finally {
                 api.inflatingLargePlayer.remove();
+            }
+        }
+
+        /** Takes SystemUI's rebuilt media card material (control centre theme change). */
+        void refreshMaterial(View view) {
+            Player player = players.get(view);
+            if (player == null) return;
+            try {
+                player.view().getClass().getMethod("onDrawableUpdate", boolean.class).invoke(player.view(), false);
+            } catch (ReflectiveOperationException | RuntimeException unavailable) {
+                // The native media controller may already own the resource updates on this ROM.
             }
         }
 

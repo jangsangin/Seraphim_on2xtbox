@@ -192,7 +192,9 @@ final class RailMediaPanel extends FrameLayout {
     /** Bounds of the player in panel coordinates, for centring the small panel on it. */
     boolean contentBounds(android.graphics.RectF out) {
         if (player.getWidth() == 0 || player.getHeight() == 0) return false;
-        out.set(player.getLeft(), player.getTop(), player.getRight(), player.getBottom());
+        // In the pager's coordinates: the landscape media page sits in the middle of the pager, not at its left edge.
+        out.set(player.getLeft() + getLeft(), player.getTop() + getTop(), player.getRight() + getLeft(),
+                player.getBottom() + getTop());
         return true;
     }
 

@@ -19,6 +19,10 @@ internal object ControlCentreGridSettings {
     const val PAGE_RAIL_KEY = PanelSettings.PAGE_RAIL
     /** Rail mark of each page (heart, music, ...), like favourites; read live by the grid in SystemUI. */
     const val PAGE_RAIL_ICONS_KEY = PanelSettings.PAGE_RAIL_ICONS
+    /** Control Centre theme: "system" (follow dark mode), "dark" or "light"; read live by the grid in SystemUI. */
+    const val SHADE_THEME_KEY = PanelSettings.SHADE_THEME
+    /** Theme values, in the order the settings offer them. */
+    val SHADE_THEMES = listOf("system", "dark", "light")
 
     fun enabled(context: Context) = LspPreferenceStore.prefs(context).getBoolean(KEY, false)
     fun set(context: Context, enabled: Boolean) = put(context, KEY, enabled)
@@ -57,6 +61,16 @@ internal object ControlCentreGridSettings {
     fun setPageRailIcons(context: Context, icons: List<String>) {
         check(LspPreferenceStore.prefs(context).edit()
             .putString(PAGE_RAIL_ICONS_KEY, PanelSettings.formatRailIcons(icons)).commit())
+        LspConfig.syncReadableState(context)
+    }
+
+    fun shadeTheme(context: Context): String =
+        PanelSettings.ShadeTheme.fromValue(LspPreferenceStore.prefs(context).getString(SHADE_THEME_KEY, "system"))
+            .settingValue()
+
+    fun setShadeTheme(context: Context, theme: String) {
+        require(theme in SHADE_THEMES)
+        check(LspPreferenceStore.prefs(context).edit().putString(SHADE_THEME_KEY, theme).commit())
         LspConfig.syncReadableState(context)
     }
 
