@@ -321,6 +321,11 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             boolean landscapeNow = root.getResources().getConfiguration().orientation
                     == Configuration.ORIENTATION_LANDSCAPE;
             if (landscape != landscapeNow) {
+                // Turning the phone keeps the rail panel that was open (media or an extra panel), not the main one.
+                View openPanel = railMounted && scroll.showsPanelView() ? scroll.viewOfPanel(scroll.currentPanel()) : null;
+                keepMediaPanel = openPanel != null && openPanel == railMedia;
+                keepExtraPanel = -1;
+                for (int i = 0; i < railPanels.size(); i++) if (railPanels.get(i) == openPanel) keepExtraPanel = i;
                 deactivate();
                 normalTop = 0;
                 landscape = landscapeNow;
@@ -1433,6 +1438,14 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         scroll.setMediaWidth(landscape ? Math.round(root.getWidth() * LANDSCAPE_MEDIA_WIDTH) : 0, 0);
         ensureRailMedia();
         ensureRailPanels();
+        if (keepMediaPanel && railMedia != null) {
+            keepMediaPanel = false;
+            scroll.showViewAfterLayout(railMedia);
+        } else if (keepExtraPanel >= 0 && keepExtraPanel < railPanels.size()) {
+            int index = keepExtraPanel;
+            keepExtraPanel = -1;
+            scroll.showViewAfterLayout(railPanels.get(index));
+        }
         boolean listening = root.isShown() && tilePanel.isShown();
         for (RailPanel panel : railPanels) {
             panel.setViewportHeight(scroll.viewportHeight());
@@ -1461,6 +1474,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         updateStockAddButton();
     }
 
+    private boolean keepMediaPanel;
+    private int keepExtraPanel = -1;
     private float railVerticalAlpha = 1f;
     private boolean railOutputHidden;
 

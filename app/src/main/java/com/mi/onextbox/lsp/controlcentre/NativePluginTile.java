@@ -864,7 +864,11 @@ final class NativePluginTile implements TileSource {
                         retriedCard = card;
                         final TileLayout.Span wanted = pluginSize(requestedSize);
                         post(() -> {
-                            if (tile == null || LIVE_HOST.get(plugin) != this) return;
+                            retryDoneCard = card;
+                            if (tile == null || LIVE_HOST.get(plugin) != this) {
+                                requestLayout();
+                                return;
+                            }
                             RailPanel.trace("My Devices: 4x1 icon card shown in a 2x1 cell, re-applying the 2x1 size");
                             applySize(TileLayout.Span.FULL_WIDE);
                             applySize(wanted);
@@ -886,7 +890,18 @@ final class NativePluginTile implements TileSource {
                 }
                 overflow |= card.getWidth() > tile.getMeasuredWidth() + 1;
             }
-            if (!overflow) retriedCard = null;
+            // The stale 4x1 card is not drawn (cut square) until the re-applied 2x1 size has replaced it; if the plug-in
+            // does not swap it after that one retry it is shown as it is, never hidden for good.
+            boolean pending = false;
+            for (View card : shownCards()) {
+                if (card.getClass().getSimpleName().startsWith("NoDevice") && card.getWidth() > tile.getMeasuredWidth() + 1
+                        && card == retriedCard && card != retryDoneCard) pending = true;
+            }
+            if (pending != staleHidden) {
+                staleHidden = pending;
+                setTransitionAlpha(pending ? 0f : 1f);
+            }
+            if (!overflow) retriedCard = retryDoneCard = null;
             if (overflow != overflowTraced) {
                 overflowTraced = overflow;
                 if (overflow) RailPanel.trace("My Devices: a shown card is wider than its " + tile.getMeasuredWidth() + " px cell");
@@ -895,6 +910,8 @@ final class NativePluginTile implements TileSource {
 
         private boolean overflowTraced;
         private View retriedCard;
+        private boolean staleHidden;
+        private View retryDoneCard;
 
         /** Lays the stock capsule out again at the card's width, keeping its own side inset (preview frames). */
         private void fitCard(View child) {
