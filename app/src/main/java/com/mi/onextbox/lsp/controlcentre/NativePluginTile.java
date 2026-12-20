@@ -37,6 +37,12 @@ final class NativePluginTile implements TileSource {
      * stale 4x1 layout cut off square, and the extra panel's card showed small, then grew (리노, 12-09).
      */
     private static final java.util.Map<Object, Object> LIVE_HOST = new WeakHashMap<>();
+    /**
+     * The plug-in draws one live panel, so a card of it that is not the live one has nothing to show (empty, or a card
+     * of the other size). Such a card shows the last picture taken of the live card of its size instead.
+     */
+    private static final java.util.Map<Object, java.util.Map<TileLayout.Span, android.graphics.Bitmap>> SNAPSHOTS =
+            new WeakHashMap<>();
 
     /**
      * The stock My Devices entrance card (no device yet) decides its tap from its subtitle: the "add device"
@@ -500,6 +506,9 @@ final class NativePluginTile implements TileSource {
         private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rimBounds = new RectF();
         private TileLayout.Span requestedSize;
+        private long lastSnapshot;
+        private boolean capturing;
+        private final Runnable snapshotTask = this::captureNow;
         // A card added from the stock catalog comes before the stock adapter has bound its holder (or before
         // this view is attached): mount() found nothing and only the next panel refresh mounted it, so the grip
         // showed on an empty tile for a while. It now retries on the following frames.
@@ -699,8 +708,61 @@ final class NativePluginTile implements TileSource {
             }
         }
 
+        /** The picture shown by a card that does not hold the live panel; null when there is none yet. */
+        private android.graphics.Bitmap snapshotToShow() {
+            if (capturing || tile == null || LIVE_HOST.get(plugin) == this || resizePreview != null
+                    || getWidth() <= 0 || getHeight() <= 0) return null;
+            java.util.Map<TileLayout.Span, android.graphics.Bitmap> bySize = SNAPSHOTS.get(plugin);
+            return bySize == null ? null : bySize.get(requestedSize);
+        }
+
+        /** Whether the live card in this host is complete at this host's size (safe to keep a picture of). */
+        private boolean liveCardComplete() {
+            if (tile == null || capturing || resizePreview != null || staleHidden || getWidth() <= 0 || getHeight() <= 0
+                    || LIVE_HOST.get(plugin) != this || requestedSize == null) return false;
+            boolean wide = TileLayout.Span.WIDE.equals(requestedSize);
+            boolean full = TileLayout.Span.FULL_WIDE.equals(requestedSize);
+            if (!wide && !full) return false;
+            java.util.List<View> cards = shownCards();
+            if (cards.size() != 1) return false;
+            View card = cards.get(0);
+            String name = card.getClass().getSimpleName();
+            if (wide ? !name.startsWith("Rectangle") : !name.startsWith("NoDevice")) return false;
+            return card.getWidth() <= getWidth() + 2 && card.getWidth() > 0;
+        }
+
+        /** Keeps a picture of the live card for the cards of the same size that are not live. */
+        void captureNow() {
+            if (!liveCardComplete()) return;
+            try {
+                android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(getWidth(), getHeight(),
+                        android.graphics.Bitmap.Config.ARGB_8888);
+                capturing = true;
+                try {
+                    draw(new android.graphics.Canvas(bitmap));
+                } finally {
+                    capturing = false;
+                }
+                SNAPSHOTS.computeIfAbsent(plugin, key -> new java.util.HashMap<>()).put(requestedSize, bitmap);
+                lastSnapshot = android.os.SystemClock.uptimeMillis();
+            } catch (RuntimeException | OutOfMemoryError failed) {
+                capturing = false;
+                Log.d(ControlCentreModule.TAG, "My Devices: cannot keep a card picture", failed);
+            }
+        }
+
         @Override protected void dispatchDraw(android.graphics.Canvas canvas) {
+            android.graphics.Bitmap picture = snapshotToShow();
+            if (picture != null) {
+                canvas.drawBitmap(picture, null, new android.graphics.Rect(0, 0, getWidth(), getHeight()), null);
+                return;
+            }
             super.dispatchDraw(canvas);
+            if (!capturing && android.os.SystemClock.uptimeMillis() - lastSnapshot > 700) {
+                lastSnapshot = android.os.SystemClock.uptimeMillis();
+                removeCallbacks(snapshotTask);
+                post(snapshotTask);
+            }
             if (resizePreview == null || squeezedEntrance()) return;
             // The stock rim is cut off with the clipped card; redraw it along the live capsule.
             capsuleRect(rimBounds, rim.getStrokeWidth() / 2f);
@@ -1071,17 +1133,14 @@ final class NativePluginTile implements TileSource {
         void claimSize() {
             if (tile == null || api.sizing() == null || resizePreview != null) return;
             if (LIVE_HOST.get(plugin) != this && owner != null) {
-                // Give the plug-in the size before its panel is built in this card, not only after: built first at the
-                // other size it showed the 4x1 icon card in a 2x1 cell for a few frames after every panel switch.
-                TileLayout.Span before = pluginSize(requestedSize);
-                if (!TileLayout.Span.FULL_WIDE.equals(before) && api.sizing() != null) {
-                    applySize(TileLayout.Span.FULL_WIDE);
-                    applySize(before);
-                }
+                // takeLivePanel() builds the panel at this card's size itself (installAttachSize), so the plug-in is not
+                // resized before the move: that rebuilt the card still holding the panel for nothing.
                 if (takeLivePanel()) {
                     RailPanel.trace("My Devices: live panel moved to the card on screen"
                             + ", size " + requestedSize.columns() + "x" + requestedSize.rows());
-                    applySize(pluginSize(requestedSize));
+                    // The panel was just built at this size, so there is nothing to resize (setNewSize would rebuild it).
+                    appliedSize = pluginSize(requestedSize);
+                    PLUGIN_SIZES.put(plugin, appliedSize);
                     actualCardRight = actualCardBottom = 0;
                     requestLayout();
                     return;
@@ -1100,6 +1159,7 @@ final class NativePluginTile implements TileSource {
 
         /** Rebuilds the plug-in's single live panel inside this card's holder, as the stock holder does on bind. */
         private boolean takeLivePanel() {
+            if (LIVE_HOST.get(plugin) instanceof Host previous && previous != this) previous.captureNow();
             try {
                 java.lang.reflect.Field attached = ControlCentreModule.field(api.holder(), "isPluginViewAttached");
                 attached.setBoolean(owner, false);
@@ -1114,7 +1174,8 @@ final class NativePluginTile implements TileSource {
                     RailPanel.trace("My Devices: holder not listening, live panel stays where it is");
                     return false;
                 }
-                LIVE_HOST.put(plugin, this);
+                Object old = LIVE_HOST.put(plugin, this);
+                if (old instanceof Host previous && previous != this) previous.invalidate();
                 return true;
             } catch (ReflectiveOperationException | RuntimeException unavailable) {
                 RailPanel.trace("My Devices: cannot move the live panel (" + unavailable + ")");
@@ -1124,6 +1185,10 @@ final class NativePluginTile implements TileSource {
         }
 
         private void applySize(TileLayout.Span size) {
+            // setNewSize() rebuilds the plug-in's live panel wherever it is. A card that does not hold it must not
+            // resize it: a 2x1 card re-applying its size rebuilt the 4x1 card on screen as a 2x1 one, which the 4x1
+            // card then rebuilt again (two flashes, a small card in a wide cell).
+            if (LIVE_HOST.get(plugin) instanceof Host live && live != this && live.isAttachedToWindow()) return;
             try {
                 Sizing sizing = api.sizing();
                 sizing.apply().invoke(plugin, sizing.span().newInstance(size.columns(), size.rows()));
@@ -1248,6 +1313,7 @@ final class NativePluginTile implements TileSource {
                 RailPanel.trace("My Devices: card on a hidden panel mounted; live panel stays on the card on screen");
                 return;
             }
+            if (LIVE_HOST.get(plugin) instanceof Host previous && previous != this) previous.captureNow();
             local.listen().invoke(owner, true);
             // setListening(true) built the plug-in's live panel in this card (onCreateView).
             LIVE_HOST.put(plugin, this);
@@ -1321,6 +1387,7 @@ final class NativePluginTile implements TileSource {
         }
 
         @Override protected void onDetachedFromWindow() {
+            removeCallbacks(snapshotTask);
             cancelMountRetry();
             if (cornerObserver != null && cornerObserver.isAlive()) cornerObserver.removeOnPreDrawListener(cornerUpdate);
             cornerObserver = null;
