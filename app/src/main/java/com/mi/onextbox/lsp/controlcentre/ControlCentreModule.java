@@ -130,6 +130,7 @@ public final class ControlCentreModule {
             api.widgets.install(this, hooks);
             NativePluginTile.installEntranceTap(this, loader, hooks);
             NativePluginTile.installAttachSize(this, loader, hooks);
+            NativePluginTile.installPanelSize(this, loader, hooks);
             try {
                 api.expandedMedia = new StockExpandedPlayer.Api(loader);
                 api.expandedMedia.install(this, hooks);
