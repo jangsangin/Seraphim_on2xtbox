@@ -772,6 +772,7 @@ final class NativePluginTile implements TileSource {
             }
             if (tile == null || owner == null || metrics == null) return;
             readEntranceState();
+            if (TileLayout.Span.WIDE.equals(requestedSize)) fitShownTextCard();
             try {
                 Object result = metrics.card().invoke(owner, 0);
                 if (!(result instanceof View child)) return;
@@ -829,7 +830,7 @@ final class NativePluginTile implements TileSource {
                         + (local != null ? " (extra panel)" : " (main)") + ": host " + getWidth() + "x" + getHeight()
                         + ", stock card right " + measuredRight + " bottom " + measuredBottom + ", tile "
                         + tile.getMeasuredWidth() + "x" + tile.getMeasuredHeight() + " scale " + tile.getScaleX()
-                        + ", live " + (LIVE_HOST.get(plugin) == this) + ", plugin size "
+                        + ", shown " + shownCardNames() + ", live " + (LIVE_HOST.get(plugin) == this) + ", plugin size "
                         + (PLUGIN_SIZES.get(plugin) == null ? "?" : PLUGIN_SIZES.get(plugin).columns() + "x"
                         + PLUGIN_SIZES.get(plugin).rows());
                 if (!geometry.equals(lastGeometry)) {
@@ -838,6 +839,29 @@ final class NativePluginTile implements TileSource {
                 }
             } catch (ReflectiveOperationException | RuntimeException unavailable) {
                 // The size reported by the stock holder remains available.
+            }
+        }
+
+        /**
+         * A 2x1 card shows the plug-in's text card; the plug-in keeps the 4x1 icon card hidden in the same tree and
+         * metrics.card(0) may be that one, so the card on screen is found directly. When it is still laid out at the
+         * 4x1 width its capsule is cut square at the cell's right edge: lay it out at the cell's width.
+         */
+        private void fitShownTextCard() {
+            if (tile == null || tile.getMeasuredWidth() <= 0) return;
+            for (View card : shownCards()) {
+                String name = card.getClass().getSimpleName();
+                if (name.startsWith("NoDevice") || name.startsWith("Square")) continue;
+                int before = card.getWidth();
+                fitCard(card);
+                if (card.getWidth() != before) {
+                    String fit = "My Devices: shown " + name + " was " + before + " px in a " + tile.getMeasuredWidth()
+                            + " px 2x1 card; fitted to " + card.getWidth();
+                    if (!fit.equals(lastFit)) {
+                        lastFit = fit;
+                        RailPanel.trace(fit);
+                    }
+                }
             }
         }
 
@@ -883,6 +907,15 @@ final class NativePluginTile implements TileSource {
             DeviceCardCorners.find(tile, cards);
             cards.removeIf(card -> card.getWidth() <= 0 || !shownIn(card, tile));
             return cards;
+        }
+
+        private String shownCardNames() {
+            StringBuilder names = new StringBuilder();
+            for (View card : shownCards()) {
+                if (names.length() > 0) names.append(',');
+                names.append(card.getClass().getSimpleName()).append(' ').append(card.getWidth()).append('x').append(card.getHeight());
+            }
+            return names.toString();
         }
 
         private boolean textCardShown() {

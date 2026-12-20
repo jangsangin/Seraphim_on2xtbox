@@ -1429,7 +1429,10 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         int top = box.top;
         int height = Math.max(0, box.height());
         scroll.setStackMode(true);
-        scroll.setMediaWidth(landscape ? grid.contentWidth() : 0);
+        if (!landscape && railMedia != null && railMedia.player().getWidth() > 0) {
+            portraitMediaWidth = railMedia.player().getWidth();
+        }
+        scroll.setMediaWidth(landscape ? Math.round(root.getWidth() * 0.85f) : 0);
         ensureRailMedia();
         ensureRailPanels();
         boolean listening = root.isShown() && tilePanel.isShown();
@@ -1781,6 +1784,21 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (railTilePool != null) railTilePool.release();
     }
 
+    /** The media player's width in portrait, kept for landscape (a rotation rebuilds nothing of the panel's own). */
+    private static int portraitMediaWidth;
+
+    /**
+     * Portrait: the whole panel height. Landscape: the player is as tall as it is wide in portrait (the portrait width
+     * becomes the height when the phone is turned), never taller than the panel.
+     */
+    private int mediaPlayerHeight() {
+        int viewport = scroll.viewportHeight();
+        if (!landscape) return viewport;
+        int portraitWidth = portraitMediaWidth > 0 ? portraitMediaWidth
+                : Math.min(root.getWidth(), root.getHeight()) - 2 * dp(32);
+        return portraitWidth > 0 ? Math.min(viewport, portraitWidth) : viewport;
+    }
+
     private void ensureRailMedia() {
         if (railMedia != null && !railMedia.usesStockCard() && api.expandedMedia != null && api.expandedMedia.ready()
                 && !(scroll.showsPanelView() && scroll.viewOfPanel(scroll.currentPanel()) == railMedia)) {
@@ -1796,11 +1814,11 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         try {
             StockExpandedPlayer stock = StockExpandedPlayer.create(api.expandedMedia, other.getContext());
             if (stock != null) {
-                railMedia = new RailMediaPanel(root.getContext(), stock, () -> scroll.viewportHeight());
+                railMedia = new RailMediaPanel(root.getContext(), stock, this::mediaPlayerHeight);
                 railMedia.setOutputShownListener(this::hideRailForOutput);
             } else {
                 RailExpandedPlayer expanded = new RailExpandedPlayer(other.getContext());
-                railMedia = new RailMediaPanel(root.getContext(), expanded, () -> scroll.viewportHeight());
+                railMedia = new RailMediaPanel(root.getContext(), expanded, this::mediaPlayerHeight);
                 com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
                         "Rail media: using the drawn player (RailExpandedPlayer) for now", null);
             }
