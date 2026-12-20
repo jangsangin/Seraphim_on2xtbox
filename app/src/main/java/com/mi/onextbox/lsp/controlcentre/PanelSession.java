@@ -1429,23 +1429,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         int top = box.top;
         int height = Math.max(0, box.height());
         scroll.setStackMode(true);
-        if (!landscape && railMedia != null && railMedia.player().getWidth() > 0) {
-            portraitMediaWidth = railMedia.player().getWidth();
-        }
-        int markCenter = left + dp(PageRail.restMarkDp());
-        if (!landscape && railMedia != null && railMedia.player().getWidth() > 0 && scroll.showsPanelView()
-                && scroll.viewOfPanel(scroll.currentPanel()) == railMedia) {
-            // The gap between the player's right edge and the rail marks, in portrait, for landscape to keep.
-            android.graphics.Rect player = new android.graphics.Rect(0, 0, railMedia.player().getWidth(),
-                    railMedia.player().getHeight());
-            root.offsetDescendantRectToMyCoords(railMedia.player(), player);
-            if (markCenter > player.right) portraitMediaGap = markCenter - player.right;
-        }
-        // Landscape: the player is 85% of the screen's width, as far from the rail marks as in portrait; what is
-        // left over goes to its left side.
-        int mediaWidth = landscape ? Math.round(root.getWidth() * 0.85f) : 0;
-        int mediaRight = landscape ? Math.max(0, box.right - (markCenter - (portraitMediaGap > 0 ? portraitMediaGap : dp(20)))) : 0;
-        scroll.setMediaWidth(mediaWidth, mediaRight);
+        // Landscape: the stock full-screen player's size, centred like every other rail panel.
+        scroll.setMediaWidth(landscape ? Math.round(root.getWidth() * LANDSCAPE_MEDIA_WIDTH) : 0, 0);
         ensureRailMedia();
         ensureRailPanels();
         boolean listening = root.isShown() && tilePanel.isShown();
@@ -1797,20 +1782,14 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         if (railTilePool != null) railTilePool.release();
     }
 
-    /** The media player's width in portrait, kept for landscape (a rotation rebuilds nothing of the panel's own). */
-    private static int portraitMediaWidth;
-    private static int portraitMediaGap;
+    /** The stock landscape player takes 73% of the screen's width and 77% of its height (measured on the stock screen). */
+    private static final float LANDSCAPE_MEDIA_WIDTH = .731f, LANDSCAPE_MEDIA_HEIGHT = .773f;
 
-    /**
-     * Portrait: the whole panel height. Landscape: the player is as tall as it is wide in portrait (the portrait width
-     * becomes the height when the phone is turned), never taller than the panel.
-     */
+    /** Portrait: the whole panel height. Landscape: the stock player's height, never taller than the panel. */
     private int mediaPlayerHeight() {
         int viewport = scroll.viewportHeight();
-        if (!landscape) return viewport;
-        int portraitWidth = portraitMediaWidth > 0 ? portraitMediaWidth
-                : Math.min(root.getWidth(), root.getHeight()) - 2 * dp(32);
-        return portraitWidth > 0 ? Math.min(viewport, portraitWidth) : viewport;
+        if (!landscape || root.getHeight() <= 0) return viewport;
+        return Math.min(viewport, Math.round(root.getHeight() * LANDSCAPE_MEDIA_HEIGHT));
     }
 
     private void ensureRailMedia() {

@@ -3703,9 +3703,9 @@ final class TileGrid extends ViewGroup {
             grid.layout(0, 0, grid.getMeasuredWidth(), grid.getMeasuredHeight());
             for (int i = 1; i < getChildCount(); i++) {
                 View panel = getChildAt(i);
-                // Landscape media page: as wide as asked and mediaRight from the right edge (the rest on its left).
+                // Landscape media page: as wide as asked, centred like the other rail panels.
                 int panelLeft = panel == mediaPage && mediaWidth > 0
-                        ? Math.max(0, getMeasuredWidth() - mediaRight - panel.getMeasuredWidth()) : 0;
+                        ? Math.max(0, (getMeasuredWidth() - panel.getMeasuredWidth()) / 2) : 0;
                 panel.layout(panelLeft, 0, panelLeft + panel.getMeasuredWidth(), panel.getMeasuredHeight());
                 panel.setTranslationX(getScrollX());
             }
