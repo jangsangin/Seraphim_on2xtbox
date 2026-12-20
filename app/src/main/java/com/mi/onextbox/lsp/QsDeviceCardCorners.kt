@@ -6,7 +6,6 @@ import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewOutlineProvider
 import com.mi.onextbox.lsp.compat.HotReloadLifecycle
-import com.mi.onextbox.lsp.controlcentre.ControlCentreModule
 import com.mi.onextbox.lsp.compat.ModernHookRegistry
 import com.mi.onextbox.lsp.QsCornerReflect as Reflect
 import java.util.WeakHashMap
@@ -21,6 +20,7 @@ internal object QsDeviceCardCorners {
     private val classNames = targets.keys
     private data class Clip(val original: ViewOutlineProvider?, val clipped: Boolean, val custom: ViewOutlineProvider, val radius: Float, val weight: Float?)
     private val clips = WeakHashMap<View, Clip>()
+    private val clipSizes = WeakHashMap<View, Pair<Int, Int>>()
     private val applied = WeakHashMap<View, Boolean>()
     private val painted = WeakHashMap<Drawable, Float>()
     private val nativeShape = ThreadLocal<Boolean>()
@@ -81,8 +81,6 @@ internal object QsDeviceCardCorners {
     }
 
     private fun contentState(view: View): List<Any?>? {
-        // Cards hosted by the Control Centre grid are owned by the grid (DeviceCardCorners.java).
-        if (ControlCentreModule.hosts(view)) return emptyList()
         val percent = percent(view)
         if (percent == null && synchronized(applied) { !applied.containsKey(view) }) return emptyList()
         if (view.width <= 0 || view.height <= 0) return null
@@ -102,9 +100,6 @@ internal object QsDeviceCardCorners {
 
     private fun update(view: View, refreshPaint: Boolean = false): Boolean {
         if (HotReloadLifecycle.isRetiring || nativeShape.get() == true || view.javaClass.name !in classNames) return false
-        // Two owners swap outline providers on every layout (rounded left, square right after a resize).
-        // The grid applies the same corner setting to its own cards, so this hook only hands back and stays out.
-        if (ControlCentreModule.hosts(view)) { handBack(view); return true }
         return runCatching {
             val percent = percent(view)
             if (percent == null) {
@@ -155,7 +150,14 @@ internal object QsDeviceCardCorners {
         val previous = synchronized(clips) { clips[view] }
         if (previous?.radius == radius && previous.weight == weight && view.outlineProvider === previous.custom &&
             (if (drawable == null) previous.custom !is QsCornerDrawableOutline
-             else (previous.custom as? QsCornerDrawableOutline)?.usesDrawable(drawable) == true)) return
+             else (previous.custom as? QsCornerDrawableOutline)?.usesDrawable(drawable) == true)) {
+            // Same shape but a new size (2x1 <-> 4x1): the cached outline is still the old size, which cut the card square.
+            val size = view.width to view.height
+            val resized = synchronized(clipSizes) { clipSizes.put(view, size) != size }
+            if (resized) view.invalidateOutline()
+            return
+        }
+        synchronized(clipSizes) { clipSizes[view] = view.width to view.height }
         val owned = previous != null && view.outlineProvider === previous.custom
         val original = if (owned) previous.original else view.outlineProvider
         val clipped = if (owned) previous.clipped else view.clipToOutline
@@ -166,19 +168,6 @@ internal object QsDeviceCardCorners {
         synchronized(clips) { clips[view] = Clip(original, clipped, custom, radius, weight) }
         view.outlineProvider = custom
         view.invalidateOutline()
-    }
-
-    /** Drops what this hook set before the card joined the grid, without touching the native card state. */
-    private fun handBack(view: View) {
-        if (synchronized(applied) { applied.remove(view) } == null) return
-        listOfNotNull(view, innerView(view)).forEach { target ->
-            val state = synchronized(clips) { clips.remove(target) }
-            if (state != null && target.outlineProvider === state.custom) {
-                target.outlineProvider = state.original
-                target.clipToOutline = state.clipped
-                target.invalidateOutline()
-            }
-        }
     }
 
     private fun restore(view: View) {
