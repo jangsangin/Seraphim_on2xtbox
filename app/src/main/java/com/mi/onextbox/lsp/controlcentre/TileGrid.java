@@ -575,7 +575,8 @@ final class TileGrid extends ViewGroup {
      */
     private int gripVisibility(TileView view) {
         if (!editing || view.source.resizeSizes().size() <= 1) return INVISIBLE;
-        if (view.source instanceof NativePluginTile plugin && !plugin.hasCard(view.nativeView)) return INVISIBLE;
+        if (view.source instanceof NativePluginTile plugin
+                && (plugin.inExtraPanel() || !plugin.hasCard(view.nativeView))) return INVISIBLE;
         return VISIBLE;
     }
 
@@ -612,6 +613,9 @@ final class TileGrid extends ViewGroup {
         icon.setScaleX(scale);
         icon.setScaleY(scale);
     }
+
+    /** The grid's width in pixels once measured (0 before). */
+    int contentWidth() { return unit > 1 ? spanPixels(layout.columns) : 0; }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec);
@@ -3322,7 +3326,9 @@ final class TileGrid extends ViewGroup {
             if (mediaPage != null) removeView(mediaPage);
             mediaPage = page;
             if (page != null) {
-                addView(page, new FrameLayout.LayoutParams(-1, -1));
+                FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(mediaWidth > 0 ? mediaWidth : -1, -1);
+                if (mediaWidth > 0) params.gravity = Gravity.CENTER_HORIZONTAL;
+                addView(page, params);
                 page.setTranslationX(getScrollX());
             }
             if (showingView != null && showingView != page && showingView == mediaPage) showingView = null;
@@ -3331,6 +3337,21 @@ final class TileGrid extends ViewGroup {
         }
 
         boolean hasMediaPanel() { return mediaPage != null; }
+
+        private int mediaWidth;
+
+        /** Landscape: the media player is as wide as the grid (0 = the whole panel), centred. */
+        void setMediaWidth(int width) {
+            mediaWidth = Math.max(0, width);
+            if (mediaPage == null) return;
+            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) mediaPage.getLayoutParams();
+            int wanted = mediaWidth > 0 ? mediaWidth : -1;
+            int gravity = mediaWidth > 0 ? Gravity.CENTER_HORIZONTAL : Gravity.NO_GRAVITY;
+            if (params.width == wanted && params.gravity == gravity) return;
+            params.width = wanted;
+            params.gravity = gravity;
+            mediaPage.setLayoutParams(params);
+        }
 
         /** Adds an independent extra panel after the others. */
         void addPanelView(View panel) {

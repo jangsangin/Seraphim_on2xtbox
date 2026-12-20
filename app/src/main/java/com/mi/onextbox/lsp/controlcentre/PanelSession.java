@@ -1429,12 +1429,14 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         int top = box.top;
         int height = Math.max(0, box.height());
         scroll.setStackMode(true);
+        scroll.setMediaWidth(landscape ? grid.contentWidth() : 0);
         ensureRailMedia();
         ensureRailPanels();
         boolean listening = root.isShown() && tilePanel.isShown();
         for (RailPanel panel : railPanels) {
             panel.setViewportHeight(scroll.viewportHeight());
-            panel.sync(appearance, folderSpan, tileNames, locked, lockScreenActions, editing, listening, null);
+            panel.sync(appearance, folderSpan, tileNames, locked, lockScreenActions, editing, listening,
+                    landscape ? new TileLayout(6, 4) : null);
         }
         if (!railMounted) {
             railParams.leftMargin = left;

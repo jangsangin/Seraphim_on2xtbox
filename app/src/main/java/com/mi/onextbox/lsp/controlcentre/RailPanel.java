@@ -35,7 +35,7 @@ final class RailPanel extends FrameLayout {
     private final java.util.function.Function<String, TileSource> mediaFactory;
     private final List<String> ids;
     private Map<String, NativeTile> available = Map.of();
-    private boolean editing;
+    private boolean editing, wideProfile;
 
     RailPanel(Context context, SharedPreferences layout, List<String> ids, Consumer<List<String>> save,
               java.util.function.Function<String, TileSource> mediaFactory,
@@ -189,8 +189,13 @@ final class RailPanel extends FrameLayout {
         grid.setTileNames(tileNames);
         grid.setLockScreenActions(lockScreenActions);
         grid.setLocked(locked);
-        grid.setEditing(editing && !locked);
+        grid.setEditing(editing && !locked && profile == null);
         grid.setListening(listening);
+        // Landscape uses the main grid's 6x4 layout, so an extra panel's tiles are laid out like the main panel's.
+        if ((profile != null) != wideProfile) {
+            wideProfile = profile != null;
+            grid.setProfile(wideProfile ? profile : new TileLayout(TileLayout.COLUMNS, TileLayout.ROWS_PER_PAGE));
+        }
         if (this.editing != editing) {
             this.editing = editing;
             if (!editing) hideSheet();

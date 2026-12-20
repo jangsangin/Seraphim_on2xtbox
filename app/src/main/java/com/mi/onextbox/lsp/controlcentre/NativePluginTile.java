@@ -4,7 +4,6 @@ import android.content.Context;
 import android.util.Log;
 import android.graphics.Outline;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
 import android.view.ViewOutlineProvider;
 import android.view.View;
@@ -321,6 +320,8 @@ final class NativePluginTile implements TileSource {
     boolean wraps(Object current, View list, Object data) {
         return plugin == current && recycler == list && gridData.equals(data);
     }
+    /** My Devices on an extra panel keeps the size picked in the catalog (2x1 or 4x1); it is not resized there. */
+    boolean inExtraPanel() { return local != null; }
     @Override public String id() { return id; }
     @Override public TileLayout.Span defaultSize() { return span; }
     @Override public TileLayout.Span allowedSize(TileLayout.Span proposed) {
@@ -453,8 +454,6 @@ final class NativePluginTile implements TileSource {
         private final Map<View, Float> alphaBaseline = new WeakHashMap<>();
         private final Set<View> fadedViews = Collections.newSetFromMap(new WeakHashMap<>());
         private int guardWindows;
-        // Outgoing entrance cards hidden during the guard window; their alpha is given back when it ends.
-        private final Set<View> hiddenOutgoing = Collections.newSetFromMap(new WeakHashMap<>());
         // The only view the stock plug-in was seen fading (logcat: com.android.systemui:id/row_layout).
         // Resolved by name, never by number, so it survives firmware updates. If the name cannot be
         // resolved, every view that fades is held instead.
@@ -492,12 +491,6 @@ final class NativePluginTile implements TileSource {
                 @Override public void getOutline(View view, Outline outline) {
                     RectF r = capsuleRect(new RectF(), 0f);
                     if (r.width() > 0 && r.height() > 0) {
-                        if (stockCapsule() && android.os.Build.VERSION.SDK_INT >= 30) {
-                            Path path = new Path();
-                            smoothCapsule(path, r);
-                            outline.setPath(path);
-                            return;
-                        }
                         outline.setRoundRect(Math.round(r.left), Math.round(r.top), Math.round(r.right),
                                 Math.round(r.bottom), capsuleRadius(r));
                     }
@@ -585,30 +578,7 @@ final class NativePluginTile implements TileSource {
             return fadeViewId;
         }
 
-        /**
-         * While 2x1 and 4x1 entrance cards swap, the outgoing one is still in the tree. Holding its fade at the
-         * pre-resize alpha kept it opaque on top of the incoming card for the whole guard window (the 2x1 ghost).
-         */
-        private java.util.Set<View> outgoingCards() {
-            java.util.Set<View> outgoing = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-            if (tile == null || requestedSize == null) return outgoing;
-            java.util.List<View> all = new java.util.ArrayList<>(5);
-            DeviceCardCorners.find(tile, all);
-            boolean incoming = false;
-            for (View card : all) {
-                if (card.getWidth() > 0 && DeviceCardCorners.isEntrance(card)
-                        && DeviceCardCorners.columns(card) == requestedSize.columns()) incoming = true;
-            }
-            if (!incoming) return outgoing;
-            for (View card : all) {
-                if (card.getWidth() > 0 && DeviceCardCorners.isEntrance(card)
-                        && DeviceCardCorners.columns(card) != requestedSize.columns()) outgoing.add(card);
-            }
-            return outgoing;
-        }
-
-        private void holdFadedViews(View view, java.util.Set<View> outgoing) {
-            if (outgoing.contains(view)) return;
+        private void holdFadedViews(View view) {
             // A view that appeared after the snapshot has no baseline; assume it is meant to be opaque.
             Float recorded = alphaBaseline.get(view);
             float expected = recorded != null ? recorded : 1f;
@@ -621,7 +591,7 @@ final class NativePluginTile implements TileSource {
                 view.setAlpha(expected);
             }
             if (view instanceof ViewGroup group) {
-                for (int i = 0; i < group.getChildCount(); i++) holdFadedViews(group.getChildAt(i), outgoing);
+                for (int i = 0; i < group.getChildCount(); i++) holdFadedViews(group.getChildAt(i));
             }
         }
 
@@ -636,26 +606,12 @@ final class NativePluginTile implements TileSource {
                         if (observer.isAlive()) observer.removeOnPreDrawListener(this);
                         if (--guardWindows <= 0) {
                             guardWindows = 0;
-                            for (View card : hiddenOutgoing) {
-                                Float baseline = alphaBaseline.get(card);
-                                card.setAlpha(baseline != null ? baseline : 1f);
-                            }
-                            hiddenOutgoing.clear();
                             alphaBaseline.clear();
                             fadedViews.clear();
                         }
                         return true;
                     }
-                    java.util.Set<View> outgoing = outgoingCards();
-                    // The video (12-18 10:26) shows the old 2x1 card, plate and text, opaque on top of the new 4x1
-                    // card for a frame or two after release: hide it while the new card is already laid out.
-                    for (View card : outgoing) {
-                        if (card.getAlpha() != 0f) {
-                            hiddenOutgoing.add(card);
-                            card.setAlpha(0f);
-                        }
-                    }
-                    holdFadedViews(tile, outgoing);
+                    holdFadedViews(tile);
                     return true;
                 }
             });
@@ -676,44 +632,6 @@ final class NativePluginTile implements TileSource {
             }
             out.inset(inset, inset);
             return out;
-        }
-
-        private final Path rimPath = new Path();
-
-        /** No corner setting (or 100%): the stock capsule, whose ends are not circles but a smooth superellipse. */
-        private boolean stockCapsule() {
-            return cornerFraction < 0 || cornerFraction >= 1;
-        }
-
-        /**
-         * The stock card's end shape, measured on a stock 2x1 card (fit error under 1 px): a superellipse of
-         * exponent 2.15 whose curved part is 1.13 times the half height wide. The circular clip and rim that were
-         * drawn here while dragging gave the card a different, plainly round end than the one it has at rest.
-         */
-        private void smoothCapsule(Path path, RectF r) {
-            path.rewind();
-            float b = r.height() / 2f;
-            float a = Math.min(b * 1.127f, r.width() / 2f);
-            if (b <= 0 || a <= 0) return;
-            final double exponent = 2.0 / 2.15;
-            final int steps = 24;
-            float cy = r.centerY();
-            path.moveTo(r.left + a, r.top);
-            path.lineTo(r.right - a, r.top);
-            for (int i = 1; i <= steps; i++) {
-                double t = -Math.PI / 2 + Math.PI * i / steps;
-                double c = Math.cos(t), s = Math.sin(t);
-                path.lineTo((float) (r.right - a + a * Math.pow(Math.abs(c), exponent)),
-                        (float) (cy + b * Math.signum(s) * Math.pow(Math.abs(s), exponent)));
-            }
-            path.lineTo(r.left + a, r.bottom);
-            for (int i = 1; i <= steps; i++) {
-                double t = Math.PI / 2 + Math.PI * i / steps;
-                double c = Math.cos(t), s = Math.sin(t);
-                path.lineTo((float) (r.left + a - a * Math.pow(Math.abs(c), exponent)),
-                        (float) (cy + b * Math.signum(s) * Math.pow(Math.abs(s), exponent)));
-            }
-            path.close();
         }
 
         private float capsuleRadius(RectF bounds) {
@@ -750,11 +668,6 @@ final class NativePluginTile implements TileSource {
             if (resizePreview == null || squeezedEntrance()) return;
             // The stock rim is cut off with the clipped card; redraw it along the live capsule.
             capsuleRect(rimBounds, rim.getStrokeWidth() / 2f);
-            if (stockCapsule()) {
-                smoothCapsule(rimPath, rimBounds);
-                canvas.drawPath(rimPath, rim);
-                return;
-            }
             float radius = capsuleRadius(rimBounds);
             canvas.drawRoundRect(rimBounds, radius, radius, rim);
         }
@@ -880,8 +793,13 @@ final class NativePluginTile implements TileSource {
                         && "NoDeviceEntranceCardView".equals(holder.getClass().getSimpleName())));
                 boolean squeezed = squeezedEntrance() && measuredRight > tile.getMeasuredWidth() + 1;
                 // A fitted entrance card must not widen the card again (that loops and halves it).
-                boolean wider = !squeezed && !iconCard && measuredRight > tile.getMeasuredWidth() && measuredRight < viewportWidth * 2;
-                if ((measuredRight >= viewportWidth * 2 || squeezed) && tile.getMeasuredWidth() > 0 && !iconCard) {
+                // A 2x1 text card is never wider than its cell: a stock capsule laid out past the cell's right edge
+                // (any width, not only twice the cell's) is cut square there. Lay it out at the card's width again.
+                boolean overflow = TileLayout.Span.WIDE.equals(requestedSize) && !iconCard && !squeezed
+                        && tile.getMeasuredWidth() > 0 && measuredRight > tile.getMeasuredWidth() + 1;
+                boolean wider = !squeezed && !iconCard && !overflow && measuredRight > tile.getMeasuredWidth()
+                        && measuredRight < viewportWidth * 2;
+                if ((measuredRight >= viewportWidth * 2 || squeezed || overflow) && tile.getMeasuredWidth() > 0 && !iconCard) {
                     // In an extra panel the stock capsule is now and then laid out at the 4x1 width (1015 px in a
                     // 483 px card, LSPosed log 12-14) and was cut square at the card's right end. Lay the stock
                     // capsule out again at its card's width, keeping its own side inset, so it keeps its own
