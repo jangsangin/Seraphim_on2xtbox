@@ -329,7 +329,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 deactivate();
                 normalTop = 0;
                 landscape = landscapeNow;
-                grid.setProfile(landscape ? new TileLayout(6, 4)
+                grid.setProfile(landscape ? TileLayout.landscape()
                         : new TileLayout(TileLayout.COLUMNS, TileLayout.ROWS_PER_PAGE));
                 scroll.resetPosition();
             }
@@ -1461,7 +1461,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         for (RailPanel panel : railPanels) {
             panel.setViewportHeight(scroll.viewportHeight());
             panel.sync(appearance, folderSpan, tileNames, locked, lockScreenActions, editing, listening,
-                    landscape ? new TileLayout(6, 4) : null);
+                    landscape ? TileLayout.landscape() : null);
         }
         if (!railMounted) {
             railParams.leftMargin = left;
