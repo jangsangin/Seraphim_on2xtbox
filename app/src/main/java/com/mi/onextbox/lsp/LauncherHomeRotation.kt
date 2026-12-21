@@ -24,7 +24,10 @@ internal object LauncherHomeRotation {
     private const val STOCK_KEY = "pref_allowRotation"
     private const val OWNED_KEY = "onextbox_home_rotation_owned"
 
+    private const val DEVICE_PROFILE = "com.android.launcher3.DeviceProfile"
+
     @Volatile private var hookedClass: Class<*>? = null
+    @Volatile private var hookedConfig: Class<*>? = null
 
     @Synchronized
     fun install(loader: ClassLoader) {
@@ -46,6 +49,61 @@ internal object LauncherHomeRotation {
             hookedClass = launcher
             HookLog.i(TAG, "Home rotation: hook ok, enabled=${enabled()}")
         }
+        runCatching { installLandscapeProfile(loader) }
+            .onFailure { HookLog.w(TAG, "Home rotation: landscape profile hook failed", it) }
+    }
+
+    /**
+     * 폰 빌드의 DeviceProfile 설정(mConfig, 17.6.3 td2)은 생성자에서 isLandscape(e)를 항상 false 로 둠.
+     * 그래서 가로로 돌려도 세로용 계산(아래 하단 바, 세로 격자)으로 그려져 아이콘이 겹침.
+     * 순정 최근 작업 화면(RecentsActivity)이 하는 것처럼 생성 직후 e = 가로(u > v)로 바꾸고
+     * 표시 옵션 인덱스(z)도 맞춰서, 순정의 가로 배치 계산을 쓰게 함. 기능이 켜져 있을 때만.
+     */
+    private fun installLandscapeProfile(loader: ClassLoader) {
+        val profile = ModernReflect.findClassIfExists(DEVICE_PROFILE, loader) ?: return
+        val config = runCatching { profile.getDeclaredField("mConfig").type }.getOrNull() ?: run {
+            HookLog.w(TAG, "Home rotation: DeviceProfile.mConfig not found")
+            return
+        }
+        if (hookedConfig == config) return
+        val fields = listOf("e", "l", "r", "u", "v", "z").associateWith { name ->
+            runCatching { config.getDeclaredField(name).apply { isAccessible = true } }.getOrNull()
+        }
+        val landscape = fields["e"]?.takeIf { it.type == Boolean::class.javaPrimitiveType }
+        val width = fields["u"]?.takeIf { it.type == Int::class.javaPrimitiveType }
+        val height = fields["v"]?.takeIf { it.type == Int::class.javaPrimitiveType }
+        if (landscape == null || width == null || height == null) {
+            HookLog.w(TAG, "Home rotation: ${config.name} fields changed; landscape layout left stock")
+            return
+        }
+        val index = fields["z"]?.takeIf { it.type == Int::class.javaPrimitiveType }
+        val twoPanel = fields["r"]?.takeIf { it.type == Boolean::class.javaPrimitiveType }
+        val handles = ModernHookBridge.hookAllConstructors(config, HookInterceptor(
+            after = fun(param: HookCall) {
+                if (!enabled()) return
+                val target = param.thisObject ?: return
+                runCatching {
+                    val wide = width.getInt(target) > height.getInt(target)
+                    if (!wide || landscape.getBoolean(target)) return
+                    landscape.setBoolean(target, true)
+                    if (index != null && twoPanel?.getBoolean(target) != true) index.setInt(target, 1)
+                    logLandscapeOnce(target, fields)
+                }.onFailure { HookLog.w(TAG, "Home rotation: landscape flag failed", it) }
+            },
+        ))
+        if (handles.isNotEmpty()) {
+            hookedConfig = config
+            HookLog.i(TAG, "Home rotation: landscape profile hook ok (${config.name})")
+        }
+    }
+
+    @Volatile private var loggedLandscape = false
+
+    private fun logLandscapeOnce(target: Any, fields: Map<String, java.lang.reflect.Field?>) {
+        if (loggedLandscape) return
+        loggedLandscape = true
+        val values = fields.entries.joinToString { (name, field) -> "$name=${runCatching { field?.get(target) }.getOrNull()}" }
+        HookLog.i(TAG, "Home rotation: landscape profile applied ($values)")
     }
 
     private fun enabled() = LspConfig.isLauncherFeatureEnabledXposed(LauncherFeature.HomeRotation)
