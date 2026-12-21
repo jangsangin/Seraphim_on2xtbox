@@ -1251,8 +1251,6 @@
     <string name="launcher_group_effects">Hiệu ứng hình ảnh</string>
     <string name="launcher_force_blur_title">Buộc bật hiệu ứng làm mờ màn hình chính</string>
     <string name="launcher_force_blur_summary"></string>
-    <string name="launcher_home_rotation">Xoay màn hình chính</string>
-    <string name="launcher_home_rotation_summary">Khi bật, màn hình chính xoay theo cài đặt tự động xoay trong Trung tâm điều khiển</string>
 
     <string name="about_contributor_hehejuice_summary">GitHub@HeheJuice</string>
 

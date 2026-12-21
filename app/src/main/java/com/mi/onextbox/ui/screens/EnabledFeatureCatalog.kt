@@ -280,7 +280,7 @@ internal object EnabledFeatureCatalog {
         FeaturePageMode.DesktopPages to LauncherFeatureItems.pages,
         FeaturePageMode.DesktopRecent to LauncherFeatureItems.recent,
         FeaturePageMode.DesktopIcons to (LauncherFeatureItems.badges + LauncherFeatureItems.folder),
-        FeaturePageMode.DesktopLayout to (LauncherFeatureItems.layout + LauncherFeatureItems.dock + LauncherFeatureItems.effects),
+        FeaturePageMode.DesktopLayout to (LauncherFeatureItems.dock + LauncherFeatureItems.effects),
     ).flatMap { (page, items) ->
         items.map { item ->
             val parents = item.parent?.let { parent -> setOf(items.first { it.feature == parent }.title) }.orEmpty()

@@ -1251,8 +1251,6 @@
     <string name="launcher_group_effects">시각 효과</string>
     <string name="launcher_force_blur_title">홈 화면 흐림 효과 강제 활성화</string>
     <string name="launcher_force_blur_summary"></string>
-    <string name="launcher_home_rotation">홈 화면 회전</string>
-    <string name="launcher_home_rotation_summary">켜면 제어 센터의 자동 회전 설정에 따라 홈 화면도 회전합니다</string>
 
     <string name="about_contributor_hehejuice_summary">GitHub@HeheJuice</string>
 

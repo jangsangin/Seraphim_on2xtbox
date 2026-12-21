@@ -1313,8 +1313,6 @@
     <string name="launcher_group_effects">视觉效果</string>
     <string name="launcher_force_blur_title">强制开启桌面模糊动效</string>
     <string name="launcher_force_blur_summary"></string>
-    <string name="launcher_home_rotation">主屏幕旋转</string>
-    <string name="launcher_home_rotation_summary">开启后主屏幕跟随控制中心的自动旋转设置旋转</string>
 
     <string name="about_contributor_hehejuice_summary">GitHub@HeheJuice</string>
 
