@@ -174,6 +174,7 @@ final class NativePluginTile implements TileSource {
             Constructor<?> make = spanType.getConstructor(int.class, int.class);
             Method columns = spanType.getMethod("getColSpan"), rows = spanType.getMethod("getRowSpan");
             hooks.add(module.hook(create).intercept(chain -> {
+                stopCardSwapAnimation(chain.getThisObject());
                 if (applyingSize || !(chain.getArg(0) instanceof View container) || chain.getArg(2) == null) {
                     return chain.proceed();
                 }
@@ -204,6 +205,45 @@ final class NativePluginTile implements TileSource {
             module.log(Log.INFO, ControlCentreModule.TAG, "My Devices: plug-in panel builds follow the card size");
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             module.log(Log.INFO, ControlCentreModule.TAG, "My Devices: panel build size unavailable (" + unavailable + ")");
+        }
+    }
+
+    // Panels whose card list no longer animates (see stopCardSwapAnimation).
+    private static final Set<Object> STILL_PANELS = Collections.newSetFromMap(new WeakHashMap<>());
+
+    /**
+     * The stock My Devices panel (FixedSeparateModelPanel) shows its card in a RecyclerView that keeps the default
+     * item animator. Rebuilding the panel at another size swaps the 2x1 text card for the 4x1 icon card through
+     * DiffUtil, so the RecyclerView cross-faded and moved the two cards for about a quarter of a second: the card
+     * changing shape when going from a rail with a 2x1 card to one with a 4x1 card (리노, 12-21). The stock
+     * ClassicModePanel turns its item animator off; this panel now does the same, so the new card shows at once.
+     */
+    private static void stopCardSwapAnimation(Object panel) {
+        if (panel == null || STILL_PANELS.contains(panel)) return;
+        STILL_PANELS.add(panel);
+        try {
+            for (Class<?> type = panel.getClass(); type != null && type != View.class; type = type.getSuperclass()) {
+                for (java.lang.reflect.Field field : type.getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+                    Class<?> recycler = field.getType();
+                    while (recycler != null && !"androidx.recyclerview.widget.RecyclerView".equals(recycler.getName())) {
+                        recycler = recycler.getSuperclass();
+                    }
+                    if (recycler == null) continue;
+                    field.setAccessible(true);
+                    Object list = field.get(panel);
+                    if (list == null) continue;
+                    Class<?> animatorType = recycler.getClassLoader()
+                            .loadClass("androidx.recyclerview.widget.RecyclerView$ItemAnimator");
+                    Method animator = recycler.getMethod("setItemAnimator", animatorType);
+                    animator.invoke(list, new Object[]{null});
+                    RailPanel.trace("My Devices: card swap animation off (" + field.getName() + ")");
+                    return;
+                }
+            }
+            RailPanel.trace("My Devices: card list not found, swap animation stays");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failed) {
+            RailPanel.trace("My Devices: cannot turn the card swap animation off (" + failed + ")");
         }
     }
 
