@@ -1251,6 +1251,8 @@
     <string name="launcher_group_effects">視覚効果</string>
     <string name="launcher_force_blur_title">ホームのぼかし効果を強制的に有効化</string>
     <string name="launcher_force_blur_summary"></string>
+    <string name="launcher_home_rotation">ホーム画面の回転</string>
+    <string name="launcher_home_rotation_summary">オンにすると、コントロールセンターの自動回転設定に合わせてホーム画面も回転します</string>
 
     <string name="about_contributor_hehejuice_summary">GitHub@HeheJuice</string>
 

@@ -1251,6 +1251,8 @@
     <string name="launcher_group_effects">Визуальные эффекты</string>
     <string name="launcher_force_blur_title">Принудительное размытие рабочего стола</string>
     <string name="launcher_force_blur_summary"></string>
+    <string name="launcher_home_rotation">Поворот главного экрана</string>
+    <string name="launcher_home_rotation_summary">Главный экран поворачивается по настройке автоповорота в Пункте управления</string>
 
     <string name="about_contributor_hehejuice_summary">GitHub@HeheJuice</string>
 
