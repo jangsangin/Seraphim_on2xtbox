@@ -5,6 +5,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import java.util.function.IntSupplier;
+import java.util.function.IntUnaryOperator;
 
 /**
  * The page rail's media panel: the expanded player, centred in the panel at the height {@code playerHeight}
@@ -13,23 +14,33 @@ import java.util.function.IntSupplier;
 final class RailMediaPanel extends FrameLayout {
     private final View player;
     private final Runnable release;
-    private final IntSupplier playerHeight;
+    /** The player's height for a given panel width (the width is 0 while it is not known yet). */
+    private final IntUnaryOperator playerHeight;
 
     RailMediaPanel(Context context, NativeWidgets.StandalonePlayer player, IntSupplier playerHeight) {
-        this(context, player.view, player::release, playerHeight);
+        this(context, player.view, player::release, width -> playerHeight.getAsInt());
     }
 
     RailMediaPanel(Context context, RailExpandedPlayer player, IntSupplier playerHeight) {
-        this(context, player, player::release, () -> Math.min(playerHeight.getAsInt(),
-                player.getWidth() > 0 ? player.preferredHeight(player.getWidth()) : playerHeight.getAsInt()));
+        this(context, player, player::release, width -> cardHeight(playerHeight.getAsInt(),
+                width > 0 ? width : player.getWidth(), player::preferredHeight));
     }
 
     RailMediaPanel(Context context, StockExpandedPlayer player, IntSupplier playerHeight) {
-        this(context, player, player::release, () -> Math.min(playerHeight.getAsInt(),
-                player.getWidth() > 0 ? player.preferredHeight(player.getWidth()) : playerHeight.getAsInt()));
+        this(context, player, player::release, width -> cardHeight(playerHeight.getAsInt(),
+                width > 0 ? width : player.getWidth(), player::preferredHeight));
     }
 
-    private RailMediaPanel(Context context, View player, Runnable release, IntSupplier playerHeight) {
+    /**
+     * The card's height: its aspect at {@code width}, never taller than {@code limit}. Sized from the width the
+     * panel is being measured at, not the player's last laid-out width: on the first measure the player is still
+     * 0 wide, and sizing it to the whole panel then left the card the panel's full height (the big card).
+     */
+    private static int cardHeight(int limit, int width, IntUnaryOperator preferred) {
+        return width > 0 ? Math.min(limit, preferred.applyAsInt(width)) : limit;
+    }
+
+    private RailMediaPanel(Context context, View player, Runnable release, IntUnaryOperator playerHeight) {
         super(context);
         this.player = player;
         this.release = release;
@@ -199,8 +210,11 @@ final class RailMediaPanel extends FrameLayout {
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        int height = Math.min(MeasureSpec.getSize(heightSpec), Math.max(0, playerHeight.getAsInt()));
         LayoutParams params = (LayoutParams) player.getLayoutParams();
+        int width = MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED ? 0
+                : Math.max(0, MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight()
+                        - params.leftMargin - params.rightMargin);
+        int height = Math.min(MeasureSpec.getSize(heightSpec), Math.max(0, playerHeight.applyAsInt(width)));
         if (height > 0 && params.height != height) params.height = height;
         super.onMeasure(widthSpec, heightSpec);
     }
