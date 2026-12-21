@@ -14,7 +14,7 @@ import java.util.function.IntUnaryOperator;
 final class RailMediaPanel extends FrameLayout {
     private final View player;
     private final Runnable release;
-    /** The player's height for a given panel width (0 while the width is not known yet). */
+    /** The player's height for a given panel width (the width is 0 while it is not known yet). */
     private final IntUnaryOperator playerHeight;
 
     RailMediaPanel(Context context, NativeWidgets.StandalonePlayer player, IntSupplier playerHeight) {
