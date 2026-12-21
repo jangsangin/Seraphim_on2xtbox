@@ -10,6 +10,11 @@ import java.util.Set;
 final class TileLayout {
     static final int COLUMNS = 4;
     static final int ROWS_PER_PAGE = 8;
+    /** Landscape grid: eight tiles across, four rows per page. */
+    static final int LANDSCAPE_COLUMNS = 8;
+    static final int LANDSCAPE_ROWS_PER_PAGE = 4;
+
+    static TileLayout landscape() { return new TileLayout(LANDSCAPE_COLUMNS, LANDSCAPE_ROWS_PER_PAGE); }
     final int columns;
     final int rowsPerPage;
 
