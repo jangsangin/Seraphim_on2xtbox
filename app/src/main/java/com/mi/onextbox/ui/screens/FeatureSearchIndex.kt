@@ -25,7 +25,7 @@ internal object FeatureSearchIndex {
         FeaturePageMode.DesktopPages to LauncherFeatureItems.pages,
         FeaturePageMode.DesktopRecent to LauncherFeatureItems.recent,
         FeaturePageMode.DesktopIcons to (LauncherFeatureItems.badges + LauncherFeatureItems.folder),
-        FeaturePageMode.DesktopLayout to (LauncherFeatureItems.dock + LauncherFeatureItems.effects),
+        FeaturePageMode.DesktopLayout to (LauncherFeatureItems.layout + LauncherFeatureItems.dock + LauncherFeatureItems.effects),
     ).flatMap { (page, items) -> items.map { Entry(page, it.title, it.summary) } } +
         TrafficFeatureItems.all.map { Entry(FeaturePageMode.TrafficManagement, it.title, it.summary) } +
         SoftwareUpdateFeatureItems.all.map { Entry(FeaturePageMode.SoftwareUpdate, it.title, it.summary) } +
