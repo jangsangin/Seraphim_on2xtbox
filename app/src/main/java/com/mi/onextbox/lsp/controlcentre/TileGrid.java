@@ -57,6 +57,8 @@ final class TileGrid extends ViewGroup {
     private static final long FOLDER_DWELL_MS = 450;
     private static final int FOLDER_PREVIEW_COUNT = 7;
     private static final int FOLDER_FALLBACK_COLOR = 0xa632353c;
+    /** Folder card columns in landscape: two portrait folder widths side by side, so it stays within the short screen. */
+    private static final int LANDSCAPE_FOLDER_COLUMNS = 8;
     private static final int FOLDER_CAPACITY = 8;
     private static final String SYSTEM_STROKE = "system_material_stroke_enable";
     private static final long EDGE_PAGE_DELAY_MS = 420;
@@ -1513,6 +1515,9 @@ final class TileGrid extends ViewGroup {
         private final int side;
         // Room under each compact member for its stock tile name (none in wide folders or with names off).
         private final int labelSpace;
+        // Landscape packs members into twice the columns, so the card spreads sideways instead of off the screen.
+        private final boolean landscape;
+        private final int packColumns;
         private ValueAnimator sizeAnimation;
         private final Map<FrameLayout, Rect> previousCells = new LinkedHashMap<>();
         private float animatedWidth, animatedHeight;
@@ -1605,14 +1610,31 @@ final class TileGrid extends ViewGroup {
             contents.setClipChildren(false);
             contents.setClipToPadding(false);
 
-            // Tiles of different sizes are packed into a four-column grid: the widest packed row sets the tile edge.
+            // Tiles of different sizes are packed into a four-column grid (eight in landscape, where the screen is
+            // wide but short): the widest packed row and, in landscape, the screen height set the tile edge.
+            landscape = folderHost.getWidth() > folderHost.getHeight()
+                    || getResources().getConfiguration().orientation
+                    == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+            packColumns = landscape ? LANDSCAPE_FOLDER_COLUMNS : TileLayout.COLUMNS;
             int maxUnits = 1;
             int[][] packed = packUnits();
             for (int i = 0; i < packed[0].length; i++) {
                 maxUnits = Math.max(maxUnits, packed[0][i] + spanOf(this.members.get(i)).columns());
             }
             int width = Math.max(dp(36), (folderHost.getWidth() - dp(64)) / maxUnits - dp(10));
-            side = Math.min(dp(70), width);
+            int fitted = Math.min(dp(70), width);
+            if (landscape && folderHost.getHeight() > 0) {
+                // The open card (rows, 10 dp gaps, names under compact tiles, 18 dp padding) must fit the screen height.
+                int[] rows = rowCounts(packed[1]);
+                if (rows[0] > 0) {
+                    int room = folderHost.getHeight() - dp(48) - dp(36) - rows[0] * dp(10) - rows[1] * labelSpace;
+                    fitted = Math.min(fitted, Math.max(dp(36), room / rows[0]));
+                }
+            }
+            side = fitted;
+            moduleLog(android.util.Log.INFO, "Folder open " + (landscape ? "landscape" : "portrait") + " columns=" + packColumns
+                    + " units=" + maxUnits + " side=" + side + " host=" + folderHost.getWidth() + "x"
+                    + folderHost.getHeight());
             for (int i = 0; i < members.size(); i++) {
                 TileView member = members.get(i);
                 TileGrid.this.removeView(member);
@@ -1667,11 +1689,11 @@ final class TileGrid extends ViewGroup {
             List<boolean[]> taken = new ArrayList<>();
             for (int i = 0; i < count; i++) {
                 TileLayout.Span span = spanOf(members.get(i));
-                int columns = Math.min(span.columns(), TileLayout.COLUMNS), rows = span.rows();
+                int columns = Math.min(span.columns(), packColumns), rows = span.rows();
                 placed:
                 for (int r = 0; ; r++) {
-                    while (taken.size() < r + rows) taken.add(new boolean[TileLayout.COLUMNS]);
-                    for (int c = 0; c + columns <= TileLayout.COLUMNS; c++) {
+                    while (taken.size() < r + rows) taken.add(new boolean[packColumns]);
+                    for (int c = 0; c + columns <= packColumns; c++) {
                         boolean free = true;
                         for (int dr = 0; dr < rows && free; dr++) {
                             for (int dc = 0; dc < columns; dc++) {
@@ -1692,6 +1714,21 @@ final class TileGrid extends ViewGroup {
                 }
             }
             return new int[][]{col, row};
+        }
+
+        /** The number of packed rows, and how many of them carry names under compact tiles. */
+        private int[] rowCounts(int[] row) {
+            int rows = 0;
+            for (int i = 0; i < row.length; i++) rows = Math.max(rows, row[i] + spanOf(members.get(i)).rows());
+            boolean[] named = new boolean[rows];
+            int namedRows = 0;
+            for (int i = 0; i < row.length; i++) {
+                if (nameSpace(spanOf(members.get(i))) > 0 && !named[row[i]]) {
+                    named[row[i]] = true;
+                    namedRows++;
+                }
+            }
+            return new int[]{rows, namedRows};
         }
 
         /** Top edge of every packed row, plus the total height as the last entry (each row ends in a 10 dp gap). */
