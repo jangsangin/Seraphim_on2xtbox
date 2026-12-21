@@ -3516,6 +3516,10 @@ final class TileGrid extends ViewGroup {
 
         private int panelAfterLayout = -1;
         private View panelViewAfterLayout;
+        // The panel view that showViewAfterLayout() is about to show again. Until it is shown it is drawn in place
+        // of the main grid: turning the phone reset the pager to the main grid's first page and showed the kept
+        // panel only a frame or two later, so the main panel's tiles flashed in between (리노, 12-21 video).
+        private View restoringView;
 
         /**
          * Shows the panel of {@code view} once the next layout is done. Its index is looked up only then: the
@@ -3524,6 +3528,8 @@ final class TileGrid extends ViewGroup {
          */
         void showViewAfterLayout(View view) {
             panelViewAfterLayout = view;
+            restoringView = view;
+            invalidate();
             requestLayout();
         }
 
@@ -3592,9 +3598,11 @@ final class TileGrid extends ViewGroup {
 
         @Override protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
             if (!stackDrawing) {
+                View shown = showingView == null && restoringView != null && restoringView.getParent() == this
+                        ? restoringView : showingView;
                 if (child == getChildAt(0)) {
-                    if (stackMode && showingView != null) return false;
-                } else if (!stackMode || child != showingView) {
+                    if (stackMode && shown != null) return false;
+                } else if (!stackMode || child != shown) {
                     return false;
                 }
             }
@@ -3730,6 +3738,8 @@ final class TileGrid extends ViewGroup {
                 View view = panelViewAfterLayout;
                 panelViewAfterLayout = null;
                 post(() -> {
+                    if (restoringView == view) restoringView = null;
+                    invalidate();
                     int panel = panelOfView(view);
                     RailPanel.trace("Rail: show panel view again at " + panel + " (pages " + pageCount()
                             + ", showing " + currentPanel() + ")");
@@ -4063,6 +4073,7 @@ final class TileGrid extends ViewGroup {
             indicatorAlpha = 0;
             cancelStack();
             showingView = null;
+            restoringView = null;
             updatePanelTouch();
             showPage(0, false);
         }
