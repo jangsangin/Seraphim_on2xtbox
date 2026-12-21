@@ -46,6 +46,9 @@ object LauncherHooker {
         if (classLoader != null) {
             runCatching { LauncherIndicatorTap.install(classLoader) }
                 .onFailure { HookLog.w(TAG, "Page indicator tap target unavailable", it) }
+            // 홈 화면 회전 스위치는 시스템 런처 설정 화면에 넣으므로 항상 설치 (켜고 끄기는 런처 설정에서)
+            runCatching { LauncherHomeRotation.install(classLoader) }
+                .onFailure { HookLog.w(TAG, "Home rotation switch unavailable", it) }
         }
         SystemUiHookActivation.installReversible(
             "launcher:widget-labels", setOf("launcher_hide_widget_labels"),
