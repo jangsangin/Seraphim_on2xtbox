@@ -174,9 +174,9 @@ final class NativePluginTile implements TileSource {
             Constructor<?> make = spanType.getConstructor(int.class, int.class);
             Method columns = spanType.getMethod("getColSpan"), rows = spanType.getMethod("getRowSpan");
             hooks.add(module.hook(create).intercept(chain -> {
-                stopCardSwapAnimation(chain.getThisObject());
+                if (chain.getArg(0) instanceof ViewGroup parent) dropOldPanels(parent, panel);
                 if (applyingSize || !(chain.getArg(0) instanceof View container) || chain.getArg(2) == null) {
-                    return chain.proceed();
+                    return stopCardSwapAnimation(chain.getArg(0), chain.proceed());
                 }
                 Host host = null;
                 for (Object current = container; current instanceof View view; current = view.getParent()) {
@@ -194,13 +194,13 @@ final class NativePluginTile implements TileSource {
                                 + wanted.columns() + "x" + wanted.rows() + " card; built at the card's size");
                         host.appliedSize = wanted;
                         PLUGIN_SIZES.put(host.plugin(), wanted);
-                        return chain.proceed(new Object[]{chain.getArg(0), chain.getArg(1),
-                                make.newInstance(wanted.columns(), wanted.rows())});
+                        return stopCardSwapAnimation(container, chain.proceed(new Object[]{chain.getArg(0),
+                                chain.getArg(1), make.newInstance(wanted.columns(), wanted.rows())}));
                     }
                 } catch (ReflectiveOperationException | RuntimeException failed) {
                     RailPanel.trace("My Devices: cannot keep the panel size (" + failed + ")");
                 }
-                return chain.proceed();
+                return stopCardSwapAnimation(container, chain.proceed());
             }));
             module.log(Log.INFO, ControlCentreModule.TAG, "My Devices: plug-in panel builds follow the card size");
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
@@ -208,43 +208,63 @@ final class NativePluginTile implements TileSource {
         }
     }
 
-    // Panels whose card list no longer animates (see stopCardSwapAnimation).
-    private static final Set<Object> STILL_PANELS = Collections.newSetFromMap(new WeakHashMap<>());
+    /**
+     * Each rebuild (onCreateView, which the stock holder runs once but takeLivePanel runs on every rail switch) makes
+     * a new panel and adds it to the card's container; the plug-in only destroys the old panel and leaves its view
+     * there. The old panels piled up under the new one: 리노's log of 12-21 13:51 showed up to ten NoDeviceEntrance
+     * cards stacked in one 4x1 card, each with its own blur background, and the card below showed through while the
+     * new one was still empty. The stock holder clears its container the same way when it binds another plug-in.
+     */
+    private static void dropOldPanels(ViewGroup container, Class<?> panelType) {
+        int dropped = 0;
+        for (int i = container.getChildCount() - 1; i >= 0; i--) {
+            View child = container.getChildAt(i);
+            if (panelType.isInstance(child)) {
+                container.removeViewAt(i);
+                dropped++;
+            }
+        }
+        if (dropped > 0) RailPanel.trace("My Devices: removed " + dropped + " old panel(s) before the rebuild");
+    }
 
     /**
      * The stock My Devices panel (FixedSeparateModelPanel) shows its card in a RecyclerView that keeps the default
-     * item animator. Rebuilding the panel at another size swaps the 2x1 text card for the 4x1 icon card through
-     * DiffUtil, so the RecyclerView cross-faded and moved the two cards for about a quarter of a second: the card
-     * changing shape when going from a rail with a 2x1 card to one with a 4x1 card (리노, 12-21). The stock
-     * ClassicModePanel turns its item animator off; this panel now does the same, so the new card shows at once.
+     * item animator, so when its data lands after a rebuild the card swap runs through DiffUtil and the old and new
+     * card cross-fade for about a quarter of a second (two cards in the log at once). The stock ClassicModePanel turns
+     * its item animator off; this panel now does the same. The list is looked up in the built view by its
+     * setItemAnimator method: reading the panel's fields by type found nothing on the device (log 12-21 13:51).
      */
-    private static void stopCardSwapAnimation(Object panel) {
-        if (panel == null || STILL_PANELS.contains(panel)) return;
-        STILL_PANELS.add(panel);
-        try {
-            for (Class<?> type = panel.getClass(); type != null && type != View.class; type = type.getSuperclass()) {
-                for (java.lang.reflect.Field field : type.getDeclaredFields()) {
-                    if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
-                    Class<?> recycler = field.getType();
-                    while (recycler != null && !"androidx.recyclerview.widget.RecyclerView".equals(recycler.getName())) {
-                        recycler = recycler.getSuperclass();
-                    }
-                    if (recycler == null) continue;
-                    field.setAccessible(true);
-                    Object list = field.get(panel);
-                    if (list == null) continue;
-                    Class<?> animatorType = recycler.getClassLoader()
-                            .loadClass("androidx.recyclerview.widget.RecyclerView$ItemAnimator");
-                    Method animator = recycler.getMethod("setItemAnimator", animatorType);
-                    animator.invoke(list, new Object[]{null});
-                    RailPanel.trace("My Devices: card swap animation off (" + field.getName() + ")");
-                    return;
+    private static Object stopCardSwapAnimation(Object container, Object built) {
+        View root = built instanceof View view ? view : container instanceof View view ? view : null;
+        if (root == null) return built;
+        java.util.ArrayDeque<View> pending = new java.util.ArrayDeque<>();
+        pending.add(root);
+        while (!pending.isEmpty()) {
+            View view = pending.poll();
+            Method animator = itemAnimatorSetter(view.getClass());
+            if (animator != null) {
+                try {
+                    animator.invoke(view, new Object[]{null});
+                    RailPanel.trace("My Devices: card swap animation off (" + view.getClass().getName() + ")");
+                } catch (ReflectiveOperationException | RuntimeException failed) {
+                    RailPanel.trace("My Devices: cannot turn the card swap animation off (" + failed + ")");
                 }
+                return built;
             }
-            RailPanel.trace("My Devices: card list not found, swap animation stays");
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError failed) {
-            RailPanel.trace("My Devices: cannot turn the card swap animation off (" + failed + ")");
+            if (view instanceof ViewGroup group) {
+                for (int i = 0; i < group.getChildCount(); i++) pending.add(group.getChildAt(i));
+            }
         }
+        RailPanel.trace("My Devices: card list not found in " + root.getClass().getName() + ", swap animation stays");
+        return built;
+    }
+
+    private static Method itemAnimatorSetter(Class<?> type) {
+        for (Method method : type.getMethods()) {
+            if ("setItemAnimator".equals(method.getName()) && method.getParameterCount() == 1
+                    && !method.getParameterTypes()[0].isPrimitive()) return method;
+        }
+        return null;
     }
 
     static boolean isMounted(Object holder) {
