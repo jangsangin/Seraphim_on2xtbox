@@ -46,9 +46,6 @@ object LauncherHooker {
         if (classLoader != null) {
             runCatching { LauncherIndicatorTap.install(classLoader) }
                 .onFailure { HookLog.w(TAG, "Page indicator tap target unavailable", it) }
-            // 홈 화면 회전: 켜고 끄기는 ONextBox 시스템 런처 > 레이아웃, 실제 회전은 제어 센터 자동 회전을 따름
-            runCatching { LauncherHomeRotation.install(classLoader) }
-                .onFailure { HookLog.w(TAG, "Home rotation unavailable", it) }
         }
         SystemUiHookActivation.installReversible(
             "launcher:widget-labels", setOf("launcher_hide_widget_labels"),

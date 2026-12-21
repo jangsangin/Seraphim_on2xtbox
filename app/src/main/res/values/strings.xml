@@ -1320,8 +1320,6 @@
     <string name="launcher_group_effects">Visual effects</string>
     <string name="launcher_force_blur_title">Force launcher blur effects</string>
     <string name="launcher_force_blur_summary"></string>
-    <string name="launcher_home_rotation">Home screen rotation</string>
-    <string name="launcher_home_rotation_summary">When on, the home screen rotates with the Control Centre auto-rotate setting</string>
 
     <string name="about_contributor_concerrox_title" translatable="false">ConcerroX</string>
     <string name="about_contributor_concerrox_summary" translatable="false">GitHub@ConcerroX</string>

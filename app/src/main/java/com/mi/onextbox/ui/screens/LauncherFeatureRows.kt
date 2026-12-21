@@ -33,9 +33,6 @@ internal data class LauncherFeatureItem(
 )
 
 internal object LauncherFeatureItems {
-    val layout = listOf(
-        LauncherFeatureItem(LauncherFeature.HomeRotation, R.string.launcher_home_rotation, R.string.launcher_home_rotation_summary),
-    )
     val pages = listOf(
         LauncherFeatureItem(LauncherFeature.RightmostCategories, R.string.launcher_rightmost_categories, R.string.launcher_rightmost_categories_summary),
     )
@@ -72,7 +69,7 @@ internal object LauncherFeatureItems {
     val effects = listOf(
         LauncherFeatureItem(LauncherFeature.ForceBlur, R.string.launcher_force_blur_title, R.string.launcher_force_blur_summary),
     )
-    val all = layout + pages + recent + badges + folder + dock + effects
+    val all = pages + recent + badges + folder + dock + effects
 }
 
 @Composable

@@ -84,8 +84,6 @@ internal fun DesktopFeaturesPage(
                 hasDividerBelow = true,
             )
             SettingsDivider()
-            LauncherFeatureRows(LauncherFeatureItems.layout, hasDividerBelow = true)
-            SettingsDivider()
             LauncherGridSettingsGroup()
         }
 
