@@ -44,7 +44,10 @@ internal object LauncherIndicatorTap {
             if (target == BREENO || chain.args[0] != null) return@installFast chain.proceed()
             val context = launcherField.get(chain.thisObject) as? Context
                 ?: return@installFast chain.proceed()
-            if (launch(context, target)) null else chain.proceed()
+            if (launch(context, target)) null else {
+                HookLog.w(TAG, "Indicator tap: no Google search entry could be opened, using the stock target")
+                chain.proceed()
+            }
         }
         HookLog.i(TAG, "Page indicator tap target hook installed")
     }
@@ -63,7 +66,10 @@ internal object LauncherIndicatorTap {
             val started = runCatching {
                 context.startActivity(intent.addFlags(flags))
             }.onFailure { HookLog.w(TAG, "Indicator target unavailable: ${intent.action}", it) }
-            if (started.isSuccess) return true
+            if (started.isSuccess) {
+                HookLog.i(TAG, "Indicator tap opened Google search: ${intent.action}")
+                return true
+            }
         }
         return false
     }

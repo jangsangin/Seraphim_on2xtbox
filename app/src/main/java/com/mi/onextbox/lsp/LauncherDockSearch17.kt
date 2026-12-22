@@ -6,6 +6,9 @@ import android.content.Context
 import android.database.ContentObserver
 import android.os.Bundle
 import android.provider.Settings
+import android.util.AttributeSet
+import android.view.MotionEvent
+import android.view.View
 import com.mi.onextbox.lsp.compat.ModernHookRegistry
 import com.mi.onextbox.lsp.compat.ModernHookRuntime
 import com.mi.onextbox.lsp.compat.ModernReflect as Reflect
@@ -15,9 +18,13 @@ import java.lang.reflect.Method
 internal object LauncherDockSearch17 {
     private const val PACKAGE = "com.android.launcher.bottomsearch."
     private const val TAG = "ONextBox-Launcher"
+    private const val LAYOUT_CATEGORY = "category_launcher_layout"
+    private const val DOMESTIC_ENTRY = "launcher_search_style_setting_entry"
+    private const val GLOBAL_ENTRY = "key_dock_search_settings"
 
     fun resolve(loader: ClassLoader): LauncherDockSearchTargets? =
-        runCatching { LauncherDockSearchTargets(loader) }.getOrNull()
+        runCatching { LauncherDockSearchTargets(loader) }
+            .onFailure { HookLog.w(TAG, "Inlined dock search targets unavailable", it) }.getOrNull()
 
     private fun hook(method: Method, before: Boolean = false, body: (HookCall) -> Unit) {
         ModernHookRegistry.installFast("dockSearch:" + method.toGenericString(), method, HookInterceptor(
@@ -34,11 +41,9 @@ internal object LauncherDockSearch17 {
     fun install(targets: LauncherDockSearchTargets, mode: Int) {
         val loader = targets.loader
         val international = mode == LspConfig.LAUNCHER_SEARCH_BAR_MODE_INTERNATIONAL
-        val manager = targets.manager
         val proxy = targets.proxy
         val selected = if (international) targets.export else targets.domestic
         val support = targets.support(selected)
-        val utils = targets.utils
         val init = loader.loadClass("com.android.common.util.LauncherSharedPrefs")
             .getDeclaredMethod("initOtaVersionUpdate", Context::class.java)
         val region = targets.region
@@ -50,10 +55,10 @@ internal object LauncherDockSearch17 {
             mutexField.set(instance, mutex)
             if (international) {
                 targets.cached(true).setInt(instance, -1)
-                selected.getField("s").set(instance, selected.getField("w").get(null))
-                selected.getField("u").set(instance, "ExportBottomSearch")
+                targets.exportComponent.set(instance, targets.defaultComponent())
+                targets.exportTag.set(instance, "ExportBottomSearch")
                 val key = "selected_search_engine_aga"
-                Reflect.callMethod(selected.getField("v").get(null), "i", Settings.Secure.getString(context.contentResolver, key))
+                targets.engineChanged.invoke(targets.engineOwner.get(null), Settings.Secure.getString(context.contentResolver, key))
                 context.contentResolver.registerContentObserver(Settings.Secure.getUriFor(key), true,
                     targets.exportObserver().get(null) as ContentObserver)
             } else {
@@ -81,24 +86,25 @@ internal object LauncherDockSearch17 {
                 // OEM dock flag, which hid the bar and locked the entry. The widget only needs the app.
                 param.result = cached.getInt(param.thisObject) == 1 || LauncherSearchEntryGuard.hasGoogleApp(context)
             }
-            hook(manager.getDeclaredMethod("m", Context::class.java), before = true) { param ->
+            hook(targets.barEnabled, before = true) { param ->
                 val impl = proxy.get(null) ?: return@hook
                 param.result = support.invoke(impl, param[0]) == true &&
-                    Reflect.callStaticMethod(utils, "n", param[0]) == true
+                    targets.switchedOn.invoke(null, param[0]) == true
             }
+            runCatching { hookContainerTouch(loader) }
+                .onFailure { HookLog.w(TAG, "Google bar touch handling unavailable", it) }
             hook(targets.saveSwitch) { param ->
                 if (param[2] == true && !region.getBoolean(null)) {
                     val launcher = Reflect.callStaticMethod(loader.loadClass("com.android.launcher3.taskbar.TaskbarUtils"), "getOplusLauncher")
                     val impl = proxy.get(null)
-                    if (launcher != null && selected.isInstance(impl)) Reflect.callMethod(impl, "l", launcher, false)
+                    if (launcher != null && selected.isInstance(impl)) targets.refreshBar.invoke(impl, launcher, false)
                 }
             }
         } else {
             val providerSupported = targets.domesticProbe
             val cached = targets.cached(false)
             hook(support, before = true) { param ->
-                val context = param[0] as? Context ?: loader.loadClass("com.android.common.LauncherApplication")
-                    .getField("q").get(null) as? Context ?: return@hook
+                val context = param[0] as? Context ?: targets.applicationContext.get(null) as? Context ?: return@hook
                 if (cached.getInt(param.thisObject) == -1) providerSupported.invoke(param.thisObject, context)
                 param.result = cached.getInt(param.thisObject) == 1
             }
@@ -111,7 +117,7 @@ internal object LauncherDockSearch17 {
                 .apply { isAccessible = true }
             val scope = targets.coroutineScope
             val dispatch = targets.dispatch
-            hook(selected.getDeclaredMethod("d", launcher), before = true) { param ->
+            hook(targets.domesticAllowed(), before = true) { param ->
                 param.result = support.invoke(param.thisObject, param[0])
             }
             hook(targets.domesticSchedule, before = true) { param ->
@@ -128,18 +134,41 @@ internal object LauncherDockSearch17 {
             .onFailure { HookLog.w(TAG, "Native search settings adapter unavailable", it) }
     }
 
+    /**
+     * On a domestic region the bar's container owns taps until the widget content arrives and sends them to the
+     * browser search. The export build leaves every tap to the Google widget; do the same for the Google bar.
+     */
+    private fun hookContainerTouch(loader: ClassLoader) {
+        val container = loader.loadClass(PACKAGE + "BottomSearchBoxContainerView")
+        hook(container.getDeclaredMethod("onInterceptTouchEvent", MotionEvent::class.java), before = true) { param ->
+            param.result = false
+        }
+        val constructor = container.getDeclaredConstructor(Context::class.java, AttributeSet::class.java)
+        ModernHookRegistry.installFast("dockSearch:container", constructor) { chain ->
+            val result = chain.proceed()
+            (chain.thisObject as? View)?.setOnClickListener(null)
+            result
+        }
+    }
+
     private fun installSettings(loader: ClassLoader, international: Boolean, targets: LauncherDockSearchTargets) {
-        val fragment = loader.loadClass("com.android.launcher.settings.c")
-        val category = fragment.getField("K")
-        val domestic = fragment.getField("C")
-        val global = fragment.getField("D")
-        val nativeListener = if (international) targets.nativeListener else null
+        val fragment = loader.loadClass(LauncherDockSearchTargets.SETTINGS_FRAGMENT)
+        val preference = loader.loadClass("androidx.preference.Preference")
+        val category = loader.loadClass("androidx.preference.PreferenceCategory")
+        // The launcher drops the unused entry from the screen but keeps it in a field. Field names
+        // move between builds, the preference keys do not.
+        val fields = fragment.declaredFields.filter { preference.isAssignableFrom(it.type) }.onEach { it.isAccessible = true }
+        fun find(owner: Any, key: String): Any? = fields.firstNotNullOfOrNull { field ->
+            field.get(owner)?.takeIf { Reflect.callMethod(it, "getKey") == key }
+        }
+        val nativeListener = if (international) runCatching { targets.nativeListener }
+            .onFailure { HookLog.w(TAG, "Native search settings page unavailable", it) }.getOrNull() else null
         val retained = java.util.WeakHashMap<Any, Boolean>()
         fun update(owner: Any) {
-            val group = category.get(owner) ?: return
-            val entry = (if (international) global else domestic).get(owner) ?: return
+            val group = find(owner, LAYOUT_CATEGORY) ?: return
+            val entry = find(owner, if (international) GLOBAL_ENTRY else DOMESTIC_ENTRY) ?: return
             retained[entry] = true
-            val other = (if (international) domestic else global).get(owner)
+            val other = find(owner, if (international) DOMESTIC_ENTRY else GLOBAL_ENTRY)
             if (other != null && Reflect.callMethod(other, "getParent") === group) Reflect.callMethod(group, "j", other)
             if (Reflect.callMethod(entry, "getParent") !== group) Reflect.callMethod(group, "g", entry)
             LauncherSearchEntryGuard.keepEnabled(entry, loader)
@@ -155,9 +184,7 @@ internal object LauncherDockSearch17 {
             hook(fragment.getDeclaredMethod(method)) { param -> param.thisObject?.let(::update) }
         }
         // Layout compatibility callbacks can remove the entry after onResume.
-        val group = category.type
-        val preference = loader.loadClass("androidx.preference.Preference")
-        val remove = group.methods.single {
+        val remove = category.methods.single {
             it.name in setOf("removePreference", "j") && it.returnType == java.lang.Boolean.TYPE &&
                 it.parameterTypes.contentEquals(arrayOf(preference))
         }

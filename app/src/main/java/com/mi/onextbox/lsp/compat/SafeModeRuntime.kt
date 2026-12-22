@@ -1,11 +1,14 @@
 package com.mi.onextbox.lsp.compat
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.os.Process
 import android.os.SystemClock
 import android.util.AtomicFile
 import android.util.Log
 import com.mi.onextbox.diagnostics.RuntimeDiagnostics
 import com.mi.onextbox.diagnostics.SafeModePolicy
+import com.mi.onextbox.lsp.HookLog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -13,10 +16,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** The crash observer must remain outside the feature gate, including during safe mode. */
 internal object SafeModeRuntime {
+    private const val TAG = "ONextBox-SafeMode"
     @Volatile private var automaticBlocked = false
     private var file: AtomicFile? = null
     private var state: SafeModePolicy.State? = null
     private val recorded = AtomicBoolean(false)
+    private val reported = AtomicBoolean(false)
     private var initialized = false
     private var scopeName = ""
 
@@ -43,9 +48,12 @@ internal object SafeModeRuntime {
                     List(starts.length()) { starts.getLong(it) })
             }.getOrNull()
             val wasBlocked = previous?.takeIf { it.boot == boot }?.blocked == true
-            state = SafeModePolicy.start(SafeModePolicy.forBoot(previous, boot), SystemClock.elapsedRealtime())
+            state = SafeModePolicy.start(SafeModePolicy.forBoot(previous, boot), SystemClock.elapsedRealtime()) { from, to ->
+                requestedExits(scope, from, to)
+            }
             if (state!!.blocked && !wasBlocked) Log.w("ONextBox-SafeMode", "$scope restarted ${state!!.starts.size} times in " +
                 "${SafeModePolicy.WINDOW_MS / 1000}s; feature hooks blocked until reboot")
+            if (wasBlocked && !state!!.blocked) HookLog.i(TAG, "$scope protection released: its restarts were requested, not a crash loop")
             file = storage
             automaticBlocked = state!!.blocked
             save()
@@ -61,6 +69,35 @@ internal object SafeModeRuntime {
             Log.w("ONextBox-SafeMode", "Crash protection unavailable in $scope", it)
             RuntimeDiagnostics.event("safe_mode", scope, "Protection unavailable: ${it.javaClass.simpleName}")
         }
+    }
+
+    /** Called where feature hooks are skipped, so the LSPosed log says why a scope has none. */
+    fun reportBlocked(packageName: String) {
+        if (!blocked || !reported.compareAndSet(false, true)) return
+        val current = state
+        HookLog.w(TAG, if (automaticBlocked) "Automatic protection: feature hooks skipped in $packageName until reboot " +
+            "(starts=${current?.starts?.size}, crashes=${current?.crashes?.size})"
+        else "Safe mode is on: feature hooks skipped in $packageName")
+    }
+
+    /**
+     * Exits of [scope] between two elapsedRealtime stamps that a person or the app asked for. No Application exists
+     * this early, so the activity service is asked directly. A failure counts nothing and leaves protection as is.
+     */
+    private fun requestedExits(scope: String, from: Long, to: Long): Int {
+        if (scope == "system") return 0
+        return runCatching {
+            val service = checkNotNull(ActivityManager::class.java.getMethod("getService").invoke(null))
+            val slice = service.javaClass.methods.single {
+                it.name == "getHistoricalProcessExitReasons" && it.parameterCount == 4
+            }.invoke(service, scope, 0, 0, Process.myUid() / 100000)
+            val records = slice?.javaClass?.getMethod("getList")?.invoke(slice) as? List<*> ?: return@runCatching 0
+            val bootWallClock = System.currentTimeMillis() - SystemClock.elapsedRealtime()
+            records.filterIsInstance<ApplicationExitInfo>().count {
+                it.processName == scope && it.timestamp - bootWallClock in from..to &&
+                    SafeModePolicy.isRequestedExit(it.reason, it.status)
+            }
+        }.onFailure { HookLog.w(TAG, "Exit history unavailable in $scope", it) }.getOrDefault(0)
     }
 
     @Synchronized private fun recordCrash(error: Throwable?) {
