@@ -135,6 +135,7 @@ internal object LauncherSearchBar {
         val scope = checkNotNull(HookActivationScope.current)
         val host = loader.loadClass(WIDGET_HOST)
         val setter = host.getDeclaredMethod("setChildScale", FLOAT, FLOAT).open()
+        // Primitive float up to 17.5.5, boxed java.lang.Float in 17.6.3: use get/set, which accept both.
         val scaleX = field(host, "mChildScaleX")
         val scaleY = field(host, "mChildScaleY")
         val original = WeakHashMap<View, FloatArray>()
@@ -149,9 +150,9 @@ internal object LauncherSearchBar {
             val result = chain.proceed()
             val view = chain.thisObject as? ViewGroup
             if (view != null && isBottomBar(view) && enabled()) {
-                original.getOrPut(view) { floatArrayOf(scaleX.getFloat(view), scaleY.getFloat(view)) }
-                scaleX.setFloat(view, 1f)
-                scaleY.setFloat(view, 1f)
+                original.getOrPut(view) { floatArrayOf(scaleX.get(view) as Float, scaleY.get(view) as Float) }
+                scaleX.set(view, 1f)
+                scaleY.set(view, 1f)
                 view.getChildAt(0)?.apply {
                     this.scaleX = 1f
                     this.scaleY = 1f
@@ -162,7 +163,7 @@ internal object LauncherSearchBar {
         HotReloadLifecycle.register("$TAG:scales", detach = {
             original.forEach { (view, scale) ->
                 runCatching {
-                    if (scaleX.getFloat(view) == 1f && scaleY.getFloat(view) == 1f) {
+                    if (scaleX.get(view) == 1f && scaleY.get(view) == 1f) {
                         setter.invoke(view, scale[0], scale[1])
                         view.requestLayout()
                     }
@@ -192,6 +193,14 @@ internal object LauncherSearchBar {
                 }.single()
             }
         check(looksLikeCompat(compat, launcher))
+        // "Reset layout" warning needed? Same shape as "bar in use", but only this one reads the flags.
+        // Its name differs per build (o in 17.5.4-17.6.3, j in 17.6.5).
+        val flag = AtomicBoolean::class.java.name
+        val needAlert = LauncherDexResolver.method(loader, "bottom-search-need-alert") { dex ->
+            dex.findMethod {
+                matcher { declaredClass = compat.name; paramTypes(Context::class.java.name); returnType = "boolean" }
+            }.single { method -> method.usingFields.any { it.field.typeName == flag } }
+        }
         for (m in compat.declaredMethods) {
             val p = m.parameterTypes
             val static = Modifier.isStatic(m.modifiers)
@@ -201,8 +210,7 @@ internal object LauncherSearchBar {
                     ModernHookRegistry.installFast("$TAG:relayout", m) { chain ->
                         if (enabled()) null else chain.proceed()
                     }
-                // "Reset layout" warning needed? (same shape as "bar in use", told apart by name — o in 17.5.4/17.5.5)
-                static && m.name == "o" && p.size == 1 && p[0] == Context::class.java && m.returnType == BOOL ->
+                m == needAlert ->
                     ModernHookRegistry.installFast("$TAG:needAlert", m) { chain ->
                         if (enabled()) false else chain.proceed()
                     }
@@ -214,7 +222,14 @@ internal object LauncherSearchBar {
             }
         }
         HotReloadLifecycle.afterCommit {
-            if (enabled()) runCatching { (compat.getDeclaredField("r").open().get(null) as? AtomicBoolean)?.set(false) }
+            if (enabled()) runCatching {
+                val pending = LauncherDexResolver.field(loader, "bottom-search-pending-alert") { dex ->
+                    dex.findMethod {
+                        matcher { declaredClass = compat.name; paramTypes(Context::class.java.name, "boolean"); returnType = "void" }
+                    }.single { Modifier.isStatic(it.modifiers) }.usingFields.map { it.field }.single { it.typeName == flag }
+                }
+                (pending.get(null) as? AtomicBoolean)?.set(false)
+            }.onFailure { HookLog.w(TAG, "Pending relayout warning not cleared", it) }
         }
         HookLog.i(TAG, "Relayout guard installed on ${compat.name}")
     }

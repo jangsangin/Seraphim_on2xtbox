@@ -242,7 +242,10 @@ internal class OosLspModuleEntry(private val module: XposedModule) : XposedModul
         val profile = AdaptationHookGate.bind()
         // Recovery and genuine phone reads stay active when feature hooks enter safe mode.
         preparePhoneRecovery(target)
-        if (!AdaptationHookGate.isActive(profile)) return
+        if (!AdaptationHookGate.isActive(profile)) {
+            com.mi.onextbox.lsp.compat.SafeModeRuntime.reportBlocked(packageName)
+            return
+        }
         if (!AdaptationRuntimePolicy.allowsPackage(profile, packageName)) return
         if (packageName == PACKAGE_SYSTEM_UI) {
             SystemUiHookDispatcher.install(profile, classLoader, target.sourceDir, processName)

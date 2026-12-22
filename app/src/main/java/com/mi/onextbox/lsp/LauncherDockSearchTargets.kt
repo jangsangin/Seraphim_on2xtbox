@@ -1,11 +1,17 @@
 package com.mi.onextbox.lsp
 
+import android.content.ComponentName
 import android.content.Context
 import android.database.ContentObserver
 import android.view.animation.Interpolator
 import java.lang.reflect.Modifier
 
 internal class LauncherDockSearchTargets(val loader: ClassLoader) {
+    companion object {
+        const val SETTINGS_FRAGMENT = "com.android.launcher.settings.c"
+        private const val GOOGLE_WIDGET = "com.google.android.googlequicksearchbox.SearchWidgetProvider"
+    }
+
     val domesticProbe = LauncherDexResolver.method(loader, "search-domestic-provider") { dex ->
         dex.findMethod {
             matcher { usingStrings("readSupportBottomSearchFromBrowser: mBrowserSupportBottomSearch: ")
@@ -49,12 +55,70 @@ internal class LauncherDockSearchTargets(val loader: ClassLoader) {
     val jumpSettings = LauncherDexResolver.method(loader, "search-google-settings") { dex ->
         dex.findMethod { matcher { usingStrings("jumpToTaskBarSearchPage: error="); returnType = "void" } }.single()
     }
-    val nativeListener = LauncherDexResolver.type(loader, "search-settings-listener") { dex ->
+    // Only the settings page needs these; a miss there must not take the bar itself down.
+    val nativeListener by lazy { LauncherDexResolver.type(loader, "search-settings-listener") { dex ->
         requireNotNull(dex.getMethodData(jumpSettings)).callers.single {
             it.returnTypeName == "boolean" && it.paramTypeNames == listOf("androidx.preference.Preference") &&
-                it.usingFields.any { reference -> reference.field.className == "com.android.launcher.settings.c" }
+                (it.usingFields.any { reference -> reference.field.className == SETTINGS_FRAGMENT } ||
+                    it.invokes.any { call -> call.className == SETTINGS_FRAGMENT })
         }.className
+    } }
+
+    // R8 renames these members between launcher builds (17.6.3 and 17.6.5 share almost none), so
+    // every one of them is told apart by its shape or by what its code uses, never by its name.
+
+    /** utils: is the bar switched on? */
+    val switchedOn = utils.declaredMethods.single {
+        Modifier.isStatic(it.modifiers) && it.returnType == java.lang.Boolean.TYPE &&
+            it.parameterTypes.contentEquals(arrayOf(Context::class.java))
+    }.apply { isAccessible = true }
+
+    /** manager: supported and switched on. */
+    val barEnabled = LauncherDexResolver.method(loader, "search-bar-enabled") { dex ->
+        dex.findMethod {
+            matcher { declaredClass = manager.name; paramTypes(Context::class.java.name); returnType = "boolean" }
+        }.single { method -> method.invokes.any { it.className == utils.name && it.name == switchedOn.name &&
+            it.paramTypeNames == listOf(Context::class.java.name) && it.returnTypeName == "boolean" } }
     }
+
+    /** base: adds or removes the bar once the user is unlocked. */
+    val refreshBar = base.declaredMethods.single {
+        !Modifier.isStatic(it.modifiers) && !Modifier.isAbstract(it.modifiers) && it.returnType == Void.TYPE &&
+            it.parameterTypes.contentEquals(arrayOf(loader.loadClass("com.android.launcher3.Launcher"), java.lang.Boolean.TYPE))
+    }.apply { isAccessible = true }
+
+    val exportComponent = export.declaredFields.single {
+        !Modifier.isStatic(it.modifiers) && it.type == ComponentName::class.java
+    }.apply { isAccessible = true }
+    val exportTag = export.declaredFields.single {
+        !Modifier.isStatic(it.modifiers) && it.type == String::class.java
+    }.apply { isAccessible = true }
+
+    /** The Google app's own search widget, as opposed to its second provider and Chrome's. */
+    fun defaultComponent(): ComponentName = export.declaredFields.filter {
+        Modifier.isStatic(it.modifiers) && it.type == ComponentName::class.java
+    }.map { it.isAccessible = true; it.get(null) as ComponentName }.single { it.className == GOOGLE_WIDGET }
+
+    /** Companion of the export bar and its "selected search engine changed" method. */
+    val engineOwner = export.declaredFields.single { field ->
+        Modifier.isStatic(field.modifiers) && field.type.classLoader == export.classLoader &&
+            !ContentObserver::class.java.isAssignableFrom(field.type) && engineSetters(field.type).size == 1
+    }.apply { isAccessible = true }
+    val engineChanged = engineSetters(engineOwner.type).single().apply { isAccessible = true }
+
+    private fun engineSetters(type: Class<*>) = type.declaredMethods.filter {
+        !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
+            it.parameterTypes.contentEquals(arrayOf(String::class.java))
+    }
+
+    fun domesticAllowed() = domestic.declaredMethods.single {
+        !Modifier.isStatic(it.modifiers) && it.returnType == java.lang.Boolean.TYPE &&
+            it.parameterTypes.contentEquals(arrayOf(loader.loadClass("com.android.launcher.Launcher")))
+    }.apply { isAccessible = true }
+
+    val applicationContext = loader.loadClass("com.android.common.LauncherApplication").declaredFields.single {
+        Modifier.isStatic(it.modifiers) && it.type == Context::class.java
+    }.apply { isAccessible = true }
 
     fun support(type: Class<*>) = type.declaredMethods.single {
         it != domesticProbe && !Modifier.isStatic(it.modifiers) && it.returnType == java.lang.Boolean.TYPE &&
