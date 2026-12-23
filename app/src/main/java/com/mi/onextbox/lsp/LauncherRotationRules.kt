@@ -3,83 +3,59 @@ package com.mi.onextbox.lsp
 import kotlin.math.roundToInt
 
 /**
- * 홈 화면 가로 배치 계산 (안드로이드 없이 시험 가능).
+ * 가로 화면 위치 계산 (안드로이드 없이 시험 가능).
  *
- * 세로 4×6칸을 위 4줄과 아래 2줄로 나누어, 위 4줄은 그대로 왼쪽에, 아래 2줄은 2×2 묶음 두 개로
- * 오른쪽 2칸에 옮김. 묶음 안의 자리, 크기, 빈칸은 세로와 같음. 칸은 가로세로 같은 비율로만 줄임.
+ * 폰을 왼쪽으로 눕히면 세로 화면의 오른쪽 변이 위, 아래쪽 변이 오른쪽이 됨. 모든 항목은 세로 화면의
+ * 물리적 위치에 그대로 두고 그림만 90도 세움: 가로 x = 세로 y, 가로 y = 화면 짧은 변 - 세로 x.
  */
 internal object LauncherRotationRules {
-    const val PORTRAIT_COLS = 4
-    const val PORTRAIT_ROWS = 6
-
     data class Cell(val x: Int, val y: Int, val spanX: Int, val spanY: Int)
-
-    /** 세로 화면에서 잰 값 (px). contentTop/contentHeight 는 칸 안의 아이콘 위 끝과 이름 아래 끝. */
-    data class Portrait(
-        val cellWidth: Int, val cellHeight: Int, val iconSize: Int,
-        val contentHeight: Int, val dockThickness: Int,
-    )
-
-    data class Frame(
-        val scale: Float, val left: Int, val top: Int, val cellWidth: Int, val cellHeight: Int,
-        val iconSize: Int, val dockLeft: Int, val dockTop: Int, val dockRight: Int, val dockBottom: Int,
-        val dockIconTops: List<Int>,
-    )
-
-    /** 세로 칸 → 가로 6×4칸. 입력 순서대로 돌려주고, 자리가 없는 항목은 null. */
-    fun arrange(items: List<Cell>): List<Cell?> {
-        val rigid = items.map(::moveRigid)
-        if (rigid.all { it != null }) return rigid
-        return firstFit(items)
+    data class Box(val left: Int, val top: Int, val width: Int, val height: Int) {
+        val right get() = left + width
+        val bottom get() = top + height
     }
 
-    private fun moveRigid(cell: Cell): Cell? {
-        if (cell.y + cell.spanY <= PORTRAIT_COLS) return cell
-        if (cell.y < PORTRAIT_COLS) return null
-        val half = cell.x / 2
-        if ((cell.x + cell.spanX - 1) / 2 != half) return null
-        return cell.copy(x = PORTRAIT_COLS + cell.x % 2, y = half * 2 + cell.y - PORTRAIT_COLS)
-    }
+    /** 세로 화면 상자 → 가로 화면의 같은 물리적 자리. [shortSide] 는 화면 짧은 변. */
+    fun turn(box: Box, shortSide: Int) = Box(box.top, shortSide - box.right, box.height, box.width)
 
-    /** 위 규칙으로 나눌 수 없는 페이지: 읽는 순서(위→아래, 왼→오른)대로 첫 빈자리에 채움. */
-    private fun firstFit(items: List<Cell>): List<Cell?> {
-        val cols = PORTRAIT_ROWS
-        val rows = PORTRAIT_COLS
-        val used = Array(rows) { BooleanArray(cols) }
-        val result = arrayOfNulls<Cell>(items.size)
-        items.indices.sortedWith(compareBy({ items[it].y }, { items[it].x })).forEach { index ->
-            val item = items[index]
-            val spot = (0..rows - item.spanY).firstNotNullOfOrNull { y ->
-                (0..cols - item.spanX).firstOrNull { x ->
-                    (y until y + item.spanY).all { r -> (x until x + item.spanX).none { used[r][it] } }
-                }?.let { x -> x to y }
-            } ?: return@forEach
-            val (x, y) = spot
-            for (r in y until y + item.spanY) for (c in x until x + item.spanX) used[r][c] = true
-            result[index] = item.copy(x = x, y = y)
-        }
-        return result.toList()
+    /** 세로 칸 → 가로 칸. [columns] 는 세로 열 수. 폭과 높이 칸 수도 서로 바뀜. */
+    fun turn(cell: Cell, columns: Int) = Cell(cell.y, columns - cell.x - cell.spanX, cell.spanY, cell.spanX)
+
+    fun turnBack(cell: Cell, columns: Int) = Cell(columns - cell.y - cell.spanY, cell.x, cell.spanY, cell.spanX)
+
+    /** 모양을 세워 두어야 하는 위젯을 [area] 안에 같은 비율로 맞춰 가운데에 둠. 커지지는 않음. */
+    fun fitInside(width: Int, height: Int, area: Box): Pair<Float, Box> {
+        val scale = minOf(1f, area.width.toFloat() / width, area.height.toFloat() / height)
+        val w = (width * scale).roundToInt()
+        val h = (height * scale).roundToInt()
+        return scale to Box(area.left + (area.width - w) / 2, area.top + (area.height - h) / 2, w, h)
     }
 
     /**
-     * [statusBar] 아래부터 [bottomSafe] 위까지 4줄과 하단 바가 모두 들어가는 가장 큰 비율을 구함.
-     * 하단 바 아이콘은 각 줄의 아이콘과 같은 높이, 양옆 [side] 는 카메라 구멍을 피하는 여백.
+     * 가로로 넓은 위젯은 칸 수와 모양을 그대로 둠 (4×2 는 가로에서도 4×2). 눕힌 자리에 가장 가까운
+     * 빈자리를 찾고, [others] 를 옮겨야만 들어가면 null.
      */
-    fun frame(screenWidth: Int, screenHeight: Int, p: Portrait, statusBar: Int, bottomSafe: Int, side: Int): Frame {
-        val dockPad = (p.dockThickness - p.iconSize) / 2f
-        val extent = dockPad + (PORTRAIT_COLS - 1) * p.cellHeight + p.contentHeight
-        val scale = minOf(1f, (screenHeight - statusBar - bottomSafe) / extent)
-        val cellW = (p.cellWidth * scale).roundToInt()
-        val cellH = (p.cellHeight * scale).roundToInt()
-        val icon = (p.iconSize * scale).roundToInt()
-        val pad = (dockPad * scale).roundToInt()
-        val firstIcon = statusBar + pad
-        val top = firstIcon - ((p.cellHeight - p.contentHeight) / 2f * scale).roundToInt()
-        val dockRight = screenWidth - side
-        val icons = List(PORTRAIT_COLS) { firstIcon + it * cellH }
-        return Frame(
-            scale, side, top, cellW, cellH, icon,
-            dockRight - icon - 2 * pad, statusBar, dockRight, icons.last() + icon + pad, icons,
-        )
+    fun placeUpright(widget: Cell, others: List<Cell>, portraitCols: Int, portraitRows: Int): Cell? {
+        val home = turn(widget, portraitCols)
+        val free = { x: Int, y: Int ->
+            others.none { x < it.x + it.spanX && it.x < x + widget.spanX && y < it.y + it.spanY && it.y < y + widget.spanY }
+        }
+        return (0..portraitCols - widget.spanY).flatMap { y -> (0..portraitRows - widget.spanX).map { x -> x to y } }
+            .filter { (x, y) -> free(x, y) }
+            .minByOrNull { (x, y) -> kotlin.math.abs(x - home.x) * 10 + kotlin.math.abs(y - home.y) }
+            ?.let { (x, y) -> widget.copy(x = x, y = y) }
+    }
+
+    /**
+     * 이름 글자가 아래로 내려오므로 필요한 만큼만 아래로 옮김. 위로 [safeTop], 아래로 [safeBottom] 을 지키고
+     * 둘 다 지킬 수 없으면 null (비율을 줄여야 함).
+     */
+    fun shift(top: Int, bottom: Int, safeTop: Int, safeBottom: Int): Int? {
+        if (bottom - top > safeBottom - safeTop) return null
+        return when {
+            top < safeTop -> safeTop - top
+            bottom > safeBottom -> safeBottom - bottom
+            else -> 0
+        }
     }
 }
