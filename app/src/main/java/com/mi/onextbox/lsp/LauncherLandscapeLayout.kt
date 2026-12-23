@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
  * 저장된 칸 위치(cellX/cellY)와 데이터베이스는 건드리지 않고, 화면에 보이는 자리만 정함 → 세로로 돌아오면 순정 그대로.
  * - 칸 크기를 세로 때 값으로 바꿔 넣어 아이콘·폴더·위젯이 세로와 똑같은 크기로 측정되게 하고, 자리만 [LauncherRotationRules] 로 정함.
  * - 세로 화면의 물리적 자리를 그대로 쓰므로 세로에서 잰 값(칸 크기, 원점, 하단 바 자리)을 저장해 둠.
- * - 하단 바는 오른쪽 세로 한 줄. 홈 검색창과 페이지 표시(알약)는 숨김.
+ * - 하단 바는 오른쪽 세로 한 줄, 아이콘 사이 간격은 끝 여백과 같음. 홈 검색창과 페이지 표시(알약)는 숨김.
  * - 가로에서는 편집 화면을 막고, 아이콘 옮기기는 순정 대신 [LauncherLandscapeDrag] 가 맡음 (세로 배치는 그대로).
  */
 internal object LauncherLandscapeLayout {
@@ -388,8 +388,10 @@ internal object LauncherLandscapeLayout {
         val columns get() = home.rows
         val rows get() = home.columns
 
-        fun place(index: Int, slot: LauncherRotationRules.Cell = slots[index]) =
-            LauncherRotationRules.place(home, items[index], slot, content, icon, top, margin)
+        fun place(index: Int) = place(items[index], slots[index])
+
+        fun place(item: LauncherRotationRules.Cell, slot: LauncherRotationRules.Cell) =
+            LauncherRotationRules.place(home, item, slot, content, icon, top, margin)
     }
 
     /** 이 항목 묶음이 가로로 놓인 홈 페이지면 그 배치, 아니면 null. */
@@ -428,7 +430,7 @@ internal object LauncherLandscapeLayout {
         if (!isWorkspacePage(cellLayout)) return false
         // 기능을 끈 뒤에도 줄여 둔 위젯과 가로 폴더는 원래대로 돌려놓음.
         if (!landscape(content)) {
-            LauncherLandscapeDrag.cancel(content)
+            LauncherLandscapeDrag.cancel()
             restoreScales(content)
             LauncherLandscapeFolders.refresh(content, folderIconClass)
             return false
@@ -476,6 +478,31 @@ internal object LauncherLandscapeLayout {
             item = parent
         }
     }
+
+    /** [view] 가 하단 바의 항목이면 그 항목. */
+    fun dockItem(view: View): View? {
+        var item = view
+        while (true) {
+            val parent = item.parent as? ViewGroup ?: return null
+            if (parent.javaClass.name == CONTAINER) return item.takeIf { hotseatClass?.isInstance(parent.parent) == true }
+            item = parent
+        }
+    }
+
+    fun launcher(): Activity? = launcherRef?.get()
+
+    fun hotseat(): ViewGroup? = runCatching { ModernReflect.callMethod(launcherRef?.get(), "getHotseat") as? ViewGroup }.getOrNull()
+
+    /** 지금 보이는 홈 페이지의 항목 묶음. */
+    fun currentPage(): ViewGroup? = runCatching {
+        val workspace = ModernReflect.callMethod(launcherRef?.get(), "getWorkspace") as ViewGroup
+        container(workspace.getChildAt(ModernReflect.callMethod(workspace, "getCurrentPage") as Int) as ViewGroup)
+    }.getOrNull()
+
+    /** 하단 바의 항목을 세로의 왼쪽부터. */
+    fun dockViews(hotseat: ViewGroup): List<View> = container(hotseat)?.let(::dockChildren).orEmpty()
+
+    fun dockIndex(view: View): Int = cellX.getInt(view.layoutParams)
 
     fun restingScale(view: View): Float = scales[view] ?: 1f
 
@@ -537,10 +564,40 @@ internal object LauncherLandscapeLayout {
     // ── 하단 바 ──
     // 순정 하단 바는 DragLayer 아래의 가로 막대. 측정 때 크기를 바꾸고, DragLayer 배치가 끝난 뒤 자리를 정함.
 
-    private fun dockBox(hotseat: View): LauncherRotationRules.Box {
+    private fun dockBox(hotseat: ViewGroup) =
+        dockBox(hotseat, container(hotseat)?.let { LauncherLandscapeDrag.dockItems(it, dockChildren(it)) }.orEmpty().size)
+
+    /** 아이콘 [count] 개일 때 하단 바의 자리 (화면 좌표). 간격을 줄인 만큼 짧고, 가운데는 세로 때와 같음. */
+    fun dockBox(hotseat: View, count: Int): LauncherRotationRules.Box {
         val saved = portraitFor(hotseat)
         val short = saved.home.shortSide
-        return LauncherRotationRules.dock(saved.dock, short, safeTop(hotseat) - (12 * short / 1272f).roundToInt(), margin(hotseat))
+        val length = spacing(hotseat, count).length
+        val portrait = saved.dock.copy(left = saved.dock.left + (saved.dock.width - length) / 2, width = length)
+        return LauncherRotationRules.dock(portrait, short, safeTop(hotseat) - (12 * short / 1272f).roundToInt(), margin(hotseat))
+    }
+
+    /** 아이콘 [count] 개일 때 위에서부터 각 줄의 가운데 (화면 좌표). */
+    fun dockCenters(hotseat: View, count: Int): List<Float> {
+        val top = dockBox(hotseat, count).top
+        val spacing = spacing(hotseat, count)
+        return (0 until count).map { top + spacing.center(it) }
+    }
+
+    private fun spacing(view: View, count: Int): LauncherRotationRules.DockSpacing {
+        val saved = portraitFor(view)
+        return LauncherRotationRules.dockSpacing(saved.dock.width, iconSize(view) ?: (saved.home.cellWidth * 2 / 3), count)
+    }
+
+    /** 옮기는 동안 하단 바만 바로 다시 놓음. */
+    fun arrangeDock(hotseat: ViewGroup) {
+        if (!landscape(hotseat)) return
+        measureHotseat(hotseat)
+        val window = windowOrigin(hotseat)
+        val box = dockBox(hotseat)
+        val left = box.left - window[0]
+        val top = box.top - window[1]
+        hotseat.layout(left, top, left + box.width, top + box.height)
+        layoutHotseat(hotseat)
     }
 
     private fun prepareHotseat(hotseat: ViewGroup?) {
@@ -576,24 +633,27 @@ internal object LauncherLandscapeLayout {
 
     /** 하단 바 항목의 자리 (하단 바 안쪽 좌표). 세로의 맨 오른쪽 항목이 맨 위. */
     private fun dockSlots(content: ViewGroup, width: Int, height: Int): List<Pair<View, Rect>> {
-        val items = (0 until content.childCount).map(content::getChildAt)
-            .filter { it.visibility != View.GONE && it.layoutParams?.javaClass?.name == LAYOUT_PARAMS }
-            .filterNot { it.javaClass.name.contains("Divider") }
-            .sortedBy { cellX.getInt(it.layoutParams) }
+        val items = LauncherLandscapeDrag.dockItems(content, dockChildren(content))
         if (items.isEmpty() || width <= 0 || height <= 0) return emptyList()
-        val pitch = height / items.size.toFloat()
-        val size = minOf(width, pitch.toInt())
-        return items.mapIndexed { index, view ->
+        val spacing = spacing(content, items.size)
+        val size = minOf(width, spacing.pitch.toInt())
+        return items.mapIndexedNotNull { index, view ->
             val row = LauncherRotationRules.dockRow(index, items.size)
             val left = (width - size) / 2
-            val top = (pitch * row + (pitch - size) / 2).roundToInt()
-            view to Rect(left, top, left + size, top + size)
+            val top = (spacing.center(row) - size / 2f).roundToInt()
+            view?.let { it to Rect(left, top, left + size, top + size) }
         }
     }
+
+    private fun dockChildren(content: ViewGroup): List<View> = (0 until content.childCount).map(content::getChildAt)
+        .filter { it.visibility != View.GONE && it.layoutParams?.javaClass?.name == LAYOUT_PARAMS }
+        .filterNot { it.javaClass.name.contains("Divider") }
+        .sortedBy { cellX.getInt(it.layoutParams) }
 
     private fun layoutHotseat(hotseat: ViewGroup?) {
         if (hotseat == null || !enabled()) return
         if (!landscape(hotseat)) {
+            LauncherLandscapeDrag.cancel()
             measurePortraitDock(hotseat)
             return
         }

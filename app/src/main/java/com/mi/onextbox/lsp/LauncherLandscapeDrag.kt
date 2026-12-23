@@ -1,46 +1,59 @@
 package com.mi.onextbox.lsp
 
+import android.app.Activity
 import android.content.Context
 import android.os.Build
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import com.mi.onextbox.lsp.LauncherRotationRules.Cell
 import com.mi.onextbox.lsp.compat.HookCall
 import com.mi.onextbox.lsp.compat.HookInterceptor
 import com.mi.onextbox.lsp.compat.ModernHookBridge
 import com.mi.onextbox.lsp.compat.ModernReflect
-import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
  * 가로 홈 화면에서 아이콘, 폴더, 위젯 옮기기.
  *
- * 순정 옮기기는 칸을 세로 배치(데이터베이스)에 저장하므로 쓰지 않음. 가로에서 옮긴 자리는 ONextBox 가 페이지마다 따로
+ * 순정 옮기기는 칸을 세로 배치(데이터베이스)에 저장하므로 쓰지 않음. 홈 페이지 안에서 옮긴 자리는 ONextBox 가 페이지마다 따로
  * 저장하고, 세로 배치는 바뀌지 않음. 길게 누르면 손가락을 따라오고, 놓으면 가장 가까운 칸에 들어가며 있던 항목은 비켜 줌.
- * 같은 페이지 안에서만 옮김: 어느 페이지에 있는지는 세로와 함께 쓰는 값이기 때문.
+ * 하단 바에 넣거나 빼는 것은 세로와 함께 쓰는 배치라 [LauncherLandscapeDock] 이 런처에 저장함.
+ * 다른 페이지로는 옮기지 않음.
  */
 internal object LauncherLandscapeDrag {
     private const val TAG = "ONextBox-Launcher"
     private const val PREFS = "onextbox_home_rotation"
     private const val HOVER_MS = 120L
     private const val MOVE_MS = 180L
+    private val ICON = Cell(0, 0, 1, 1)
+
+    /** 놓을 자리. [dock] 이 있으면 하단 바의 그 순서(세로의 왼쪽부터), 없으면 홈 페이지의 [slots]. */
+    private data class Plan(val slots: List<Cell>, val dock: Int?)
+
+    /** 옮기는 동안 함께 움직이는 홈 페이지. [free] = 하단 바에서 온 항목이 들어갈 수 있는지. */
+    private class Home(val content: ViewGroup, val page: LauncherLandscapeLayout.Page, val screen: Int, val free: Boolean)
 
     private class Drag(
-        val content: ViewGroup, val view: View, val index: Int, val page: LauncherLandscapeLayout.Page,
-        val base: List<Cell>, val screen: Int, val spotColor: Int, val ambientColor: Int,
+        val launcher: Activity, val view: View, val home: Home?, val hotseat: ViewGroup?,
+        /** 하단 바에 남는 항목 (끌고 있는 항목 제외). */
+        val dockViews: List<View>,
+        val fromDock: Boolean, val index: Int, val item: Cell, val start: Plan,
+        val spotColor: Int, val ambientColor: Int,
     ) {
         /** 지금 보여 주는 배치. 놓으면 저장됨. */
-        var slots = base
-        /** 손가락이 가리키는 배치 (잠시 머물러야 [slots] 가 됨). */
-        var wanted = base
+        var plan = start
+        /** 손가락이 가리키는 배치 (잠시 머물러야 [plan] 이 됨). */
+        var wanted = start
         var grabX = Float.NaN
         var grabY = Float.NaN
         var centerX = 0f
         var centerY = 0f
         /** 눌린 아이콘에게 취소를 보냈는지. */
         var claimed = false
+        val layer: View? = if (fromDock) hotseat else home?.content?.parent?.parent as? View
         val apply = Runnable { if (drag === this) show(this, wanted) }
     }
 
@@ -78,10 +91,11 @@ internal object LauncherLandscapeDrag {
 
     /** 순정 순서 [slots] 에 옮기는 중이거나 저장된 자리를 입힘. [columns]×[rows] 는 가로 칸 수. */
     fun ownSlots(content: ViewGroup, views: List<View>, items: List<Cell>, slots: List<Cell>, columns: Int, rows: Int): List<Cell> {
-        drag?.takeIf { it.content === content }?.let { current ->
-            if (current.page.views == views && current.page.items == items) return current.slots
+        drag?.takeIf { it.home?.content === content }?.let { current ->
+            val page = requireNotNull(current.home).page
+            if (page.views == views && page.items == items) return current.plan.slots.take(views.size)
             // 옮기는 동안 페이지 내용이 바뀜.
-            content.post { cancel(content) }
+            content.post { if (drag === current) cancel() }
         }
         val screen = screenId(views) ?: return slots
         val text = synchronized(cache) {
@@ -96,40 +110,88 @@ internal object LauncherLandscapeDrag {
         return LauncherRotationRules.withSaved(slots, places, columns, rows)
     }
 
-    private fun save(current: Drag) {
-        val places = current.page.views.mapIndexedNotNull { index, view ->
-            val item = current.page.items[index]
-            id(view)?.let { LauncherRotationRules.SavedSlot(it, item.x, item.y, current.slots[index].x, current.slots[index].y) }
-        }
+    /** 옮기는 동안 하단 바에 보일 항목. null 은 비워 둔 자리. */
+    fun dockItems(content: ViewGroup, items: List<View>): List<View?> {
+        val current = drag?.takeIf { it.hotseat != null && content.parent === it.hotseat } ?: return items
+        val others = items.filter { it !== current.view }
+        val gap = current.plan.dock ?: return others
+        return others.toMutableList<View?>().apply { add(gap.coerceAtMost(size), current.view.takeIf { current.fromDock }) }
+    }
+
+    private fun save(home: Home, places: List<LauncherRotationRules.SavedSlot>) {
         val text = LauncherRotationRules.formatSlots(places)
-        synchronized(cache) { cache[current.screen] = text }
-        prefs(current.view.context).edit().putString("slots:${current.screen}", text).apply()
+        synchronized(cache) { cache[home.screen] = text }
+        prefs(home.content.context).edit().putString("slots:${home.screen}", text).apply()
+    }
+
+    private fun places(home: Home, slots: List<Cell>, without: View? = null) = home.page.views.mapIndexedNotNull { index, view ->
+        val item = home.page.items[index]
+        id(view)?.takeIf { view !== without }
+            ?.let { LauncherRotationRules.SavedSlot(it, item.x, item.y, slots[index].x, slots[index].y) }
     }
 
     // ── 옮기기 ──
 
     private fun begin(pressed: View): Boolean {
-        val (content, view) = LauncherLandscapeLayout.homeItem(pressed) ?: return false
+        val launcher = LauncherLandscapeLayout.launcher() ?: return false
+        val onHome = LauncherLandscapeLayout.homeItem(pressed)
+        val onDock = if (onHome == null) LauncherLandscapeLayout.dockItem(pressed) else null
+        val view = onHome?.second ?: onDock ?: return false
+        if (id(view) == null) return false
         drag?.let { finish(it, keep = false) }
-        val page = LauncherLandscapeLayout.page(content) ?: return false
-        val index = page.views.indexOf(view)
-        val screen = screenId(page.views)
-        if (index < 0 || screen == null || id(view) == null) return false
+        val hotseat = LauncherLandscapeLayout.hotseat()
+        val dock = hotseat?.let(LauncherLandscapeLayout::dockViews).orEmpty()
+        val content = onHome?.first ?: LauncherLandscapeLayout.currentPage()
+        val page = content?.let(LauncherLandscapeLayout::page)
+        val screen = page?.let { screenId(it.views) }
+        val spot = page?.let { LauncherRotationRules.freeCell(it.slots, it.columns, it.rows) }
+        val free = spot != null && LauncherRotationRules.freeCell(page.items, page.home.columns, page.home.rows) != null
+        val home = if (page != null && screen != null) Home(content, page, screen, free) else null
+        val index: Int
+        val item: Cell
+        val start: Plan
+        if (onHome != null) {
+            home ?: return false
+            index = home.page.views.indexOf(view)
+            if (index < 0) return false
+            item = home.page.items[index]
+            start = Plan(home.page.slots, null)
+        } else {
+            // 하단 바에서 온 항목은 페이지 목록의 맨 끝에 둠.
+            index = home?.page?.views?.size ?: 0
+            item = ICON
+            val place = dock.indexOf(view)
+            if (place < 0) return false
+            start = Plan(home?.page?.slots.orEmpty() + (spot ?: ICON), place)
+        }
         val colored = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-        val current = Drag(content, view, index, page, page.slots, screen,
+        val current = Drag(launcher, view, home, hotseat, dock.filter { it !== view }, onDock != null, index, item, start,
             if (colored) view.outlineSpotShadowColor else 0, if (colored) view.outlineAmbientShadowColor else 0)
-        val place = page.place(index)
-        current.centerX = place.left + place.width / 2f
-        current.centerY = place.top + place.height / 2f
+        val center = restingCenter(view)
+        current.centerX = center.first
+        current.centerY = center.second
         drag = current
-        // 다른 항목 위로 떠 보이게 함. 그림자는 없음.
+        // 다른 항목과 하단 바 위로 떠 보이게 함. 그림자는 없음.
         if (colored) { view.outlineSpotShadowColor = 0; view.outlineAmbientShadowColor = 0 }
         view.translationZ = 40f
+        current.layer?.translationZ = 1f
+        if (current.fromDock) {
+            hotseat?.clipChildren = false
+            (view.parent as? ViewGroup)?.clipChildren = false
+        }
         val lifted = LauncherLandscapeLayout.restingScale(view) * 1.08f
         view.animate().cancel()
         view.animate().scaleX(lifted).scaleY(lifted).setDuration(MOVE_MS).start()
-        HookLog.i(TAG, "Landscape drag: start ${view.javaClass.simpleName} on page $screen at ${page.slots[index]}")
+        HookLog.i(TAG, "Landscape drag: start ${view.javaClass.simpleName} $item from ${if (current.fromDock) "dock ${start.dock}" else "home ${start.slots[index]}"}, " +
+            "page=${home?.screen} free=${home?.free}, dock=${dock.size}/${hotseat?.let(LauncherLandscapeDock::capacity)}")
         return true
+    }
+
+    /** 이동 효과를 뺀, 배치된 자리의 가운데 (화면 좌표). */
+    private fun restingCenter(view: View): Pair<Float, Float> {
+        val origin = IntArray(2)
+        (view.parent as? View)?.getLocationOnScreen(origin)
+        return origin[0] + view.left + view.width / 2f to origin[1] + view.top + view.height / 2f
     }
 
     private fun onTouch(call: HookCall) {
@@ -174,40 +236,56 @@ internal object LauncherLandscapeDrag {
         val next = target(current)
         if (next == current.wanted) return
         current.wanted = next
-        current.content.removeCallbacks(current.apply)
-        if (next != current.slots) current.content.postDelayed(current.apply, HOVER_MS)
+        current.view.removeCallbacks(current.apply)
+        if (next != current.plan) current.view.postDelayed(current.apply, HOVER_MS)
     }
 
     /** 배치가 바뀌어도 항목이 손가락 아래에 남게 함. */
     private fun stick(current: Drag) {
-        val view = current.view
-        view.translationX = current.centerX - current.page.originX - view.left - view.width / 2f
-        view.translationY = current.centerY - current.page.originY - view.top - view.height / 2f
+        val (x, y) = restingCenter(current.view)
+        current.view.translationX = current.centerX - x
+        current.view.translationY = current.centerY - y
     }
 
-    /** 손가락 위치에서 가장 가까운 칸에 놓은 배치. 비켜 줄 자리가 없으면 원래 배치. */
-    private fun target(current: Drag): List<Cell> {
-        val page = current.page
-        val own = current.base[current.index]
+    /** 손가락 위치에서 가장 가까운 자리에 놓은 배치. 놓을 수 없으면 원래 배치. */
+    private fun target(current: Drag): Plan {
+        val hotseat = current.hotseat
+        if (hotseat != null && current.item.spanX == 1 && current.item.spanY == 1) {
+            val count = current.dockViews.size + 1
+            val box = LauncherLandscapeLayout.dockBox(hotseat, count)
+            if (current.centerX >= box.left) {
+                if (!current.fromDock && count > LauncherLandscapeDock.capacity(hotseat)) return current.start
+                val row = LauncherLandscapeLayout.dockCenters(hotseat, count).withIndex().minBy { abs(it.value - current.centerY) }.index
+                return Plan(current.start.slots, LauncherRotationRules.dockRow(row, count))
+            }
+        }
+        val home = current.home ?: return current.start
+        if (current.fromDock && !home.free) return current.start
+        val page = home.page
+        val own = current.start.slots[current.index]
         val spot = (0..page.rows - own.spanY).flatMap { y -> (0..page.columns - own.spanX).map { x -> own.copy(x = x, y = y) } }
             .minByOrNull {
-                val place = page.place(current.index, it)
+                val place = page.place(current.item, it)
                 hypot(place.left + place.width / 2f - current.centerX, place.top + place.height / 2f - current.centerY)
-            } ?: return current.base
-        if (spot == own) return current.base
-        return LauncherRotationRules.moveSlot(current.base, current.index, spot.x, spot.y, page.columns, page.rows) ?: current.base
+            } ?: return current.start
+        if (spot == own) return Plan(current.start.slots, null)
+        return LauncherRotationRules.moveSlot(current.start.slots, current.index, spot.x, spot.y, page.columns, page.rows)
+            ?.let { Plan(it, null) } ?: current.start
     }
 
     /** 다른 항목을 새 자리로 부드럽게 옮김. */
-    private fun show(current: Drag, slots: List<Cell>) {
-        if (slots == current.slots) return
-        val before = current.page.views.map { it.left + it.translationX to it.top + it.translationY }
-        current.slots = slots
-        LauncherLandscapeLayout.relayout(current.content)
-        current.page.views.forEachIndexed { index, view ->
-            if (view === current.view) return@forEachIndexed
-            val x = before[index].first - view.left
-            val y = before[index].second - view.top
+    private fun show(current: Drag, plan: Plan) {
+        if (plan == current.plan) return
+        val moving = (current.home?.page?.views.orEmpty() + current.dockViews).filter { it !== current.view }
+        val before = moving.map { view -> restingCenter(view).let { it.first + view.translationX to it.second + view.translationY } }
+        val dockChanged = plan.dock != current.plan.dock
+        current.plan = plan
+        current.home?.let { LauncherLandscapeLayout.relayout(it.content) }
+        if (dockChanged) current.hotseat?.let(LauncherLandscapeLayout::arrangeDock)
+        moving.forEachIndexed { index, view ->
+            val center = restingCenter(view)
+            val x = before[index].first - center.first
+            val y = before[index].second - center.second
             if (abs(x) < 1f && abs(y) < 1f) return@forEachIndexed
             view.animate().cancel()
             view.translationX = x
@@ -219,23 +297,84 @@ internal object LauncherLandscapeDrag {
 
     private fun finish(current: Drag, keep: Boolean) {
         if (drag !== current) return
-        current.content.removeCallbacks(current.apply)
-        show(current, if (keep) current.wanted else current.base)
-        if (keep && current.slots != current.base) save(current)
+        current.view.removeCallbacks(current.apply)
+        show(current, if (keep) current.wanted else current.start)
         drag = null
-        val view = current.view
-        // 옮기는 동안 미뤄 둔 크기까지 맞춤.
-        LauncherLandscapeLayout.relayout(current.content)
-        val scale = LauncherLandscapeLayout.restingScale(view)
-        view.animate().cancel()
-        view.animate().translationX(0f).translationY(0f).scaleX(scale).scaleY(scale).setDuration(MOVE_MS).withEndAction { settle(current) }.start()
-        HookLog.i(TAG, "Landscape drag: ${if (keep) "dropped" else "cancelled"} at ${current.slots[current.index]} on page ${current.screen}")
+        val changed = keep && current.plan != current.start
+        val moved = changed && runCatching { commit(current) }
+            .onFailure { HookLog.w(TAG, "Landscape drag: could not be saved", it) }.getOrDefault(false)
+        HookLog.i(TAG, "Landscape drag: ${if (keep) "dropped" else "cancelled"}, " +
+            (current.plan.dock?.let { "dock $it" } ?: "home ${current.plan.slots.getOrNull(current.index)} page=${current.home?.screen}"))
+        if (moved) {
+            // 다른 곳으로 옮겨 붙인 항목은 새로 배치된 뒤에 자리를 알 수 있음.
+            afterLayout(current)
+        } else {
+            current.home?.let { LauncherLandscapeLayout.relayout(it.content) }
+            current.hotseat?.let(LauncherLandscapeLayout::arrangeDock)
+            settle(current)
+        }
     }
 
+    /** 놓은 자리를 저장함. 항목이 홈 화면과 하단 바 사이를 오갔으면 true. */
+    private fun commit(current: Drag): Boolean {
+        val home = current.home
+        val hotseat = current.hotseat
+        val dock = current.plan.dock
+        when {
+            !current.fromDock && dock == null -> save(requireNotNull(home), places(home, current.plan.slots))
+            !current.fromDock -> {
+                // 남는 항목은 지금 보이는 자리에 그대로 둠.
+                save(requireNotNull(home), places(home, current.plan.slots, without = current.view))
+                LauncherLandscapeDock.insert(current.launcher, requireNotNull(hotseat), current.view, current.dockViews, requireNotNull(dock))
+                return true
+            }
+            dock != null -> LauncherLandscapeDock.reorder(current.launcher, requireNotNull(hotseat),
+                current.dockViews.toMutableList().apply { add(dock, current.view) })
+            else -> {
+                val page = requireNotNull(home).page
+                val slot = current.plan.slots[current.index]
+                val cell = requireNotNull(LauncherRotationRules.portraitCell(page.items, slot, page.home.columns, page.home.rows))
+                save(home, places(home, current.plan.slots) +
+                    LauncherRotationRules.SavedSlot(requireNotNull(id(current.view)), cell.x, cell.y, slot.x, slot.y))
+                LauncherLandscapeDock.takeOut(current.launcher, requireNotNull(hotseat), current.view, current.dockViews, home.screen, cell.x, cell.y)
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun afterLayout(current: Drag) {
+        val view = current.view
+        val observer = view.rootView.viewTreeObserver
+        view.requestLayout()
+        observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            private var tries = 0
+            override fun onPreDraw(): Boolean {
+                if ((view.isLayoutRequested || view.width <= 0) && ++tries < 5) return true
+                val alive = view.rootView.viewTreeObserver
+                if (alive.isAlive) alive.removeOnPreDrawListener(this)
+                if (drag != null) return true
+                stick(current)
+                settle(current)
+                return true
+            }
+        })
+    }
+
+    /** 놓은 항목을 자리로 부드럽게 보내고 띄운 효과를 없앰. */
     private fun settle(current: Drag) {
+        val view = current.view
+        val scale = LauncherLandscapeLayout.restingScale(view)
+        view.animate().cancel()
+        view.animate().translationX(0f).translationY(0f).scaleX(scale).scaleY(scale).setDuration(MOVE_MS)
+            .withEndAction { lower(current) }.start()
+    }
+
+    private fun lower(current: Drag) {
         val view = current.view
         if (isDragging(view)) return
         view.translationZ = 0f
+        if (drag?.layer !== current.layer) current.layer?.translationZ = 0f
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             view.outlineSpotShadowColor = current.spotColor
             view.outlineAmbientShadowColor = current.ambientColor
@@ -243,11 +382,11 @@ internal object LauncherLandscapeDrag {
     }
 
     /** 세로로 돌아가거나 페이지가 바뀌면 옮기기를 바로 끝냄. */
-    fun cancel(content: ViewGroup) {
-        val current = drag?.takeIf { it.content === content } ?: return
-        current.content.removeCallbacks(current.apply)
+    fun cancel() {
+        val current = drag ?: return
+        current.view.removeCallbacks(current.apply)
         drag = null
-        for (view in current.page.views) {
+        for (view in current.home?.page?.views.orEmpty() + current.dockViews + current.view) {
             view.animate().cancel()
             view.translationX = 0f
             view.translationY = 0f
@@ -255,7 +394,8 @@ internal object LauncherLandscapeDrag {
         val scale = LauncherLandscapeLayout.restingScale(current.view)
         current.view.scaleX = scale
         current.view.scaleY = scale
-        settle(current)
+        lower(current)
+        current.hotseat?.let { it.post(it::requestLayout) }
         HookLog.i(TAG, "Landscape drag: stopped, the page changed")
     }
 }

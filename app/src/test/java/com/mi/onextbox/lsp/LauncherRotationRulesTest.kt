@@ -100,6 +100,28 @@ class LauncherRotationRulesTest {
     }
 
     @Test
+    fun dockIconsAreAsFarApartAsFromTheEnds() {
+        val four = LauncherRotationRules.dockSpacing(1156, icon, 4)
+        // The space at the ends stays as it was with four equal cells.
+        assertEquals((1156 / 4f - icon) / 2, four.gap, 0.01f)
+        assertEquals(four.gap, four.center(0) - icon / 2f, 0.01f)
+        assertEquals(four.gap, four.center(1) - four.center(0) - icon, 0.01f)
+        assertEquals(four.gap, four.length - four.center(3) - icon / 2f, 1f)
+        assertEquals(four.gap, LauncherRotationRules.dockSpacing(1156, icon, 2).gap, 0.01f)
+        val five = LauncherRotationRules.dockSpacing(1156, icon, 5)
+        assertTrue(five.length <= 1156 && five.gap > 0)
+    }
+
+    @Test
+    fun iconFromTheDockGetsAFreePortraitCell() {
+        val slot = Cell(5, 0, 1, 1)
+        assertEquals(slot, LauncherRotationRules.turn(requireNotNull(LauncherRotationRules.portraitCell(emptyList(), slot, 4, 6)), 4))
+        val taken = listOf(LauncherRotationRules.turnBack(slot, 4))
+        assertFalse(requireNotNull(LauncherRotationRules.portraitCell(taken, slot, 4, 6)) in taken)
+        assertNull(LauncherRotationRules.portraitCell((0 until 24).map { Cell(it % 4, it / 4, 1, 1) }, slot, 4, 6))
+    }
+
+    @Test
     fun movedIconPushesTheOthersToTheNearestFreeCell() {
         val slots = listOf(Cell(0, 0, 1, 1), Cell(1, 0, 1, 1), Cell(2, 0, 2, 2))
         val swapped = requireNotNull(LauncherRotationRules.moveSlot(slots, 0, 1, 0, 6, 4))
@@ -152,7 +174,8 @@ class LauncherRotationRulesTest {
     fun libraryCardsUseTwoRowsThatFit() {
         val cards = LauncherCategoryPageRules.landscapeCards(1272, 1272, statusBar, 56, 56)
         assertEquals(580, cards.cardWidth)
-        assertEquals(663, cards.cardWidth + cards.columnGap)
+        // Same distance sideways as downwards.
+        assertEquals(cards.rowPitch, cards.cardWidth + cards.columnGap)
         val scale = LauncherCategoryPageRules.landscapeCardScale(cards, 586)
         assertTrue("scale=$scale", scale in 0.9f..1f)
         val upper = LauncherCategoryPageRules.landscapeCardTop(cards, 1)

@@ -123,6 +123,22 @@ internal object LauncherRotationRules {
         return turned.copy(top = maxOf(turned.top, safeTop).coerceAtMost(lowest))
     }
 
+    /** 하단 바 안의 간격. [length] = 줄인 뒤 길이, [gap] = 아이콘 사이와 양 끝의 간격, [pitch] = 아이콘 한 개가 쓰는 길이. */
+    data class DockSpacing(val length: Int, val gap: Float, val pitch: Float) {
+        /** 위에서 [row] 번째 아이콘의 가운데. */
+        fun center(row: Int) = gap + (pitch - gap) / 2 + pitch * row
+    }
+
+    /**
+     * 세로 하단 바([length])는 아이콘 사이가 끝 여백의 두 배. 가로에서는 사이도 끝 여백과 같게 하고 그만큼 막대를 줄임.
+     * 아이콘이 4개보다 적어도 간격은 4개일 때와 같음.
+     */
+    fun dockSpacing(length: Int, icon: Int, count: Int): DockSpacing {
+        val items = count.coerceAtLeast(1)
+        val gap = ((length / maxOf(items, 4).toFloat() - icon) / 2).coerceAtLeast(0f)
+        return DockSpacing((items * icon + (items + 1) * gap).roundToInt().coerceAtMost(length), gap, icon + gap)
+    }
+
     /** 하단 바 안에서 세로의 [index] 번째(왼쪽부터) 아이콘이 가는 가로 줄. 맨 오른쪽이 맨 위. */
     fun dockRow(index: Int, count: Int) = count - 1 - index
 
@@ -139,6 +155,13 @@ internal object LauncherRotationRules {
         (0..rows - item.spanY).flatMap { y -> (0..columns - item.spanX).map { x -> item.copy(x = x, y = y) } }
             .filter { spot -> taken.none { overlaps(it, spot) } }
             .minByOrNull { (it.x - from.x) * (it.x - from.x) + (it.y - from.y) * (it.y - from.y) }
+
+    /** 아이콘 하나가 들어갈 빈칸. 없으면 null. */
+    fun freeCell(taken: List<Cell>, columns: Int, rows: Int): Cell? = nearestFree(Cell(0, 0, 1, 1), Cell(0, 0, 1, 1), taken, columns, rows)
+
+    /** 가로 칸 [slot] 에 놓은 아이콘이 세로에서 가질 칸: 같은 물리적 자리, 이미 있으면 가장 가까운 빈칸. */
+    fun portraitCell(items: List<Cell>, slot: Cell, columns: Int, rows: Int): Cell? =
+        nearestFree(Cell(0, 0, 1, 1), turnBack(slot, columns), items, columns, rows)
 
     /**
      * 기본 자리 [slots] 에 가로에서 옮겨 저장한 자리 [saved] (x, y, 없으면 null)를 입힘. [columns]×[rows] 는 가로 칸 수.

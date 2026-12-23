@@ -87,8 +87,9 @@ internal object LauncherCategoryPageRules {
         val card = ((shortSide - 2 * pagePadding) / 2).coerceAtLeast(1)
         val gap = px(22)
         val top = safeTop.coerceAtLeast(0)
+        // Cards are square inside their view, so equal pitches give equal gaps sideways and downwards (the view may overlap its neighbour).
         val pitch = ((height - top - px(36) + gap) / 2).coerceAtLeast(1)
-        return LandscapeCards(px(423) - folderGap / 2, top, px(56) - folderGap / 2, card, (px(663) - card).coerceAtLeast(0),
+        return LandscapeCards(px(423) - folderGap / 2, top, px(56) - folderGap / 2, card, pitch - card,
             pitch, gap, px(190))
     }
 
