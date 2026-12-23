@@ -16,6 +16,8 @@ class LauncherLandscapeHookContractTest {
         val installers = listOf(
             source("LauncherLandscapeLayout").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeFolders").substringAfter("fun install(loader").substringBefore("\n    }\n"),
+            source("LauncherLandscapeDrag").substringAfter("fun install(loader").substringBefore("\n    }\n"),
+            source("LauncherLandscapeSwipe").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherHomeRotation").substringAfter("fun install(loader").substringBefore("\n    }\n"),
         )
         for (text in installers) {
@@ -25,5 +27,19 @@ class LauncherLandscapeHookContractTest {
             }
         }
         assertTrue(source("LauncherLandscapeLayout").contains("launcherLandscape() && call.argOrNull(0)?.let(::isEditState)"))
+    }
+
+    /** 리노, 12-23: icons inside folders are laid out exactly like in portrait, on the home screen and in the library. */
+    @Test fun folderContentsAreNeverRearranged() {
+        for (name in listOf("LauncherLandscapeFolders", "LauncherCategoryPanel", "LauncherCategoryPageHooker", "LauncherRotationRules")) {
+            for (word in listOf("turnSlot", "turnCard", "turnPreview", "transX")) assertFalse("$name $word", source(name).contains(word))
+        }
+    }
+
+    /** Moving icons in landscape must never reach the launcher's own (portrait) positions. */
+    @Test fun landscapeDragKeepsThePortraitArrangement() {
+        val drag = source("LauncherLandscapeDrag")
+        for (word in listOf("cellX", "cellY", "ModelWriter", "setIntField", "setObjectField")) assertFalse(word, drag.contains(word))
+        assertTrue(source("LauncherLandscapeLayout").contains("\"canStartDrag\""))
     }
 }

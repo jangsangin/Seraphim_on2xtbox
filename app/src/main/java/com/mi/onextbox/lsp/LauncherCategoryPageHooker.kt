@@ -601,14 +601,6 @@ internal object LauncherCategoryPageHooker {
                     null
                 }
             }
-            optional("card icons") {
-                val icons = ModernReflect.findClass("com.android.launcher3.allapps.OplusCategoryIconContainer", loader)
-                install(icons.declaredMethods.single { it.name == "onLayout" }) { chain ->
-                    val result = chain.proceed()
-                    landscapeSession(chain.thisObject)?.turnCard(chain.thisObject as ViewGroup)
-                    result
-                }
-            }
             optional("card list") {
                 val grid = ModernReflect.findClass("androidx.recyclerview.widget.GridLayoutManager", loader)
                 val place = generateSequence<Class<*>>(grid) { it.superclass }.flatMap { it.declaredMethods.asSequence() }
@@ -1386,7 +1378,6 @@ internal object LauncherCategoryPageHooker {
         fun ownsLayoutManager(manager: Any?): Boolean = panel?.ownsLayoutManager(manager) == true
         fun landscapeCardTop(card: View, top: Int): Int? = panel?.landscapeCardTop(card, top)
         fun bindLandscapeCard(view: View) { panel?.bindLandscapeCard(view) }
-        fun turnCard(container: ViewGroup) { panel?.turnCard(container) }
         fun openLandscapeSearch() { panel?.openLandscapeSearch() }
         fun fixLandscapeSearchWidths(row: View) { panel?.fixLandscapeSearchWidths(row) }
         private val openedOrientation = activity.resources.configuration.orientation

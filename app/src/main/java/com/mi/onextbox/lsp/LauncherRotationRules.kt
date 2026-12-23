@@ -126,16 +126,77 @@ internal object LauncherRotationRules {
     /** 하단 바 안에서 세로의 [index] 번째(왼쪽부터) 아이콘이 가는 가로 줄. 맨 오른쪽이 맨 위. */
     fun dockRow(index: Int, count: Int) = count - 1 - index
 
-    /** 폴더 속 [index] 번째 작은 아이콘의 새 (줄, 칸). 정사각형 격자가 아니면 null (그대로 둠). */
-    fun turnSlot(index: Int, columns: Int, rows: Int): Pair<Int, Int>? {
-        if (columns <= 1 || columns != rows || index !in 0 until columns * rows) return null
-        return (columns - 1 - index % columns) to (index / columns)
+    // ── 가로에서 직접 옮긴 자리 ──
+
+    private fun fits(cell: Cell, columns: Int, rows: Int) =
+        cell.x >= 0 && cell.y >= 0 && cell.x + cell.spanX <= columns && cell.y + cell.spanY <= rows
+
+    fun overlaps(a: Cell, b: Cell) =
+        a.x < b.x + b.spanX && b.x < a.x + a.spanX && a.y < b.y + b.spanY && b.y < a.y + a.spanY
+
+    /** [item] 크기의 빈자리 중 [from] 에서 가장 가까운 곳. 같은 거리면 읽는 순서로 먼저인 곳. */
+    private fun nearestFree(item: Cell, from: Cell, taken: List<Cell>, columns: Int, rows: Int): Cell? =
+        (0..rows - item.spanY).flatMap { y -> (0..columns - item.spanX).map { x -> item.copy(x = x, y = y) } }
+            .filter { spot -> taken.none { overlaps(it, spot) } }
+            .minByOrNull { (it.x - from.x) * (it.x - from.x) + (it.y - from.y) * (it.y - from.y) }
+
+    /**
+     * 기본 자리 [slots] 에 가로에서 옮겨 저장한 자리 [saved] (x, y, 없으면 null)를 입힘. [columns]×[rows] 는 가로 칸 수.
+     * 저장된 자리가 우선이고, 나머지는 기본 자리가 비었으면 그대로, 아니면 가장 가까운 빈자리로 감. 다 못 놓으면 기본 자리.
+     */
+    fun withSaved(slots: List<Cell>, saved: List<Pair<Int, Int>?>, columns: Int, rows: Int): List<Cell> {
+        if (saved.all { it == null }) return slots
+        val result = arrayOfNulls<Cell>(slots.size)
+        val taken = ArrayList<Cell>()
+        fun put(index: Int, cell: Cell): Boolean {
+            if (!fits(cell, columns, rows) || taken.any { overlaps(it, cell) }) return false
+            result[index] = cell
+            return taken.add(cell)
+        }
+        slots.forEachIndexed { index, slot -> saved.getOrNull(index)?.let { put(index, slot.copy(x = it.first, y = it.second)) } }
+        val rest = slots.indices.filter { result[it] == null }.filterNot { put(it, slots[it]) }
+        for (index in rest.sortedByDescending { slots[it].spanX * slots[it].spanY }) {
+            put(index, nearestFree(slots[index], slots[index], taken, columns, rows) ?: return slots)
+        }
+        return result.map { it!! }
     }
 
-    /** 첫 아이콘을 2×2 로 크게 그리는 3×3 폴더: 표시 순서 → 원래 칸 번호. */
-    fun highlightSlot(index: Int): Int = when (index) {
-        0 -> 0
-        1 -> 2
-        else -> index + 3
+    /** [index] 항목을 (x, y) 로 옮긴 배치. 그 자리에 있던 항목은 가까운 빈자리로 비켜 줌. 비켜 줄 수 없으면 null. */
+    fun moveSlot(slots: List<Cell>, index: Int, x: Int, y: Int, columns: Int, rows: Int): List<Cell>? {
+        val moved = slots[index].copy(x = x, y = y)
+        if (!fits(moved, columns, rows)) return null
+        val result = slots.toMutableList().also { it[index] = moved }
+        val displaced = slots.indices.filter { it != index && overlaps(slots[it], moved) }
+        val taken = slots.indices.filter { it !in displaced && it != index }.mapTo(ArrayList()) { slots[it] }.also { it += moved }
+        for (other in displaced.sortedByDescending { slots[it].spanX * slots[it].spanY }) {
+            val spot = nearestFree(slots[other], slots[other], taken, columns, rows) ?: return null
+            result[other] = spot
+            taken += spot
+        }
+        return result
+    }
+
+    /** 가로에서 옮긴 항목 하나: 저장할 때의 세로 칸과 가로 칸. */
+    data class SavedSlot(val id: Int, val portraitX: Int, val portraitY: Int, val x: Int, val y: Int)
+
+    fun formatSlots(slots: List<SavedSlot>): String =
+        slots.joinToString(";") { "${it.id},${it.portraitX},${it.portraitY},${it.x},${it.y}" }
+
+    fun parseSlots(text: String): Map<Int, SavedSlot> = text.split(';').mapNotNull { part ->
+        val values = part.split(',').map { it.toIntOrNull() ?: return@mapNotNull null }
+        if (values.size != 5) null else SavedSlot(values[0], values[1], values[2], values[3], values[4])
+    }.associateBy { it.id }
+
+    /**
+     * 가로에서 연 폴더의 안쪽 높이. [rows] 줄이 다 보이게 하고 [available] 을 넘지 않음.
+     * [above] = 첫 줄 위 여백, [below] = 마지막 줄 아래 여백.
+     */
+    fun folderContent(rows: Int, cellHeight: Int, above: Int, below: Int, available: Int): Int =
+        (above + rows * cellHeight + below).coerceAtMost(available)
+
+    /** 연 폴더의 위쪽 자리: 가운데, 단 되도록 상태 표시줄 아래. */
+    fun folderTop(height: Int, screen: Int, safeTop: Int): Int {
+        val room = (screen - height).coerceAtLeast(0)
+        return maxOf(room / 2, minOf(safeTop, room))
     }
 }

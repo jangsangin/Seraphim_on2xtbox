@@ -3,6 +3,7 @@ package com.mi.onextbox.lsp
 import com.mi.onextbox.lsp.LauncherRotationRules.Box
 import com.mi.onextbox.lsp.LauncherRotationRules.Cell
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -99,17 +100,52 @@ class LauncherRotationRulesTest {
     }
 
     @Test
-    fun smallIconsTurnWithThePhone() {
-        // 세로 [0 1 / 2 3] → 가로 [1 3 / 0 2].
-        assertEquals(listOf(1 to 0, 0 to 0, 1 to 1, 0 to 1), (0..3).map { LauncherRotationRules.turnSlot(it, 2, 2) })
-        assertEquals(9, (0..8).map { requireNotNull(LauncherRotationRules.turnSlot(it, 3, 3)) }.toSet().size)
-        assertNull(LauncherRotationRules.turnSlot(0, 3, 2))
-        assertNull(LauncherRotationRules.turnSlot(9, 3, 3))
-        // 크게 그린 첫 아이콘(왼쪽 아래 2x2)과 나머지가 겹치지 않음.
-        val big = setOf(1 to 0, 1 to 1, 2 to 0, 2 to 1)
-        val rest = (1..5).map { requireNotNull(LauncherRotationRules.turnSlot(LauncherRotationRules.highlightSlot(it), 3, 3)) }
-        assertTrue(rest.none(big::contains))
-        assertEquals(5, rest.toSet().size)
+    fun movedIconPushesTheOthersToTheNearestFreeCell() {
+        val slots = listOf(Cell(0, 0, 1, 1), Cell(1, 0, 1, 1), Cell(2, 0, 2, 2))
+        val swapped = requireNotNull(LauncherRotationRules.moveSlot(slots, 0, 1, 0, 6, 4))
+        assertEquals(Cell(1, 0, 1, 1), swapped[0])
+        assertFalse(overlap(swapped))
+        val folder = requireNotNull(LauncherRotationRules.moveSlot(slots, 2, 0, 0, 6, 4))
+        assertEquals(Cell(0, 0, 2, 2), folder[2])
+        assertFalse(overlap(folder))
+        assertNull(LauncherRotationRules.moveSlot(slots, 2, 5, 0, 6, 4))
+        // A full page can still swap two icons.
+        val full = (0 until 24).map { Cell(it % 6, it / 6, 1, 1) }
+        val moved = requireNotNull(LauncherRotationRules.moveSlot(full, 0, 5, 3, 6, 4))
+        assertEquals(Cell(0, 0, 1, 1), moved[23])
+        assertFalse(overlap(moved))
+    }
+
+    @Test
+    fun savedPlacesWinAndTheRestFillsIn() {
+        val slots = listOf(Cell(0, 0, 1, 1), Cell(1, 0, 1, 1), Cell(2, 0, 2, 2))
+        assertEquals(slots, LauncherRotationRules.withSaved(slots, listOf(null, null, null), 6, 4))
+        val moved = LauncherRotationRules.withSaved(slots, listOf(1 to 0, null, null), 6, 4)
+        assertEquals(Cell(1, 0, 1, 1), moved[0])
+        assertFalse(overlap(moved))
+        // Outside the page: ignored.
+        assertEquals(slots, LauncherRotationRules.withSaved(slots, listOf(9 to 9, null, null), 6, 4))
+        // What was dropped comes back exactly.
+        val dropped = requireNotNull(LauncherRotationRules.moveSlot(slots, 2, 0, 0, 6, 4))
+        assertEquals(dropped, LauncherRotationRules.withSaved(slots, dropped.map { it.x to it.y }, 6, 4))
+    }
+
+    @Test
+    fun savedPlacesSurviveStorage() {
+        val saved = listOf(LauncherRotationRules.SavedSlot(7, 0, 5, 3, 2), LauncherRotationRules.SavedSlot(12, 1, 1, 0, 0))
+        assertEquals(saved, LauncherRotationRules.parseSlots(LauncherRotationRules.formatSlots(saved)).values.toList())
+        assertTrue(LauncherRotationRules.parseSlots("").isEmpty())
+        assertTrue(LauncherRotationRules.parseSlots("a,b;1,2").isEmpty())
+    }
+
+    @Test
+    fun openFolderShowsThreeRows() {
+        // 가로 화면 1272, 칸 높이 345 → 300, 이름 91, 위 여백 56.
+        val content = LauncherRotationRules.folderContent(3, 345 * 87 / 100, 56, 49, 1272 - 91)
+        assertEquals(56 + 3 * 300 + 49, content)
+        assertTrue(LauncherRotationRules.folderTop(content + 91, 1272, 100) >= 100)
+        assertTrue(LauncherRotationRules.folderTop(content + 91, 1272, 100) + content + 91 <= 1272)
+        assertEquals(0, LauncherRotationRules.folderTop(1400, 1272, 100))
     }
 
     @Test

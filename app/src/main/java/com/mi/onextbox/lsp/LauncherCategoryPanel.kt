@@ -39,6 +39,8 @@ internal class LauncherCategoryPanel(
     /** Fixed for the life of the panel: rotating closes this panel and opens a new one. */
     val landscape = LauncherLandscapeLayout.landscape(activity) && drawer.layoutDirection != View.LAYOUT_DIRECTION_RTL
     private var cards: LauncherCategoryPageRules.LandscapeCards? = null
+    /** How many more times the list may be moved to its start. */
+    private var pinStart = 0
     private var cardHeight = 0
     private var searchOpen: Boolean? = null
     private var buttonHidden = false
@@ -81,6 +83,7 @@ internal class LauncherCategoryPanel(
                 (insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0) != lastIme
             ) applyLayout()
             if (landscape) {
+                (ModernReflect.callMethod(apps, "getCategoryRecyclerView") as? ViewGroup)?.let(::pinLandscapeStart)
                 syncLandscapeSearch()
                 scaleLandscapeCards()
             }
@@ -516,6 +519,7 @@ internal class LauncherCategoryPanel(
         if (ModernReflect.callMethod(manager, "getOrientation") != 0) ModernReflect.callMethod(manager, "setOrientation", 0)
         if (cards == next) return
         cards = next
+        pinStart = 8
         HookLog.i("LauncherCategoryPage", "Landscape library: $next, page=${apps.width}x${apps.height}")
         recycler.requestLayout()
     }
@@ -566,17 +570,29 @@ internal class LauncherCategoryPanel(
         }
     }
 
-    /** Turn the four small icons with the phone: each keeps its physical place and stands upright. */
-    fun turnCard(container: ViewGroup) {
-        if (container.childCount < 4) return
-        val icons = (0 until 4).map(container::getChildAt)
-        val places = icons.map { Rect(it.left, it.top, it.right, it.bottom) }
-        if (places[1].top != places[0].top || places[2].top <= places[0].top) return
-        icons.forEachIndexed { index, icon ->
-            val (row, column) = LauncherRotationRules.turnSlot(index, 2, 2) ?: return
-            val place = places[row * 2 + column]
-            icon.layout(place.left, place.top, place.right, place.bottom)
+    /**
+     * The list was first laid out with the portrait padding, and RecyclerView keeps the first card where it was when the
+     * padding grows: the cards then start under the round button. Hold the list at its start until it is first dragged.
+     */
+    private fun pinLandscapeStart(recycler: ViewGroup) {
+        if (pinStart <= 0 || recycler.childCount == 0) return
+        if (ModernReflect.callMethod(recycler, "getScrollState") != 0) {
+            pinStart = 0
+            return
         }
+        if (!recycler.canScrollHorizontally(-1)) return
+        pinStart--
+        HookLog.i("LauncherCategoryPage", "Landscape library: moved to its start, first=${recycler.getChildAt(0).left}, padding=${recycler.paddingLeft}")
+        ModernReflect.callMethod(recycler, "scrollToPosition", 0)
+    }
+
+    /** How far the list has moved from its start, as far as it matters for the button (then the button is off screen). */
+    private fun landscapeScroll(): Int {
+        val recycler = ModernReflect.callMethod(apps, "getCategoryRecyclerView") as? ViewGroup ?: return 0
+        if (recycler.childCount == 0 || !recycler.canScrollHorizontally(-1)) return 0
+        val first = (0 until recycler.childCount).map(recycler::getChildAt)
+            .firstOrNull { ModernReflect.callMethod(recycler, "getChildAdapterPosition", it) == 0 } ?: return recycler.paddingLeft
+        return (recycler.paddingLeft - first.left).coerceIn(0, recycler.paddingLeft)
     }
 
     /** Only the round button stays (top left); the search bar appears centred while searching. */
@@ -597,7 +613,8 @@ internal class LauncherCategoryPanel(
         }
         val size = ModernReflect.callMethod(button, "getMainBtnWidth") as Int
         val rest = (cards?.buttonLeft ?: return) - (row.left + button.right - button.paddingRight - size)
-        val rowX = if (searching) 0f else rest.toFloat()
+        // The button belongs to the strip before the first card and moves away with it, so it never covers a card.
+        val rowX = if (searching) 0f else (rest - landscapeScroll()).toFloat()
         val barX = if (searching) 0f else -2f * row.width
         if (row.translationX != rowX) row.translationX = rowX
         if (bar.translationX != barX) bar.translationX = barX

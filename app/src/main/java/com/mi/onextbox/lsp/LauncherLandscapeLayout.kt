@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
  * - 칸 크기를 세로 때 값으로 바꿔 넣어 아이콘·폴더·위젯이 세로와 똑같은 크기로 측정되게 하고, 자리만 [LauncherRotationRules] 로 정함.
  * - 세로 화면의 물리적 자리를 그대로 쓰므로 세로에서 잰 값(칸 크기, 원점, 하단 바 자리)을 저장해 둠.
  * - 하단 바는 오른쪽 세로 한 줄. 홈 검색창과 페이지 표시(알약)는 숨김.
- * - 가로에서는 아이콘 옮기기와 편집 화면을 막음.
+ * - 가로에서는 편집 화면을 막고, 아이콘 옮기기는 순정 대신 [LauncherLandscapeDrag] 가 맡음 (세로 배치는 그대로).
  */
 internal object LauncherLandscapeLayout {
     private const val TAG = "ONextBox-Launcher"
@@ -82,6 +82,7 @@ internal object LauncherLandscapeLayout {
     private var updateDockerBounds: Method? = null
     private var searchAlpha: Method? = null
     private var insetsField: Field? = null
+    private val pinchClasses = Collections.synchronizedSet(HashSet<String>())
 
     fun enabled() = LspConfig.isLauncherFeatureEnabledXposed(LauncherFeature.HomeRotation)
 
@@ -167,7 +168,7 @@ internal object LauncherLandscapeLayout {
                 })
             }
 
-            // 가로에서는 옮기기·편집 막기
+            // 가로에서는 순정 옮기기·편집 막기 (순정은 옮긴 칸을 세로 배치에 저장함)
             ModernReflect.findClassIfExists("com.android.launcher3.touch.ItemLongClickListener", loader)?.let { type ->
                 hook(type, "canStartDrag", after = { call ->
                     if ((call.argOrNull(0) as? Activity)?.let(::landscape) == true) call.result = false
@@ -178,9 +179,18 @@ internal object LauncherLandscapeLayout {
                     if (launcherLandscape() && call.argOrNull(0)?.let(::isEditState) == true) {
                         logOnce("edit", "Landscape layout: home editing is blocked in landscape")
                         call.result = null
+                        showStatusBar()
                     }
                 })
             }
+            hook(ModernReflect.findClass("com.android.launcher3.OplusDragLayer", loader), "recreateControllers", after = { call ->
+                call.thisObject?.let { layer -> runCatching { blockPinch(layer) }
+                    .onFailure { HookLog.w(TAG, "Landscape layout: pinch could not be blocked", it) } }
+            })
+            runCatching { count += LauncherLandscapeDrag.install(loader) }
+                .onFailure { HookLog.w(TAG, "Landscape drag: hooks failed; icons cannot be moved in landscape", it) }
+            runCatching { count += LauncherLandscapeSwipe.install(loader) }
+                .onFailure { HookLog.w(TAG, "Landscape swipe: hooks failed; swipe up stays off in landscape", it) }
             installedFor = loader
             HookLog.i(TAG, "Landscape layout: hooks ok ($count)")
             runCatching { LauncherLandscapeFolders.install(loader) }
@@ -199,6 +209,7 @@ internal object LauncherLandscapeLayout {
 
     fun attach(launcher: Activity) {
         if (launcherRef?.get() !== launcher) launcherRef = WeakReference(launcher)
+        if (landscape(launcher) && !launcher.isInMultiWindowMode && launcher.window?.peekDecorView() != null) showStatusBar()
     }
 
     // ── 세로에서 잰 값 ──
@@ -217,10 +228,12 @@ internal object LauncherLandscapeLayout {
     }
 
     /** 저장된 값이 없거나 화면이 다르면 실제 화면 사진에서 잰 비율로 추정함. */
-    private fun portraitFor(view: View, columns: Int = 4, rows: Int = 6): Portrait {
-        val (short, long) = screen(view)
+    private fun portraitFor(view: View, columns: Int = 4, rows: Int = 6) = portraitFor(view.context, columns, rows)
+
+    private fun portraitFor(context: Context, columns: Int = 4, rows: Int = 6): Portrait {
+        val (short, long) = screen(context)
         portrait?.takeIf { it.home.shortSide == short && it.longSide == long }?.let { return it }
-        val saved = prefs(view.context).getString("portrait", null)?.split(',')?.mapNotNull { it.toIntOrNull() }
+        val saved = prefs(context).getString("portrait", null)?.split(',')?.mapNotNull { it.toIntOrNull() }
         if (saved?.size == 12 && saved[0] == short && saved[7] == long) {
             return Portrait(
                 LauncherRotationRules.Home(saved[0], saved[1], saved[2], saved[3], saved[4], saved[5], saved[6]),
@@ -237,15 +250,36 @@ internal object LauncherLandscapeLayout {
     }
 
     /** 화면 전체의 (짧은 변, 긴 변). */
-    private fun screen(view: View): Pair<Int, Int> {
+    private fun screen(view: View) = screen(view.context)
+
+    private fun screen(context: Context): Pair<Int, Int> {
         val (width, height) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bounds = view.context.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
+            val bounds = context.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
             bounds.width() to bounds.height()
         } else {
-            val metrics = view.resources.displayMetrics
+            val metrics = context.resources.displayMetrics
             metrics.widthPixels to metrics.heightPixels
         }
         return minOf(width, height) to maxOf(width, height)
+    }
+
+    /** 세로 홈 화면의 칸. 뷰가 없는 계산(프로필, 폴더)에서 사용. 분할 화면에서는 null. */
+    fun portraitHome(): LauncherRotationRules.Home? {
+        val launcher = launcherRef?.get() ?: return null
+        return if (launcher.isInMultiWindowMode) null else portraitFor(launcher).home
+    }
+
+    /** 지금 화면 방향 (0–3). */
+    fun rotation(): Int {
+        val launcher = launcherRef?.get() ?: return 0
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) launcher.display?.rotation ?: 0
+        else @Suppress("DEPRECATION") launcher.windowManager.defaultDisplay.rotation
+    }
+
+    /** 가로 창이 화면 전체인지. */
+    fun isWholeScreen(width: Int, height: Int): Boolean {
+        val (short, long) = screen(launcherRef?.get() ?: return false)
+        return width == long && height == short
     }
 
     /** 창의 왼쪽 위 (노치 옆으로 창이 밀린 경우 대비). */
@@ -340,29 +374,29 @@ internal object LauncherLandscapeLayout {
         // 순정은 세로 폭(칸 x 열 수)만큼만 가운데에 둠 → 페이지 전체로 넓혀야 터치와 그림이 잘리지 않음.
         if (content.left != 0 || content.top != 0 || content.right != width || content.bottom != height) {
             content.layout(0, 0, width, height)
-        } else if (placeChildren(content)) {
-            for (index in 0 until content.childCount) {
-                val child = content.getChildAt(index)
-                val lp = child.layoutParams ?: continue
-                if (lp.javaClass.name != LAYOUT_PARAMS || child.visibility == View.GONE) continue
-                val x = lpX.getInt(lp)
-                val y = lpY.getInt(lp)
-                if (child.left != x || child.top != y) child.layout(x, y, x + child.width, y + child.height)
-            }
-        }
+        } else relayout(content)
     }
 
-    /** 가로 자리를 각 항목의 x, y 에 써 넣음. 바로 뒤에 순정 배치가 그 값으로 놓음. */
-    private fun placeChildren(content: ViewGroup?): Boolean {
-        val cellLayout = content?.parent as? ViewGroup ?: return false
-        if (!isWorkspacePage(cellLayout)) return false
-        // 기능을 끈 뒤에도 줄여 둔 위젯과 돌려 둔 폴더는 원래대로 돌려놓음.
-        if (!landscape(content)) {
-            restoreScales(content)
-            LauncherLandscapeFolders.refresh(content, folderIconClass)
-            return false
-        }
-        val origin = pageOrigin(cellLayout) ?: return false
+    /** 가로 한 페이지의 배치 계산에 쓰는 값. [slots] 는 가로 칸, 나머지는 세로에서 온 크기. */
+    class Page(
+        val home: LauncherRotationRules.Home, val views: List<View>, val items: List<LauncherRotationRules.Cell>,
+        val slots: List<LauncherRotationRules.Cell>, val content: Int, val icon: Int, val top: Int, val margin: Int,
+        /** 항목 묶음(ShortcutAndWidgetContainer)의 화면 왼쪽 위. */
+        val originX: Int, val originY: Int, val fits: Boolean, val skipped: Int,
+    ) {
+        /** 가로 칸 수: 세로의 줄과 열이 서로 바뀜. */
+        val columns get() = home.rows
+        val rows get() = home.columns
+
+        fun place(index: Int, slot: LauncherRotationRules.Cell = slots[index]) =
+            LauncherRotationRules.place(home, items[index], slot, content, icon, top, margin)
+    }
+
+    /** 이 항목 묶음이 가로로 놓인 홈 페이지면 그 배치, 아니면 null. */
+    fun page(content: ViewGroup): Page? {
+        val cellLayout = content.parent as? ViewGroup ?: return null
+        if (!landscape(content) || !isWorkspacePage(cellLayout)) return null
+        val origin = pageOrigin(cellLayout) ?: return null
         val columns = countX.getInt(content).coerceAtLeast(1)
         val rows = countY.getInt(content).coerceAtLeast(1)
         val saved = portraitFor(content, columns, rows).home
@@ -378,31 +412,99 @@ internal object LauncherLandscapeLayout {
             cell.x >= 0 && cell.y >= 0 && cell.x + cell.spanX <= columns && cell.y + cell.spanY <= rows
         }
         val items = inGrid.map { cells[it] }
+        val shown = inGrid.map { views[it] }
         val arranged = LauncherRotationRules.arrange(items, columns, rows)
         val slots = arranged ?: items.map { LauncherRotationRules.turn(it, columns) }
         val contentSize = (contentHeight?.invoke(content) as? Int)?.takeIf { it > 0 } ?: home.cellHeight
-        val icon = iconSize(content) ?: (home.cellWidth * 196 / 290)
-        val top = safeTop(content)
-        val margin = margin(content)
-        inGrid.forEachIndexed { index, viewIndex ->
-            val view = views[viewIndex]
-            val lp = view.layoutParams
-            val place = LauncherRotationRules.place(home, items[index], slots[index], contentSize, icon, top, margin)
-            lpX.setInt(lp, place.left - origin[0] - content.left)
-            lpY.setInt(lp, place.top - origin[1] - content.top)
-            applyScale(view, place.scale)
+        val icon = iconSize(content) ?: (home.cellWidth * 2 / 3)
+        return Page(home, shown, items, LauncherLandscapeDrag.ownSlots(content, shown, items, slots, rows, columns),
+            contentSize, icon, safeTop(content), margin(content), origin[0] + content.left, origin[1] + content.top,
+            arranged != null, views.size - shown.size)
+    }
+
+    /** 가로 자리를 각 항목의 x, y 에 써 넣음. 바로 뒤에 순정 배치가 그 값으로 놓음. */
+    private fun placeChildren(content: ViewGroup?): Boolean {
+        val cellLayout = content?.parent as? ViewGroup ?: return false
+        if (!isWorkspacePage(cellLayout)) return false
+        // 기능을 끈 뒤에도 줄여 둔 위젯과 가로 폴더는 원래대로 돌려놓음.
+        if (!landscape(content)) {
+            LauncherLandscapeDrag.cancel(content)
+            restoreScales(content)
+            LauncherLandscapeFolders.refresh(content, folderIconClass)
+            return false
         }
-        logOnce("page:${items.hashCode()}:$top:${origin[0]},${origin[1]}",
-            "Landscape layout: page ${cellLayout.width}x${cellLayout.height} at ${origin[0]},${origin[1]}, $home, content=$contentSize icon=$icon " +
-                "statusBar=$top, items ${items.size}/${views.size}, " +
-                (if (arranged == null) "does not fit at full size: turned in place, widgets shrunk; " else "") +
-                views.indices.joinToString(" ") { i ->
-                    val slot = inGrid.indexOf(i)
-                    "${views[i].javaClass.simpleName}(${cells[i].x},${cells[i].y},${cells[i].spanX}x${cells[i].spanY})" +
-                        if (slot < 0) "=skipped" else "=${slots[slot].x},${slots[slot].y}@${scales[views[i]] ?: 1f}"
+        val page = page(content) ?: return false
+        page.views.forEachIndexed { index, view ->
+            val lp = view.layoutParams
+            val place = page.place(index)
+            lpX.setInt(lp, place.left - page.originX)
+            lpY.setInt(lp, place.top - page.originY)
+            if (!LauncherLandscapeDrag.isDragging(view)) applyScale(view, place.scale)
+        }
+        logOnce("page:${page.items.hashCode()}:${page.slots.hashCode()}:${page.top}:${page.originX},${page.originY}",
+            "Landscape layout: page ${cellLayout.width}x${cellLayout.height} at ${page.originX},${page.originY}, ${page.home}, " +
+                "content=${page.content} icon=${page.icon} statusBar=${page.top}, items ${page.views.size}, skipped ${page.skipped}, " +
+                (if (page.fits) "" else "does not fit at full size: turned in place, widgets shrunk; ") +
+                page.views.indices.joinToString(" ") { i ->
+                    val cell = page.items[i]
+                    "${page.views[i].javaClass.simpleName}(${cell.x},${cell.y},${cell.spanX}x${cell.spanY})" +
+                        "=${page.slots[i].x},${page.slots[i].y}@${scales[page.views[i]] ?: 1f}"
                 })
         LauncherLandscapeFolders.refresh(content, folderIconClass)
         return true
+    }
+
+    /** 자리만 바뀐 페이지를 바로 다시 놓음 (측정 없이). */
+    fun relayout(content: ViewGroup) {
+        if (!placeChildren(content)) return
+        for (index in 0 until content.childCount) {
+            val child = content.getChildAt(index)
+            val lp = child.layoutParams ?: continue
+            if (lp.javaClass.name != LAYOUT_PARAMS || child.visibility == View.GONE) continue
+            val x = lpX.getInt(lp)
+            val y = lpY.getInt(lp)
+            if (child.left != x || child.top != y) child.layout(x, y, x + child.width, y + child.height)
+        }
+    }
+
+    /** [view] 를 담은 홈 페이지의 (항목 묶음, 그 안의 항목). 하단 바, 폴더 속, 앱 목록이면 null. */
+    fun homeItem(view: View): Pair<ViewGroup, View>? {
+        var item = view
+        while (true) {
+            val parent = item.parent as? ViewGroup ?: return null
+            if (parent.javaClass.name == CONTAINER) return if (isWorkspacePage(parent.parent)) parent to item else null
+            item = parent
+        }
+    }
+
+    fun restingScale(view: View): Float = scales[view] ?: 1f
+
+    /** 순정은 편집 화면으로 갈 때 상태 표시줄을 먼저 숨김. 편집을 막았으면 다시 보여야 함. */
+    private fun showStatusBar() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val window = launcherRef?.get()?.window ?: return
+        val show = Runnable { if (launcherLandscape()) window.insetsController?.show(WindowInsets.Type.statusBars()) }
+        window.decorView.post(show)
+        window.decorView.postDelayed(show, 300)
+    }
+
+    /**
+     * 두 손가락으로 오므려 편집 화면으로 가는 순정 동작은 상태 표시줄을 숨기고 홈 화면을 줄여 놓으므로 가로에서는 막음.
+     * 이름이 바뀌는 클래스라 런처가 만든 뒤에 모양으로 찾음.
+     */
+    private fun blockPinch(dragLayer: Any) {
+        val controllers = ModernReflect.getObjectField(dragLayer, "mControllers") as? Array<*> ?: return
+        for (controller in controllers) {
+            val type = controller?.javaClass ?: continue
+            if (type.interfaces.none { it.name == "com.android.launcher3.statemanager.StateManager\$StateListener" } ||
+                type.declaredFields.none { it.type.name == "com.android.launcher3.OplusWorkspace" }) continue
+            if (!pinchClasses.add(type.name)) continue
+            val handles = ModernHookBridge.hookAllMethods(type, "onControllerInterceptTouchEvent", HookInterceptor(before = { call ->
+                val event = call.argOrNull(0) as? android.view.MotionEvent
+                if (event != null && event.pointerCount >= 2 && launcherLandscape()) call.result = false
+            }))
+            HookLog.i(TAG, "Landscape layout: pinch blocked in landscape (${handles.size})")
+        }
     }
 
     private fun iconSize(view: View): Int? = runCatching {
