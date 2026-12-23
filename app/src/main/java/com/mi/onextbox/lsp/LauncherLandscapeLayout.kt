@@ -173,12 +173,9 @@ internal object LauncherLandscapeLayout {
                     if ((call.argOrNull(0) as? Activity)?.let(::landscape) == true) call.result = false
                 })
             }
-            val editState = runCatching {
-                ModernReflect.findClass(LAUNCHER_STATE, loader).getField("TOGGLE_BAR").get(null)
-            }.getOrNull()
             ModernReflect.findClassIfExists("com.android.launcher3.statemanager.StateManager", loader)?.let { type ->
                 hook(type, "goToState", before = { call ->
-                    if (editState != null && call.argOrNull(0) === editState && launcherLandscape()) {
+                    if (launcherLandscape() && call.argOrNull(0)?.let(::isEditState) == true) {
                         logOnce("edit", "Landscape layout: home editing is blocked in landscape")
                         call.result = null
                     }
@@ -189,6 +186,15 @@ internal object LauncherLandscapeLayout {
             runCatching { LauncherLandscapeFolders.install(loader) }
                 .onFailure { HookLog.w(TAG, "Landscape folders: hooks failed; stock folders kept", it) }
         }.onFailure { HookLog.w(TAG, "Landscape layout: hooks failed; stock layout kept", it) }
+    }
+
+    /**
+     * 편집 화면 상태인지. LauncherState 는 런처가 켜진 뒤에만 읽어야 함: 후킹을 설치할 때 정적 필드를 읽으면
+     * 런처 초기화보다 먼저 클래스가 초기화되어 런처가 시작하자마자 종료됨 (12-23 로그, ILauncherUtilProvider not set).
+     */
+    private fun isEditState(state: Any): Boolean {
+        val type = generateSequence<Class<*>>(state.javaClass) { it.superclass }.firstOrNull { it.name == LAUNCHER_STATE } ?: return false
+        return runCatching { type.getField("TOGGLE_BAR").get(null) }.getOrNull() === state
     }
 
     fun attach(launcher: Activity) {

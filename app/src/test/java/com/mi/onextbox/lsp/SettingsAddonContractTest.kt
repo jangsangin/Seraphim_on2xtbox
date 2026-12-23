@@ -119,4 +119,14 @@ class SettingsAddonContractTest {
         // Timing stays visible in the LSPosed log.
         assertTrue(host.contains("HookLog.i(TAG, \"Add-on main prefetched"))
     }
+
+    /** A launcher switch added to the app must reach the add-on too: 12-23 the home rotation switch was missing there. */
+    @Test fun everyLauncherFeatureGroupIsOnAnAddonPage() {
+        val groups = Regex("""LauncherFeatureRows\(LauncherFeatureItems\.(\w+)""")
+            .findAll(source("ui/screens/DesktopFeaturesPage") + source("ui/screens/LauncherFeatureRows")).map { it.groupValues[1] }.toSet()
+        assertTrue("layout" in groups && "dock" in groups)
+        val pages = source("lsp/SettingsAddonPages")
+        (groups - "badges").forEach { assertTrue(it, pages.contains("launcherFeatures(context, LauncherFeatureItems.$it)")) }
+        assertTrue(pages.contains("rows += badges(context)"))
+    }
 }
