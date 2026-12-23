@@ -1,6 +1,7 @@
 package com.mi.onextbox.lsp
 
 import com.mi.onextbox.lsp.LauncherCategoryPageRules.Direction
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -19,6 +20,15 @@ class LauncherCategoryPageRulesTest {
             }
             assertFalse(LauncherCategoryPageRules.shouldBindApps(enabled, false, false))
         }
+    }
+
+    @Test fun `keyboard offsets are cleared for every launcher parameter order`() {
+        // 17.6.5: imeVisible, searchY, applyNow, listY
+        assertArrayEquals(arrayOf<Any?>(true, 0f, false, 0f),
+            LauncherCategoryPageRules.withoutTranslation(listOf(true, -820f, false, -410f)))
+        // Earlier launchers: offsets first
+        assertArrayEquals(arrayOf<Any?>(0f, 0f, true, false),
+            LauncherCategoryPageRules.withoutTranslation(listOf(-820f, -410f, true, false)))
     }
 
     @Test fun `completed entry and cancelled exit both retain the category page`() {

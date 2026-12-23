@@ -48,6 +48,10 @@ internal object LauncherCategoryPageRules {
     fun searchRowWidth(parentWidth: Int, folderGap: Int): Int =
         (parentWidth.coerceAtLeast(0) - folderGap.coerceIn(0, parentWidth.coerceAtLeast(0))).coerceAtLeast(0)
 
+    // Search box and result list offsets are the only floats passed to the native keyboard callback.
+    fun withoutTranslation(args: List<Any?>): Array<Any?> =
+        Array(args.size) { index -> if (args[index] is Float) 0f else args[index] }
+
     fun contentPadding(contentTop: Int, viewportTop: Int): Int =
         (contentTop.coerceAtLeast(0) - viewportTop.coerceAtLeast(0)).coerceAtLeast(0)
 

@@ -510,7 +510,7 @@ internal object LauncherCategoryPageHooker {
             install(searchBase.declaredMethods.single { it.name == "onSearchResult" }) { chain ->
                 if (!isActivePanelView(chain.thisObject)) return@install chain.proceed()
                 val result = api.panelModeScope.withDrawer { chain.proceed() }
-                val matched = (chain.getArg(0) as? List<*>)?.size ?: 0
+                val matched = chain.args.firstNotNullOfOrNull { it as? List<*> }?.size ?: 0
                 HookLog.d(TAG, "Category search results: matches=$matched")
                 result
             }
@@ -530,9 +530,9 @@ internal object LauncherCategoryPageHooker {
             }
             install(imeCallback.declaredMethods.single { it.name == "updateTranslateY" }) { chain ->
                 if (!isPanelIme(chain.thisObject)) return@install chain.proceed()
-                api.panelModeScope.withDrawer {
-                    chain.proceed(arrayOf(0f, 0f, chain.getArg(2), chain.getArg(3)))
-                }
+                // Launcher updates reorder these parameters, so clear the offsets by type instead of position.
+                val args = LauncherCategoryPageRules.withoutTranslation(chain.args)
+                api.panelModeScope.withDrawer { chain.proceed(args) }
             }
             install(imeCallback.declaredMethods.single { it.name == "startSearchViewAndRecyclerViewAnim" }) { chain ->
                 if (!isPanelIme(chain.thisObject)) return@install chain.proceed()
