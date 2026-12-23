@@ -1,0 +1,544 @@
+package com.mi.onextbox.lsp
+
+import android.app.Activity
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.os.Build
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import com.mi.onextbox.lsp.LspConfig.LauncherFeature
+import com.mi.onextbox.lsp.compat.HookCall
+import com.mi.onextbox.lsp.compat.HookInterceptor
+import com.mi.onextbox.lsp.compat.ModernHookBridge
+import com.mi.onextbox.lsp.compat.ModernReflect
+import java.lang.ref.WeakReference
+import java.lang.reflect.Field
+import java.lang.reflect.Method
+import java.util.Collections
+import java.util.WeakHashMap
+import kotlin.math.roundToInt
+
+/**
+ * 홈 화면 가로 배치 (홈 화면 회전이 켜져 있고 가로일 때만).
+ *
+ * 저장된 칸 위치(cellX/cellY)와 데이터베이스는 건드리지 않고, 화면에 보이는 자리만 정함 → 세로로 돌아오면 순정 그대로.
+ * - 칸 크기를 세로 때 값으로 바꿔 넣어 아이콘·폴더·위젯이 세로와 똑같은 크기로 측정되게 하고, 자리만 [LauncherRotationRules] 로 정함.
+ * - 세로 화면의 물리적 자리를 그대로 쓰므로 세로에서 잰 값(칸 크기, 원점, 하단 바 자리)을 저장해 둠.
+ * - 하단 바는 오른쪽 세로 한 줄. 홈 검색창과 페이지 표시(알약)는 숨김.
+ * - 가로에서는 아이콘 옮기기와 편집 화면을 막음.
+ */
+internal object LauncherLandscapeLayout {
+    private const val TAG = "ONextBox-Launcher"
+    private const val PREFS = "onextbox_home_rotation"
+    private const val CONTAINER = "com.android.launcher3.ShortcutAndWidgetContainer"
+    private const val LAYOUT_PARAMS = "com.android.launcher3.celllayout.CellLayoutLayoutParams"
+    private const val WORKSPACE = "com.android.launcher3.Workspace"
+    private const val HOTSEAT = "com.android.launcher3.OplusHotseat"
+    private const val CELL_LAYOUT = "com.android.launcher3.CellLayout"
+    private const val OPLUS_CELL_LAYOUT = "com.android.launcher3.OplusCellLayout"
+    private const val DRAG_LAYER = "com.android.launcher3.views.BaseDragLayer"
+    private const val BOTTOM_SEARCH = "com.android.launcher.bottomsearch.BottomSearchBoxContainerView"
+    private const val FOLDER_ICON = "com.android.launcher3.folder.FlexibleFolderIcon"
+    private const val LAUNCHER_STATE = "com.android.launcher3.LauncherState"
+    private val AREA_WIDGETS = listOf(
+        "com.android.launcher3.widget.NavigableAppWidgetHostView",
+        "com.android.launcher3.card.LauncherCardView",
+        "com.android.launcher3.card.EngineCardView",
+        "com.android.launcher3.stack.view.StackGroupView",
+        "com.android.launcher3.inspirationclock.InspirationClock",
+    )
+
+    /** 세로에서 잰 값. 화면 좌표. dock 은 [왼쪽, 위, 너비, 높이]. */
+    private data class Portrait(val home: LauncherRotationRules.Home, val longSide: Int, val dock: LauncherRotationRules.Box)
+
+    private val loggedKeys = Collections.synchronizedSet(HashSet<String>())
+    /** 비율을 줄여 그린 항목. 세로로 돌아오면 1 로 되돌림. */
+    private val scales = Collections.synchronizedMap(WeakHashMap<View, Float>())
+    private val savedPadding = Collections.synchronizedMap(WeakHashMap<View, IntArray>())
+    private val searchViews = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
+    private val hiddenSearch = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
+    @Volatile private var installedFor: ClassLoader? = null
+    @Volatile private var portrait: Portrait? = null
+    @Volatile private var launcherRef: WeakReference<Activity>? = null
+
+    private lateinit var cellX: Field
+    private lateinit var cellY: Field
+    private lateinit var spanX: Field
+    private lateinit var spanY: Field
+    private lateinit var lpX: Field
+    private lateinit var lpY: Field
+    private lateinit var countX: Field
+    private lateinit var countY: Field
+    private lateinit var cellWidth: Field
+    private lateinit var cellHeight: Field
+    private var workspaceClass: Class<*>? = null
+    private var hotseatClass: Class<*>? = null
+    private var folderIconClass: Class<*>? = null
+    private var setCell: Method? = null
+    private var setMeasured: Method? = null
+    private var contentHeight: Method? = null
+    private var updateDockerBounds: Method? = null
+    private var searchAlpha: Method? = null
+    private var insetsField: Field? = null
+
+    fun enabled() = LspConfig.isLauncherFeatureEnabledXposed(LauncherFeature.HomeRotation)
+
+    fun landscape(context: Context): Boolean =
+        enabled() && context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    fun landscape(view: View): Boolean =
+        enabled() && view.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    /** 지금 런처가 가로인지 (뷰가 없는 계산에서 사용). */
+    fun launcherLandscape(): Boolean = launcherRef?.get()?.let(::landscape) == true
+
+    private fun isWorkspacePage(cellLayout: Any?): Boolean =
+        cellLayout is View && workspaceClass?.isInstance(cellLayout.parent) == true
+
+    @Synchronized
+    fun install(loader: ClassLoader) {
+        if (installedFor === loader) return
+        runCatching {
+            val lp = ModernReflect.findClass(LAYOUT_PARAMS, loader)
+            cellX = lp.getField("cellX"); cellY = lp.getField("cellY")
+            spanX = lp.getField("cellHSpan"); spanY = lp.getField("cellVSpan")
+            lpX = lp.getField("x"); lpY = lp.getField("y")
+            val workspace = ModernReflect.findClass(WORKSPACE, loader).also { workspaceClass = it }
+            val hotseat = ModernReflect.findClass(HOTSEAT, loader).also { hotseatClass = it }
+            val container = ModernReflect.findClass(CONTAINER, loader)
+            val cellLayout = ModernReflect.findClass(CELL_LAYOUT, loader)
+            val oplusCellLayout = ModernReflect.findClass(OPLUS_CELL_LAYOUT, loader)
+            folderIconClass = ModernReflect.findClassIfExists(FOLDER_ICON, loader)
+            fun Class<*>.member(name: String) = getDeclaredField(name).apply { isAccessible = true }
+            countX = container.member("mCountX"); countY = container.member("mCountY")
+            cellWidth = container.member("mCellWidth"); cellHeight = container.member("mCellHeight")
+            contentHeight = container.getDeclaredMethod("getCellContentHeight").apply { isAccessible = true }
+            val int = Int::class.javaPrimitiveType
+            setCell = oplusCellLayout.getDeclaredMethod("setCellDimensionsInner", int, int).apply { isAccessible = true }
+            setMeasured = View::class.java.getDeclaredMethod("setMeasuredDimension", int, int).apply { isAccessible = true }
+            insetsField = generateSequence<Class<*>>(workspace) { it.superclass }
+                .firstNotNullOfOrNull { type -> runCatching { type.member("mInsets") }.getOrNull() }
+            updateDockerBounds = runCatching {
+                hotseat.getDeclaredMethod("updateDockerBackgroundBounds").apply { isAccessible = true }
+            }.getOrNull()
+            var count = 0
+            fun hook(type: Class<*>, name: String, before: ((HookCall) -> Unit)? = null, after: ((HookCall) -> Unit)? = null) {
+                val handles = ModernHookBridge.hookAllMethods(type, name, HookInterceptor(before, after))
+                if (handles.isEmpty()) HookLog.w(TAG, "Landscape layout: ${type.simpleName}.$name not found")
+                count += handles.size
+            }
+
+            // 홈 페이지
+            hook(oplusCellLayout, "setCellDimensionsInner", before = { usePortraitCell(it) })
+            hook(cellLayout, "onMeasure", before = { ensurePortraitCell(it.thisObject as? ViewGroup) })
+            hook(cellLayout, "onLayout", after = { afterPageLayout(it.thisObject as? ViewGroup) })
+            hook(container, "onLayout", before = { placeChildren(it.thisObject as? ViewGroup) })
+            hook(workspace, "setInsets", after = { padWorkspace(it.thisObject as? View) })
+            for (name in AREA_WIDGETS) {
+                val type = ModernReflect.findClassIfExists(name, loader) ?: continue
+                count += ModernHookBridge.hookAllMethods(type, "setScaleToFit", HookInterceptor(before = { call ->
+                    val scale = (call.thisObject as? View)?.let { scales[it] }
+                    if (scale != null && call.argCount == 1) call[0] = scale
+                })).size
+            }
+
+            // 하단 바
+            hook(hotseat, "onMeasure", before = { prepareHotseat(it.thisObject as? ViewGroup) },
+                after = { measureHotseat(it.thisObject as? ViewGroup) })
+            hook(hotseat, "onLayout", after = { layoutHotseat(it.thisObject as? ViewGroup) })
+            hook(ModernReflect.findClass(DRAG_LAYER, loader), "onLayout", after = { layoutDragLayer(it.thisObject as? ViewGroup) })
+
+            // 홈 검색창: 가로에서는 투명 + 터치 무시
+            ModernReflect.findClassIfExists(BOTTOM_SEARCH, loader)?.let { search ->
+                searchAlpha = runCatching {
+                    search.getDeclaredMethod("setAlphaInner", Float::class.javaPrimitiveType).apply { isAccessible = true }
+                }.getOrNull()
+                hook(search, "setAlphaInner", before = { call ->
+                    val view = call.thisObject as? View
+                    if (view != null) {
+                        searchViews[view] = true
+                        if (landscape(view)) call[0] = 0f
+                    }
+                })
+                hook(search, "dispatchTouchEvent", before = { call ->
+                    if ((call.thisObject as? View)?.let(::landscape) == true) call.result = false
+                })
+            }
+
+            // 가로에서는 옮기기·편집 막기
+            ModernReflect.findClassIfExists("com.android.launcher3.touch.ItemLongClickListener", loader)?.let { type ->
+                hook(type, "canStartDrag", after = { call ->
+                    if ((call.argOrNull(0) as? Activity)?.let(::landscape) == true) call.result = false
+                })
+            }
+            val editState = runCatching {
+                ModernReflect.findClass(LAUNCHER_STATE, loader).getField("TOGGLE_BAR").get(null)
+            }.getOrNull()
+            ModernReflect.findClassIfExists("com.android.launcher3.statemanager.StateManager", loader)?.let { type ->
+                hook(type, "goToState", before = { call ->
+                    if (editState != null && call.argOrNull(0) === editState && launcherLandscape()) {
+                        logOnce("edit", "Landscape layout: home editing is blocked in landscape")
+                        call.result = null
+                    }
+                })
+            }
+            installedFor = loader
+            HookLog.i(TAG, "Landscape layout: hooks ok ($count)")
+            runCatching { LauncherLandscapeFolders.install(loader) }
+                .onFailure { HookLog.w(TAG, "Landscape folders: hooks failed; stock folders kept", it) }
+        }.onFailure { HookLog.w(TAG, "Landscape layout: hooks failed; stock layout kept", it) }
+    }
+
+    fun attach(launcher: Activity) {
+        if (launcherRef?.get() !== launcher) launcherRef = WeakReference(launcher)
+    }
+
+    // ── 세로에서 잰 값 ──
+
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun remember(context: Context, value: Portrait) {
+        if (portrait == value) return
+        portrait = value
+        val (home, long, dock) = value
+        prefs(context).edit().putString("portrait", listOf(
+            home.shortSide, home.originX, home.originY, home.cellWidth, home.cellHeight, home.columns, home.rows,
+            long, dock.left, dock.top, dock.width, dock.height,
+        ).joinToString(",")).apply()
+        HookLog.i(TAG, "Landscape layout: portrait measured $value")
+    }
+
+    /** 저장된 값이 없거나 화면이 다르면 실제 화면 사진에서 잰 비율로 추정함. */
+    private fun portraitFor(view: View, columns: Int = 4, rows: Int = 6): Portrait {
+        val (short, long) = screen(view)
+        portrait?.takeIf { it.home.shortSide == short && it.longSide == long }?.let { return it }
+        val saved = prefs(view.context).getString("portrait", null)?.split(',')?.mapNotNull { it.toIntOrNull() }
+        if (saved?.size == 12 && saved[0] == short && saved[7] == long) {
+            return Portrait(
+                LauncherRotationRules.Home(saved[0], saved[1], saved[2], saved[3], saved[4], saved[5], saved[6]),
+                saved[7], LauncherRotationRules.Box(saved[8], saved[9], saved[10], saved[11]),
+            ).also { portrait = it }
+        }
+        val unit = short / 1272f
+        val origin = (56 * unit).roundToInt()
+        val width = (short - 2 * origin) / columns
+        val home = LauncherRotationRules.Home(short, origin, (169 * unit).roundToInt(), width, width + (28 * unit).roundToInt(), columns, rows)
+        val dock = LauncherRotationRules.Box((58 * unit).roundToInt(), long - (531 * unit).roundToInt(), (1156 * unit).roundToInt(), (270 * unit).roundToInt())
+        logOnce("estimated", "Landscape layout: no portrait measurement yet; estimated $home dock=$dock")
+        return Portrait(home, long, dock)
+    }
+
+    /** 화면 전체의 (짧은 변, 긴 변). */
+    private fun screen(view: View): Pair<Int, Int> {
+        val (width, height) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = view.context.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
+            bounds.width() to bounds.height()
+        } else {
+            val metrics = view.resources.displayMetrics
+            metrics.widthPixels to metrics.heightPixels
+        }
+        return minOf(width, height) to maxOf(width, height)
+    }
+
+    /** 창의 왼쪽 위 (노치 옆으로 창이 밀린 경우 대비). */
+    private fun windowOrigin(view: View): IntArray = IntArray(2).also { view.rootView.getLocationOnScreen(it) }
+
+    /** 멈춰 있을 때 페이지(CellLayout)의 화면 자리. 스크롤·전환 효과와 무관하게 배치 값으로만 계산. */
+    private fun pageOrigin(cellLayout: View): IntArray? {
+        val workspace = cellLayout.parent as? View ?: return null
+        val insets = runCatching { insetsField?.get(workspace) as? Rect }.getOrNull()
+        val window = windowOrigin(cellLayout)
+        return intArrayOf(
+            window[0] + workspace.left + workspace.paddingLeft + (insets?.left ?: 0),
+            window[1] + workspace.top + cellLayout.top,
+        )
+    }
+
+    private fun container(parent: ViewGroup): ViewGroup? =
+        (0 until parent.childCount).map(parent::getChildAt).firstOrNull { it.javaClass.name == CONTAINER } as? ViewGroup
+
+    /** 분할 화면에서 잰 값은 실제 홈 화면과 다르므로 저장하지 않음. */
+    private fun wholeScreen() = launcherRef?.get()?.isInMultiWindowMode == false
+
+    private fun measurePortrait(cellLayout: ViewGroup) {
+        if (!wholeScreen()) return
+        val content = container(cellLayout) ?: return
+        val origin = pageOrigin(cellLayout) ?: return
+        val (short, long) = screen(cellLayout)
+        val width = cellWidth.getInt(content)
+        val height = cellHeight.getInt(content)
+        val columns = countX.getInt(content)
+        val rows = countY.getInt(content)
+        if (width <= 0 || height <= 0 || columns <= 0 || rows <= 0 || width * columns > short || height * rows > long) return
+        val home = LauncherRotationRules.Home(short, origin[0] + content.left, origin[1] + content.top, width, height, columns, rows)
+        remember(cellLayout.context, Portrait(home, long, portraitFor(cellLayout, columns, rows).dock))
+    }
+
+    private fun measurePortraitDock(hotseat: ViewGroup) {
+        if (!wholeScreen()) return
+        val content = container(hotseat) ?: return
+        if (content.width <= 0 || content.height <= 0) return
+        val window = windowOrigin(hotseat)
+        val current = portraitFor(hotseat)
+        val dock = LauncherRotationRules.Box(window[0] + hotseat.left + content.left, window[1] + hotseat.top + content.top, content.width, content.height)
+        // 전환 중 화면 밖에 있거나 뒤섞인 값은 버림.
+        if (dock.left < 0 || dock.right > current.home.shortSide || dock.top < current.longSide / 2 || dock.bottom > current.longSide) return
+        remember(hotseat.context, current.copy(dock = dock))
+    }
+
+    /** 가로에서 상태 표시줄이 쓰는 높이. */
+    fun safeTop(view: View): Int {
+        val insets = view.rootWindowInsets
+        val status = if (insets != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+        } else 0
+        return status.takeIf { it > 0 } ?: (100 * screen(view).first / 1272f).roundToInt()
+    }
+
+    private fun margin(view: View) = (8 * screen(view).first / 1272f).roundToInt()
+
+    // ── 홈 페이지 ──
+
+    private fun usePortraitCell(call: HookCall) {
+        val cellLayout = call.thisObject as? View ?: return
+        if (call.argCount != 2 || !landscape(cellLayout) || !isWorkspacePage(cellLayout)) return
+        val home = portraitFor(cellLayout).home
+        call[0] = home.cellWidth
+        call[1] = home.cellHeight
+    }
+
+    /** 칸 크기가 다른 길로 바뀌었어도(페이지 새로 만들기, 격자 변경) 측정 전에 세로 칸으로 맞춤. */
+    private fun ensurePortraitCell(cellLayout: ViewGroup?) {
+        if (cellLayout == null || !landscape(cellLayout) || !isWorkspacePage(cellLayout)) return
+        val content = container(cellLayout) ?: return
+        val home = portraitFor(cellLayout).home
+        if (cellWidth.getInt(content) != home.cellWidth || cellHeight.getInt(content) != home.cellHeight) {
+            setCell?.invoke(cellLayout, home.cellWidth, home.cellHeight)
+        }
+        cellLayout.clipChildren = false
+        cellLayout.clipToPadding = false
+    }
+
+    private fun afterPageLayout(cellLayout: ViewGroup?) {
+        if (cellLayout == null || !enabled() || !isWorkspacePage(cellLayout)) return
+        val content = container(cellLayout) ?: return
+        if (!landscape(cellLayout)) {
+            measurePortrait(cellLayout)
+            return
+        }
+        val width = cellLayout.width
+        val height = cellLayout.height
+        if (width <= 0 || height <= 0) return
+        // 순정은 세로 폭(칸 x 열 수)만큼만 가운데에 둠 → 페이지 전체로 넓혀야 터치와 그림이 잘리지 않음.
+        if (content.left != 0 || content.top != 0 || content.right != width || content.bottom != height) {
+            content.layout(0, 0, width, height)
+        } else if (placeChildren(content)) {
+            for (index in 0 until content.childCount) {
+                val child = content.getChildAt(index)
+                val lp = child.layoutParams ?: continue
+                if (lp.javaClass.name != LAYOUT_PARAMS || child.visibility == View.GONE) continue
+                val x = lpX.getInt(lp)
+                val y = lpY.getInt(lp)
+                if (child.left != x || child.top != y) child.layout(x, y, x + child.width, y + child.height)
+            }
+        }
+    }
+
+    /** 가로 자리를 각 항목의 x, y 에 써 넣음. 바로 뒤에 순정 배치가 그 값으로 놓음. */
+    private fun placeChildren(content: ViewGroup?): Boolean {
+        val cellLayout = content?.parent as? ViewGroup ?: return false
+        if (!enabled() || !isWorkspacePage(cellLayout)) return false
+        if (!landscape(content)) {
+            restoreScales(content)
+            LauncherLandscapeFolders.refresh(content, folderIconClass)
+            return false
+        }
+        val origin = pageOrigin(cellLayout) ?: return false
+        val columns = countX.getInt(content).coerceAtLeast(1)
+        val rows = countY.getInt(content).coerceAtLeast(1)
+        val saved = portraitFor(content, columns, rows).home
+        val home = if (saved.columns == columns && saved.rows == rows) saved else saved.copy(columns = columns, rows = rows)
+        val views = (0 until content.childCount).map(content::getChildAt)
+            .filter { it.visibility != View.GONE && it.layoutParams?.javaClass?.name == LAYOUT_PARAMS }
+        val cells = views.map {
+            val lp = it.layoutParams
+            LauncherRotationRules.Cell(cellX.getInt(lp), cellY.getInt(lp), spanX.getInt(lp).coerceAtLeast(1), spanY.getInt(lp).coerceAtLeast(1))
+        }
+        val inGrid = views.indices.filter {
+            val cell = cells[it]
+            cell.x >= 0 && cell.y >= 0 && cell.x + cell.spanX <= columns && cell.y + cell.spanY <= rows
+        }
+        val items = inGrid.map { cells[it] }
+        val arranged = LauncherRotationRules.arrange(items, columns, rows)
+        val slots = arranged ?: items.map { LauncherRotationRules.turn(it, columns) }
+        val contentSize = (contentHeight?.invoke(content) as? Int)?.takeIf { it > 0 } ?: home.cellHeight
+        val icon = iconSize(content) ?: (home.cellWidth * 196 / 290)
+        val top = safeTop(content)
+        val margin = margin(content)
+        inGrid.forEachIndexed { index, viewIndex ->
+            val view = views[viewIndex]
+            val lp = view.layoutParams
+            val place = LauncherRotationRules.place(home, items[index], slots[index], contentSize, icon, top, margin)
+            lpX.setInt(lp, place.left - origin[0] - content.left)
+            lpY.setInt(lp, place.top - origin[1] - content.top)
+            applyScale(view, place.scale)
+        }
+        logOnce("page:${items.hashCode()}:$top:${origin[0]},${origin[1]}",
+            "Landscape layout: page ${cellLayout.width}x${cellLayout.height} at ${origin[0]},${origin[1]}, $home, content=$contentSize icon=$icon " +
+                "statusBar=$top, items ${items.size}/${views.size}, " +
+                (if (arranged == null) "does not fit at full size: turned in place, widgets shrunk; " else "") +
+                views.indices.joinToString(" ") { i ->
+                    val slot = inGrid.indexOf(i)
+                    "${views[i].javaClass.simpleName}(${cells[i].x},${cells[i].y},${cells[i].spanX}x${cells[i].spanY})" +
+                        if (slot < 0) "=skipped" else "=${slots[slot].x},${slots[slot].y}@${scales[views[i]] ?: 1f}"
+                })
+        LauncherLandscapeFolders.refresh(content, folderIconClass)
+        return true
+    }
+
+    private fun iconSize(view: View): Int? = runCatching {
+        val launcher = launcherRef?.get() ?: return null
+        val profile = ModernReflect.callMethod(launcher, "getDeviceProfile") ?: return null
+        val sizes = ModernReflect.getObjectField(profile, "mWidgetSizeConfig") ?: return null
+        (ModernReflect.callMethod(sizes, "getBubbleIconSize") as? Int)?.takeIf { it in 1..view.resources.displayMetrics.widthPixels }
+    }.getOrNull()
+
+    private fun applyScale(view: View, scale: Float) {
+        if (scale >= 0.999f) {
+            if (scales.remove(view) != null) { view.scaleX = 1f; view.scaleY = 1f }
+            return
+        }
+        if (scales.put(view, scale) != scale || view.scaleX != scale) { view.scaleX = scale; view.scaleY = scale }
+    }
+
+    private fun restoreScales(content: ViewGroup) {
+        if (scales.isEmpty()) return
+        for (index in 0 until content.childCount) applyScale(content.getChildAt(index), 1f)
+    }
+
+    /** 자리는 직접 정하므로 여백은 없앰: 페이지가 화면 폭을 다 써서 옆 페이지가 하단 바 밑으로 비치지 않음. */
+    private fun padWorkspace(workspace: View?) {
+        if (workspace == null || !landscape(workspace)) return
+        workspace.setPadding(0, 0, 0, 0)
+        (workspace as? ViewGroup)?.apply { clipChildren = false; clipToPadding = false }
+    }
+
+    // ── 하단 바 ──
+    // 순정 하단 바는 DragLayer 아래의 가로 막대. 측정 때 크기를 바꾸고, DragLayer 배치가 끝난 뒤 자리를 정함.
+
+    private fun dockBox(hotseat: View): LauncherRotationRules.Box {
+        val saved = portraitFor(hotseat)
+        val short = saved.home.shortSide
+        return LauncherRotationRules.dock(saved.dock, short, safeTop(hotseat) - (12 * short / 1272f).roundToInt(), margin(hotseat))
+    }
+
+    private fun prepareHotseat(hotseat: ViewGroup?) {
+        if (hotseat == null) return
+        if (!landscape(hotseat)) {
+            savedPadding.remove(hotseat)?.let { hotseat.setPadding(it[0], it[1], it[2], it[3]) }
+            return
+        }
+        if (hotseat.paddingLeft or hotseat.paddingTop or hotseat.paddingRight or hotseat.paddingBottom != 0) {
+            savedPadding[hotseat] = intArrayOf(hotseat.paddingLeft, hotseat.paddingTop, hotseat.paddingRight, hotseat.paddingBottom)
+            hotseat.setPadding(0, 0, 0, 0)
+        }
+    }
+
+    private fun measureHotseat(hotseat: ViewGroup?) {
+        if (hotseat == null || !landscape(hotseat)) return
+        val box = dockBox(hotseat)
+        setMeasured?.invoke(hotseat, box.width, box.height)
+        val content = container(hotseat) ?: return
+        content.measure(View.MeasureSpec.makeMeasureSpec(box.width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(box.height, View.MeasureSpec.EXACTLY))
+        for ((view, slot) in dockSlots(content, box.width, box.height)) {
+            val lp = view.layoutParams as ViewGroup.MarginLayoutParams
+            lp.width = slot.width()
+            lp.height = slot.height()
+            // 세로 여백은 순정이 칸 높이 기준으로 넣으므로 정사각 칸의 가운데로 다시 맞춤.
+            val icon = iconSize(view)
+            if (icon != null) view.setPadding(view.paddingLeft, ((slot.height() - icon) / 2).coerceAtLeast(0), view.paddingRight, 0)
+            view.measure(View.MeasureSpec.makeMeasureSpec(slot.width(), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(slot.height(), View.MeasureSpec.EXACTLY))
+        }
+    }
+
+    /** 하단 바 항목의 자리 (하단 바 안쪽 좌표). 세로의 맨 오른쪽 항목이 맨 위. */
+    private fun dockSlots(content: ViewGroup, width: Int, height: Int): List<Pair<View, Rect>> {
+        val items = (0 until content.childCount).map(content::getChildAt)
+            .filter { it.visibility != View.GONE && it.layoutParams?.javaClass?.name == LAYOUT_PARAMS }
+            .filterNot { it.javaClass.name.contains("Divider") }
+            .sortedBy { cellX.getInt(it.layoutParams) }
+        if (items.isEmpty() || width <= 0 || height <= 0) return emptyList()
+        val pitch = height / items.size.toFloat()
+        val size = minOf(width, pitch.toInt())
+        return items.mapIndexed { index, view ->
+            val row = LauncherRotationRules.dockRow(index, items.size)
+            val left = (width - size) / 2
+            val top = (pitch * row + (pitch - size) / 2).roundToInt()
+            view to Rect(left, top, left + size, top + size)
+        }
+    }
+
+    private fun layoutHotseat(hotseat: ViewGroup?) {
+        if (hotseat == null || !enabled()) return
+        if (!landscape(hotseat)) {
+            measurePortraitDock(hotseat)
+            return
+        }
+        val content = container(hotseat) ?: return
+        val width = hotseat.width
+        val height = hotseat.height
+        if (width <= 0 || height <= 0) return
+        // 순정은 아이콘 묶음을 (left + right - 너비) / 2 에 둠 → 막대가 오른쪽에 있으면 화면 밖으로 밀림.
+        content.layout(0, 0, width, height)
+        for ((view, slot) in dockSlots(content, width, height)) {
+            val lp = view.layoutParams
+            lpX.setInt(lp, slot.left)
+            lpY.setInt(lp, slot.top)
+            view.layout(slot.left, slot.top, slot.right, slot.bottom)
+        }
+        updateDockerBounds?.invoke(hotseat)
+        hotseat.invalidate()
+    }
+
+    private fun layoutDragLayer(dragLayer: ViewGroup?) {
+        if (dragLayer == null) return
+        val children = (0 until dragLayer.childCount).map(dragLayer::getChildAt)
+        val hotseat = children.firstOrNull { hotseatClass?.isInstance(it) == true } as? ViewGroup ?: return
+        if (!landscape(hotseat)) {
+            synchronized(hiddenSearch) { hiddenSearch.keys.toList().also { hiddenSearch.clear() } }
+                .forEach { search -> runCatching { searchAlpha?.invoke(search, 1f) } }
+            return
+        }
+        val window = windowOrigin(dragLayer)
+        val box = dockBox(hotseat)
+        val left = box.left - window[0]
+        val top = box.top - window[1]
+        if (hotseat.left != left || hotseat.top != top || hotseat.width != box.width || hotseat.height != box.height) {
+            hotseat.layout(left, top, left + box.width, top + box.height)
+        }
+        val workspace = children.firstOrNull { workspaceClass?.isInstance(it) == true }
+        val indicator = workspace?.let { runCatching { ModernReflect.callMethod(it, "getPageIndicator") as? View }.getOrNull() }
+        val searches = synchronized(searchViews) { searchViews.keys.toList() }
+            .ifEmpty { children.filter { it.javaClass.name == BOTTOM_SEARCH } }
+        // 페이지 표시(알약)와 홈 검색창은 화면 밖으로 보냄. 세로 배치 때 순정이 제자리로 되돌림.
+        for (view in listOfNotNull(indicator) + searches) {
+            if (view.parent !== dragLayer) continue
+            val away = dragLayer.height * 2
+            if (view.top < away) view.layout(view.left, away, view.right, away + view.height)
+        }
+        searches.forEach { if (hiddenSearch.put(it, true) == null) runCatching { searchAlpha?.invoke(it, 0f) } }
+        logOnce("dock:$box:${indicator?.javaClass?.simpleName}:${searches.size}",
+            "Landscape layout: dock at $box in ${dragLayer.width}x${dragLayer.height}, icons=${container(hotseat)?.childCount}, " +
+                "translation=${hotseat.translationX},${hotseat.translationY}, indicator=${indicator?.javaClass?.simpleName} " +
+                "(in drag layer=${indicator?.parent === dragLayer}), search=${searches.size} (in drag layer=${searches.count { it.parent === dragLayer }})")
+    }
+
+    fun logOnce(key: String, message: String) {
+        if (loggedKeys.size > 400) loggedKeys.clear()
+        if (loggedKeys.add(key)) HookLog.i(TAG, message)
+    }
+}

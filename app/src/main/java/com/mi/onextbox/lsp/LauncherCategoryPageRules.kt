@@ -75,6 +75,30 @@ internal object LauncherCategoryPageRules {
         return ColorLayout(titleTop, titleTop + titleHeight.coerceAtLeast(0) + (12 * scale).roundToInt())
     }
 
+    /** Landscape library: two rows of cards scrolling sideways. Portrait pixels scaled by the short side. */
+    data class LandscapeCards(
+        val left: Int, val top: Int, val right: Int, val cardWidth: Int, val columnGap: Int,
+        val rowPitch: Int, val rowGap: Int, val buttonLeft: Int,
+    )
+
+    fun landscapeCards(shortSide: Int, height: Int, safeTop: Int, pagePadding: Int, folderGap: Int): LandscapeCards {
+        val unit = shortSide.coerceAtLeast(1) / 1272f
+        fun px(value: Int) = (value * unit).roundToInt()
+        val card = ((shortSide - 2 * pagePadding) / 2).coerceAtLeast(1)
+        val gap = px(22)
+        val top = safeTop.coerceAtLeast(0)
+        val pitch = ((height - top - px(36) + gap) / 2).coerceAtLeast(1)
+        return LandscapeCards(px(423) - folderGap / 2, top, px(56) - folderGap / 2, card, (px(663) - card).coerceAtLeast(0),
+            pitch, gap, px(190))
+    }
+
+    /** The first card of a column was the left one in portrait, so it sits below; the second sits above. */
+    fun landscapeCardTop(cards: LandscapeCards, spanIndex: Int): Int =
+        cards.top + if (spanIndex == 0) cards.rowPitch else 0
+
+    fun landscapeCardScale(cards: LandscapeCards, cardHeight: Int): Float =
+        if (cardHeight <= 0) 1f else ((cards.rowPitch - cards.rowGap).toFloat() / cardHeight).coerceIn(0.5f, 1f)
+
     fun supportsMode(standard: Boolean, drawer: Boolean): Boolean = standard || drawer
 
     fun isRightmostPage(page: Int, count: Int, panels: Int, rtl: Boolean): Boolean {
