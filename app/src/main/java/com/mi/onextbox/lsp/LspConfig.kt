@@ -403,6 +403,7 @@ object LspConfig {
         BlockFolderIndicatorTouch("launcher_block_folder_indicator_touch"),
         FreeFolder("launcher_free_folder"),
         ForceBlur("launcher_force_blur"),
+        HomeRotation("launcher_home_rotation"),
         Dock("launcher_dock"),
         DockBlur("launcher_dock_blur"),
     }
