@@ -18,6 +18,7 @@ class LauncherLandscapeHookContractTest {
             source("LauncherLandscapeFolders").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeDrag").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeSwipe").substringAfter("fun install(loader").substringBefore("\n    }\n"),
+            source("LauncherLandscapeStatusBar").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherHomeRotation").substringAfter("fun install(loader").substringBefore("\n    }\n"),
         )
         for (text in installers) {
@@ -34,6 +35,12 @@ class LauncherLandscapeHookContractTest {
         for (name in listOf("LauncherLandscapeFolders", "LauncherCategoryPanel", "LauncherCategoryPageHooker", "LauncherRotationRules")) {
             for (word in listOf("turnSlot", "turnCard", "turnPreview", "transX")) assertFalse("$name $word", source(name).contains(word))
         }
+    }
+
+    /** Library cards get their side gap from the measured page, also those bound before it was measured. */
+    @Test fun libraryCardsAreSizedAgainOnceThePageIsMeasured() {
+        val measured = source("LauncherCategoryPanel").substringAfter("cards = next").substringBefore("requestLayout")
+        assertTrue(measured.contains("bindLandscapeCard(recycler.getChildAt(index))"))
     }
 
     /** Moving icons in landscape must never reach the launcher's own (portrait) positions. */

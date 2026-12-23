@@ -393,7 +393,7 @@ internal class LauncherCategoryPanel(
             view("color_filter_container_view")?.measuredHeight ?: 0,
         )
         val density = apps.resources.displayMetrics.density
-        // The row has 6 dp of air above the bar, and landscape has no height to spare: start the bar right below the status bar.
+        // The row has 6 dp of air above the bar, and landscape has no height to spare: start the bar near the top edge.
         val safeTop = if (landscape) LauncherLandscapeLayout.safeTop(apps) - (14 * density).toInt() else status
         val layout = LauncherCategoryPageRules.layout(safeTop, rootTop, rowHeight, navigation, ime, apps.resources.displayMetrics.density)
         contentTop = layout.contentTop
@@ -520,6 +520,8 @@ internal class LauncherCategoryPanel(
         if (cards == next) return
         cards = next
         pinStart = 8
+        // Cards bound before the list had its size used estimated gaps.
+        for (index in 0 until recycler.childCount) bindLandscapeCard(recycler.getChildAt(index))
         HookLog.i("LauncherCategoryPage", "Landscape library: $next, page=${apps.width}x${apps.height}")
         recycler.requestLayout()
     }
@@ -542,7 +544,7 @@ internal class LauncherCategoryPanel(
     fun bindLandscapeCard(view: View) {
         val params = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
         val short = minOf(activity.window.decorView.width, activity.window.decorView.height).takeIf { it > 0 } ?: return
-        val sizes = cards ?: LauncherCategoryPageRules.landscapeCards(short, short, 0,
+        val sizes = cards ?: LauncherCategoryPageRules.landscapeCards(short, short, LauncherLandscapeLayout.safeTop(apps),
             dimension("category_page_padding_start"), dimension("category_folder_padding_start"))
         // Header and footer only reserve vertical space in portrait.
         val width = if (isCard(view)) sizes.cardWidth else 1

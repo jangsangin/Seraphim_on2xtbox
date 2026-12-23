@@ -77,6 +77,8 @@ internal object LauncherLandscapeDrag {
         return longClick.size + touch.size
     }
 
+    fun active() = drag != null
+
     fun isDragging(view: View) = drag?.view === view
 
     // ── 저장 ──

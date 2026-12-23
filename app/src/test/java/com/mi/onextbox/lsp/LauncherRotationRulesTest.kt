@@ -14,7 +14,8 @@ class LauncherRotationRulesTest {
     private val home = LauncherRotationRules.Home(1272, 56, 169, 290, 318, 4, 6)
     private val icon = 196
     private val content = 265
-    private val statusBar = 100
+    /** The status bar is hidden in landscape; only a small margin stays free. */
+    private val safeTop = 48
 
     private fun overlap(cells: List<Cell>): Boolean {
         val used = HashSet<Pair<Int, Int>>()
@@ -72,10 +73,10 @@ class LauncherRotationRulesTest {
     @Test
     fun iconsKeepFullSizeAndStayBetweenStatusBarAndBottom() {
         for (y in 0..3) for (x in 0..5) {
-            val place = LauncherRotationRules.place(home, Cell(0, 0, 1, 1), Cell(x, y, 1, 1), content, icon, statusBar, 8)
+            val place = LauncherRotationRules.place(home, Cell(0, 0, 1, 1), Cell(x, y, 1, 1), content, icon, safeTop, 8)
             assertEquals(1f, place.scale)
             val top = place.top + (home.cellHeight - content) / 2
-            assertTrue("top=$top", top >= statusBar)
+            assertTrue("top=$top", top >= safeTop)
             assertTrue("bottom=${top + content}", top + content <= 1272 - 8 + 1)
             assertTrue(place.left >= 0)
         }
@@ -83,7 +84,7 @@ class LauncherRotationRulesTest {
 
     @Test
     fun widgetKeepsItsSizeWhenItFits() {
-        val place = LauncherRotationRules.place(home, Cell(0, 0, 4, 2), Cell(0, 0, 4, 2), content, icon, statusBar, 8)
+        val place = LauncherRotationRules.place(home, Cell(0, 0, 4, 2), Cell(0, 0, 4, 2), content, icon, safeTop, 8)
         assertEquals(1160, place.width)
         assertEquals(636, place.height)
         assertTrue("scale=${place.scale}", place.scale > 0.95f)
@@ -91,11 +92,11 @@ class LauncherRotationRulesTest {
 
     @Test
     fun dockKeepsItsSizeOnTheRight() {
-        val dock = LauncherRotationRules.dock(Box(58, 2241, 1156, 270), 1272, statusBar, 8)
+        val dock = LauncherRotationRules.dock(Box(58, 2241, 1156, 270), 1272, safeTop, 8)
         assertEquals(2241, dock.left)
         assertEquals(270, dock.width)
         assertEquals(1156, dock.height)
-        assertTrue(dock.top in 58..statusBar && dock.bottom <= 1264)
+        assertTrue(dock.top == 58 && dock.bottom <= 1264)
         assertEquals(listOf(3, 2, 1, 0), (0..3).map { LauncherRotationRules.dockRow(it, 4) })
     }
 
@@ -172,15 +173,15 @@ class LauncherRotationRulesTest {
 
     @Test
     fun libraryCardsUseTwoRowsThatFit() {
-        val cards = LauncherCategoryPageRules.landscapeCards(1272, 1272, statusBar, 56, 56)
+        val cards = LauncherCategoryPageRules.landscapeCards(1272, 1272, safeTop, 56, 56)
         assertEquals(580, cards.cardWidth)
         // Same distance sideways as downwards.
         assertEquals(cards.rowPitch, cards.cardWidth + cards.columnGap)
         val scale = LauncherCategoryPageRules.landscapeCardScale(cards, 586)
-        assertTrue("scale=$scale", scale in 0.9f..1f)
+        assertTrue("scale=$scale", scale in 0.99f..1f)
         val upper = LauncherCategoryPageRules.landscapeCardTop(cards, 1)
         val lower = LauncherCategoryPageRules.landscapeCardTop(cards, 0)
-        assertEquals(statusBar, upper)
+        assertEquals(safeTop, upper)
         assertTrue(upper + 586 * scale < lower)
         assertTrue(lower + 586 * scale <= 1272)
         assertNotNull(cards)

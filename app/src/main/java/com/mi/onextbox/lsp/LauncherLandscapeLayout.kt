@@ -179,7 +179,6 @@ internal object LauncherLandscapeLayout {
                     if (launcherLandscape() && call.argOrNull(0)?.let(::isEditState) == true) {
                         logOnce("edit", "Landscape layout: home editing is blocked in landscape")
                         call.result = null
-                        showStatusBar()
                     }
                 })
             }
@@ -189,6 +188,8 @@ internal object LauncherLandscapeLayout {
             })
             runCatching { count += LauncherLandscapeDrag.install(loader) }
                 .onFailure { HookLog.w(TAG, "Landscape drag: hooks failed; icons cannot be moved in landscape", it) }
+            runCatching { count += LauncherLandscapeStatusBar.install(loader) }
+                .onFailure { HookLog.w(TAG, "Landscape status bar: hooks failed", it) }
             runCatching { count += LauncherLandscapeSwipe.install(loader) }
                 .onFailure { HookLog.w(TAG, "Landscape swipe: hooks failed; swipe up stays off in landscape", it) }
             installedFor = loader
@@ -209,7 +210,7 @@ internal object LauncherLandscapeLayout {
 
     fun attach(launcher: Activity) {
         if (launcherRef?.get() !== launcher) launcherRef = WeakReference(launcher)
-        if (landscape(launcher) && !launcher.isInMultiWindowMode && launcher.window?.peekDecorView() != null) showStatusBar()
+        LauncherLandscapeStatusBar.sync(launcher, force = true)
     }
 
     // ── 세로에서 잰 값 ──
@@ -328,8 +329,9 @@ internal object LauncherLandscapeLayout {
         remember(hotseat.context, current.copy(dock = dock))
     }
 
-    /** 가로에서 상태 표시줄이 쓰는 높이. */
+    /** 가로에서 위쪽에 비워 둘 높이. 상태 표시줄을 숨기므로 작은 여백만 둠. */
     fun safeTop(view: View): Int {
+        if (LauncherLandscapeStatusBar.hidden()) return (48 * screen(view).first / 1272f).roundToInt()
         val insets = view.rootWindowInsets
         val status = if (insets != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
@@ -445,7 +447,7 @@ internal object LauncherLandscapeLayout {
         }
         logOnce("page:${page.items.hashCode()}:${page.slots.hashCode()}:${page.top}:${page.originX},${page.originY}",
             "Landscape layout: page ${cellLayout.width}x${cellLayout.height} at ${page.originX},${page.originY}, ${page.home}, " +
-                "content=${page.content} icon=${page.icon} statusBar=${page.top}, items ${page.views.size}, skipped ${page.skipped}, " +
+                "content=${page.content} icon=${page.icon} top=${page.top}, items ${page.views.size}, skipped ${page.skipped}, " +
                 (if (page.fits) "" else "does not fit at full size: turned in place, widgets shrunk; ") +
                 page.views.indices.joinToString(" ") { i ->
                     val cell = page.items[i]
@@ -505,15 +507,6 @@ internal object LauncherLandscapeLayout {
     fun dockIndex(view: View): Int = cellX.getInt(view.layoutParams)
 
     fun restingScale(view: View): Float = scales[view] ?: 1f
-
-    /** 순정은 편집 화면으로 갈 때 상태 표시줄을 먼저 숨김. 편집을 막았으면 다시 보여야 함. */
-    private fun showStatusBar() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        val window = launcherRef?.get()?.window ?: return
-        val show = Runnable { if (launcherLandscape()) window.insetsController?.show(WindowInsets.Type.statusBars()) }
-        window.decorView.post(show)
-        window.decorView.postDelayed(show, 300)
-    }
 
     /**
      * 두 손가락으로 오므려 편집 화면으로 가는 순정 동작은 상태 표시줄을 숨기고 홈 화면을 줄여 놓으므로 가로에서는 막음.
@@ -675,6 +668,8 @@ internal object LauncherLandscapeLayout {
 
     private fun layoutDragLayer(dragLayer: ViewGroup?) {
         if (dragLayer == null) return
+        // 화면을 돌린 뒤 다시 보이기 전에도 바로 맞춤.
+        launcherRef?.get()?.let { launcher -> dragLayer.post { LauncherLandscapeStatusBar.sync(launcher) } }
         val children = (0 until dragLayer.childCount).map(dragLayer::getChildAt)
         val hotseat = children.firstOrNull { hotseatClass?.isInstance(it) == true } as? ViewGroup ?: return
         if (!landscape(hotseat)) {
