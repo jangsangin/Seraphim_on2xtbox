@@ -349,7 +349,8 @@ internal object LauncherLandscapeLayout {
     /** 가로 자리를 각 항목의 x, y 에 써 넣음. 바로 뒤에 순정 배치가 그 값으로 놓음. */
     private fun placeChildren(content: ViewGroup?): Boolean {
         val cellLayout = content?.parent as? ViewGroup ?: return false
-        if (!enabled() || !isWorkspacePage(cellLayout)) return false
+        if (!isWorkspacePage(cellLayout)) return false
+        // 기능을 끈 뒤에도 줄여 둔 위젯과 돌려 둔 폴더는 원래대로 돌려놓음.
         if (!landscape(content)) {
             restoreScales(content)
             LauncherLandscapeFolders.refresh(content, folderIconClass)
