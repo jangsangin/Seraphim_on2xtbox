@@ -32,18 +32,32 @@ internal object LauncherRotationRules {
     }
 
     /**
-     * 가로로 넓은 위젯은 칸 수와 모양을 그대로 둠 (4×2 는 가로에서도 4×2). 눕힌 자리에 가장 가까운
-     * 빈자리를 찾고, [others] 를 옮겨야만 들어가면 null.
+     * 세로 한 페이지 → 가로 한 페이지. 결과는 입력 순서.
+     * 넓은 위젯(3칸 이상)이 없으면 제자리에서 돌림. 있으면 위젯을 왼쪽 위부터 칸 수 그대로 놓고, 나머지는
+     * 세로에서 읽는 순서대로 위젯 옆 빈칸부터 채운 뒤 아래로 내려감. 다 들어가지 않으면 null.
      */
-    fun placeUpright(widget: Cell, others: List<Cell>, portraitCols: Int, portraitRows: Int): Cell? {
-        val home = turn(widget, portraitCols)
-        val free = { x: Int, y: Int ->
-            others.none { x < it.x + it.spanX && it.x < x + widget.spanX && y < it.y + it.spanY && it.y < y + widget.spanY }
+    fun arrange(items: List<Cell>, portraitCols: Int, portraitRows: Int): List<Cell>? {
+        if (items.none { it.spanX > 2 }) return items.map { turn(it, portraitCols) }
+        val reading = items.indices.sortedWith(compareBy({ items[it].y }, { items[it].x }))
+        val (wide, rest) = reading.partition { items[it].spanX > 2 }
+        return pack(items, wide + rest, portraitRows, portraitCols)
+            ?: pack(items, wide + rest.sortedByDescending { items[it].spanX * items[it].spanY }, portraitRows, portraitCols)
+    }
+
+    private fun pack(items: List<Cell>, order: List<Int>, columns: Int, rows: Int): List<Cell>? {
+        val used = Array(rows) { BooleanArray(columns) }
+        val result = arrayOfNulls<Cell>(items.size)
+        for (index in order) {
+            val item = items[index]
+            val spot = (0..rows - item.spanY).firstNotNullOfOrNull { y ->
+                (0..columns - item.spanX).firstOrNull { x ->
+                    (y until y + item.spanY).all { r -> (x until x + item.spanX).none { used[r][it] } }
+                }?.let { item.copy(x = it, y = y) }
+            } ?: return null
+            for (r in spot.y until spot.y + spot.spanY) used[r].fill(true, spot.x, spot.x + spot.spanX)
+            result[index] = spot
         }
-        return (0..portraitCols - widget.spanY).flatMap { y -> (0..portraitRows - widget.spanX).map { x -> x to y } }
-            .filter { (x, y) -> free(x, y) }
-            .minByOrNull { (x, y) -> kotlin.math.abs(x - home.x) * 10 + kotlin.math.abs(y - home.y) }
-            ?.let { (x, y) -> widget.copy(x = x, y = y) }
+        return result.map { it!! }
     }
 
     /**
