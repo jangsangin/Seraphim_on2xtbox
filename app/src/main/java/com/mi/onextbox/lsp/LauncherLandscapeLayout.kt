@@ -57,6 +57,8 @@ internal object LauncherLandscapeLayout {
     /** 비율을 줄여 그린 항목. 세로로 돌아오면 1 로 되돌림. */
     private val scales = Collections.synchronizedMap(WeakHashMap<View, Float>())
     private val savedPadding = Collections.synchronizedMap(WeakHashMap<View, IntArray>())
+    /** 잘림을 막으려고 겹침 처리를 끈 뷰 → 원래 값. 세로로 돌아오면 되돌림. */
+    private val unclipped = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
     private val searchViews = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
     private val hiddenSearch = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
     @Volatile private var installedFor: ClassLoader? = null
@@ -136,6 +138,11 @@ internal object LauncherLandscapeLayout {
             hook(cellLayout, "onMeasure", before = { ensurePortraitCell(it.thisObject as? ViewGroup) })
             hook(cellLayout, "onLayout", after = { afterPageLayout(it.thisObject as? ViewGroup) })
             hook(container, "onLayout", before = { placeChildren(it.thisObject as? ViewGroup) })
+            // 전환 중에 켜는 하드웨어 레이어는 페이지 크기의 그림판이라 위로 나간 부분이 잘림 → 가로에서는 켜지 않음.
+            count += ModernHookBridge.hookAllMethods(cellLayout, "enableHardwareLayer", HookInterceptor(before = { call ->
+                val page = call.thisObject as? View
+                if (page != null && call.argCount == 1 && landscape(page) && isWorkspacePage(page)) call[0] = false
+            })).size
             hook(workspace, "setInsets", after = { padWorkspace(it.thisObject as? View) })
             for (name in AREA_WIDGETS) {
                 val type = ModernReflect.findClassIfExists(name, loader) ?: continue
@@ -434,10 +441,12 @@ internal object LauncherLandscapeLayout {
         if (!landscape(content)) {
             LauncherLandscapeDrag.cancel()
             restoreScales(content)
+            restoreClipping(content, cellLayout)
             LauncherLandscapeFolders.refresh(content, folderIconClass)
             return false
         }
         val page = page(content) ?: return false
+        keepOverhangVisible(content, cellLayout)
         page.views.forEachIndexed { index, view ->
             val lp = view.layoutParams
             val place = page.place(index)
@@ -456,6 +465,25 @@ internal object LauncherLandscapeLayout {
                 })
         LauncherLandscapeFolders.refresh(content, folderIconClass)
         return true
+    }
+
+    /**
+     * 가로에서는 맨 윗줄(큰 폴더 등)이 페이지 위쪽 끝보다 위에 놓임. 평소에는 clipChildren = false 라 보이지만,
+     * 앱 보관함으로 쓸어 올릴 때처럼 페이지가 반투명해지면 안드로이드가 뷰 크기의 그림판에 모아 그려서 윗부분이 잘림.
+     * 겹침 처리를 끄면 그림판 없이 그리기마다 투명도를 적용하므로 잘리지 않음.
+     */
+    private fun keepOverhangVisible(content: View, cellLayout: View) {
+        for (view in listOfNotNull(content, cellLayout, cellLayout.parent as? View)) {
+            if (unclipped.containsKey(view)) continue
+            unclipped[view] = view.hasOverlappingRendering()
+            view.forceHasOverlappingRendering(false)
+        }
+    }
+
+    private fun restoreClipping(content: View, cellLayout: View) {
+        for (view in listOfNotNull(content, cellLayout, cellLayout.parent as? View)) {
+            unclipped.remove(view)?.let { view.forceHasOverlappingRendering(it) }
+        }
     }
 
     /** 자리만 바뀐 페이지를 바로 다시 놓음 (측정 없이). */
