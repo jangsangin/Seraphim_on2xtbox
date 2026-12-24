@@ -42,7 +42,6 @@ internal object LauncherLandscapeLayout {
     private const val CELL_LAYOUT = "com.android.launcher3.CellLayout"
     private const val OPLUS_CELL_LAYOUT = "com.android.launcher3.OplusCellLayout"
     private const val DRAG_LAYER = "com.android.launcher3.views.BaseDragLayer"
-    private const val BOTTOM_SEARCH = "com.android.launcher.bottomsearch.BottomSearchBoxContainerView"
     private const val FOLDER_ICON = "com.android.launcher3.folder.FlexibleFolderIcon"
     private const val LAUNCHER_STATE = "com.android.launcher3.LauncherState"
     private val AREA_WIDGETS = listOf(
@@ -62,8 +61,6 @@ internal object LauncherLandscapeLayout {
     private val savedPadding = Collections.synchronizedMap(WeakHashMap<View, IntArray>())
     /** 잘림을 막으려고 겹침 처리를 끈 뷰 → 원래 값. 세로로 돌아오면 되돌림. */
     private val unclipped = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
-    private val searchViews = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
-    private val hiddenSearch = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
     @Volatile private var installedFor: ClassLoader? = null
     @Volatile private var portrait: Portrait? = null
     @Volatile private var launcherRef: WeakReference<Activity>? = null
@@ -85,7 +82,6 @@ internal object LauncherLandscapeLayout {
     private var setMeasured: Method? = null
     private var contentHeight: Method? = null
     private var updateDockerBounds: Method? = null
-    private var searchAlpha: Method? = null
     private var insetsField: Field? = null
     private val pinchClasses = Collections.synchronizedSet(HashSet<String>())
 
@@ -164,23 +160,6 @@ internal object LauncherLandscapeLayout {
             hook(ModernReflect.findClass(DRAG_LAYER, loader), "dispatchTouchEvent", before = { call ->
                 (call.argOrNull(0) as? android.view.MotionEvent)?.let(LauncherLandscapeSearch::onLayerTouch)
             })
-
-            // 홈 검색창: 가로에서는 투명 + 터치 무시
-            ModernReflect.findClassIfExists(BOTTOM_SEARCH, loader)?.let { search ->
-                searchAlpha = runCatching {
-                    search.getDeclaredMethod("setAlphaInner", Float::class.javaPrimitiveType).apply { isAccessible = true }
-                }.getOrNull()
-                hook(search, "setAlphaInner", before = { call ->
-                    val view = call.thisObject as? View
-                    if (view != null) {
-                        searchViews[view] = true
-                        if (landscape(view)) call[0] = 0f
-                    }
-                })
-                hook(search, "dispatchTouchEvent", before = { call ->
-                    if ((call.thisObject as? View)?.let(::landscape) == true) call.result = false
-                })
-            }
 
             // 가로에서는 순정 옮기기·편집 막기 (순정은 옮긴 칸을 세로 배치에 저장함)
             ModernReflect.findClassIfExists("com.android.launcher3.touch.ItemLongClickListener", loader)?.let { type ->
@@ -719,8 +698,6 @@ internal object LauncherLandscapeLayout {
         val hotseat = children.firstOrNull { hotseatClass?.isInstance(it) == true } as? ViewGroup ?: return
         if (!landscape(hotseat)) {
             LauncherLandscapeSearch.remove()
-            synchronized(hiddenSearch) { hiddenSearch.keys.toList().also { hiddenSearch.clear() } }
-                .forEach { search -> runCatching { searchAlpha?.invoke(search, 1f) } }
             return
         }
         val window = windowOrigin(dragLayer)
@@ -736,19 +713,16 @@ internal object LauncherLandscapeLayout {
         LauncherLandscapeFolders.arrangeLibraryFolders(dragLayer)
         val workspace = children.firstOrNull { workspaceClass?.isInstance(it) == true }
         val indicator = workspace?.let { runCatching { ModernReflect.callMethod(it, "getPageIndicator") as? View }.getOrNull() }
-        val searches = synchronized(searchViews) { searchViews.keys.toList() }
-            .ifEmpty { children.filter { it.javaClass.name == BOTTOM_SEARCH } }
-        // 페이지 표시(알약)와 홈 검색창은 화면 밖으로 보냄. 세로 배치 때 순정이 제자리로 되돌림.
-        for (view in listOfNotNull(indicator) + searches) {
-            if (view.parent !== dragLayer) continue
+        // 페이지 표시(알약)는 화면 밖으로 보냄. 세로 배치 때 순정이 제자리로 되돌림.
+        // 홈 검색창은 LauncherLandscapeSearch 가 세로 모양으로 다시 배치함.
+        if (indicator != null && indicator.parent === dragLayer) {
             val away = dragLayer.height * 2
-            if (view.top < away) view.layout(view.left, away, view.right, away + view.height)
+            if (indicator.top < away) indicator.layout(indicator.left, away, indicator.right, away + indicator.height)
         }
-        searches.forEach { if (hiddenSearch.put(it, true) == null) runCatching { searchAlpha?.invoke(it, 0f) } }
         logOnce("dock:$box:${indicator?.javaClass?.simpleName}:${searches.size}",
             "Landscape layout: dock at $box in ${dragLayer.width}x${dragLayer.height}, icons=${container(hotseat)?.childCount}, " +
                 "translation=${hotseat.translationX},${hotseat.translationY}, indicator=${indicator?.javaClass?.simpleName} " +
-                "(in drag layer=${indicator?.parent === dragLayer}), search=${searches.size} (in drag layer=${searches.count { it.parent === dragLayer }})")
+                "(in drag layer=${indicator?.parent === dragLayer}), search=${LauncherLandscapeSearch.nativeBar(dragLayer) != null}")
     }
 
     fun logOnce(key: String, message: String) {
