@@ -221,6 +221,9 @@ internal object LauncherCategoryPageHooker {
                     if (activity != null) {
                         val rotated = name == "onConfigurationChanged" && LauncherLandscapeLayout.enabled() &&
                             sessions[activity]?.reopensAfter(chain.getArg(0) as? Configuration) == true
+                        if (name == "onConfigurationChanged") sessions[activity]?.let {
+                            HookLog.i(TAG, "Category configuration changed: open=${it.hasActivePanel}, reopen=$rotated")
+                        }
                         if (rotated) runCatching { reopenAfterRotation(activity) }
                             .onFailure { HookLog.w(TAG, "Category page rotation listener unavailable", it) }
                         runCatching {
@@ -1450,7 +1453,7 @@ internal object LauncherCategoryPageHooker {
         fun fixLandscapeSearchWidths(row: View) { panel?.fixLandscapeSearchWidths(row) }
         private val openedOrientation = activity.resources.configuration.orientation
         fun reopensAfter(next: Configuration?): Boolean = next != null && next.orientation != openedOrientation &&
-            hasActivePanel && openedFromEdge && !ownsGesture && !launchedFromPanel
+            hasActivePanel && openedFromEdge && !ownsGesture
 
         /** Rotation closes the page with the old profile; show it again with the new one. */
         fun reopen(): Boolean {
