@@ -44,6 +44,28 @@ internal object LauncherCategoryPageHooker {
     /** Cards that currently have a landscape size, with the top padding they had before. */
     private val landscapeCards: MutableMap<View, Int> = Collections.synchronizedMap(WeakHashMap())
 
+    /** Icon containers that the landscape library lays out, with whether each one is the suggestion row. */
+    private val landscapeIcons: MutableMap<View, Boolean> = Collections.synchronizedMap(WeakHashMap())
+
+    /** Mark a card before it is bound: the launcher asks for the number of icons while binding. */
+    private fun markLandscapeIcons(card: View, landscape: Boolean) {
+        val group = card as? ViewGroup ?: return
+        for (index in 0 until group.childCount) {
+            val icons = group.getChildAt(index) as? ViewGroup ?: continue
+            if (icons.javaClass.name != "com.android.launcher3.allapps.OplusCategoryIconContainer") continue
+            if (!landscape) {
+                landscapeIcons.remove(icons)
+                continue
+            }
+            val suggestion = ModernReflect.getIntField(icons, "mDisplay") == 0
+            landscapeIcons[icons] = suggestion
+            // The launcher skips a suggestion row with unchanged apps even when its number of places changed.
+            if (suggestion && icons.childCount != LauncherCategoryPageRules.LANDSCAPE_SUGGESTIONS) {
+                ModernReflect.setObjectField(icons, "mOldItem", null)
+            }
+        }
+    }
+
     /** Undo the landscape size: cards share a pool with the native drawer, which never resets these values. */
     private fun restoreLandscapeCard(card: View) {
         val paddingTop = landscapeCards.remove(card) ?: return
@@ -61,6 +83,7 @@ internal object LauncherCategoryPageHooker {
 
     /** The bind hook is gone once the page is switched off, so every card is restored when a landscape page closes. */
     private fun restoreLandscapeCards() {
+        landscapeIcons.clear()
         val cards = synchronized(landscapeCards) { landscapeCards.keys.toList() }
         cards.forEach { card ->
             runCatching { restoreLandscapeCard(card) }
@@ -602,35 +625,65 @@ internal object LauncherCategoryPageHooker {
                 }
             }
             optional("card list") {
-                val grid = ModernReflect.findClass("androidx.recyclerview.widget.GridLayoutManager", loader)
-                val place = generateSequence<Class<*>>(grid) { it.superclass }.flatMap { it.declaredMethods.asSequence() }
-                    .first { it.name == "layoutDecoratedWithMargins" && it.parameterCount == 5 }
-                grid.declaredMethods.filter { it.name == "layoutChunk" }.forEach { ModernHookRuntime.requireModule().deoptimize(it) }
-                install(place) { chain ->
-                    val session = sessions.values.firstOrNull { it.ownsLayoutManager(chain.thisObject) }
-                    val top = session?.landscapeCardTop(chain.getArg(0) as View, chain.getArg(2) as Int)
-                    if (top == null) chain.proceed()
-                    else {
-                        val args = chain.args.toTypedArray()
-                        args[2] = top
-                        args[4] = top + (chain.getArg(4) as Int) - (chain.getArg(2) as Int)
-                        chain.proceed(args)
-                    }
-                }
                 val gridAdapter = ModernReflect.findClass("com.android.launcher3.allapps.OplusAllAppsGridAdapter", loader)
+                fun categorySession(adapter: Any): Session? {
+                    val list = ModernReflect.getObjectField(adapter, "mApps") ?: return null
+                    if (ModernReflect.getObjectField(list, "mIsCategoryPage") != true) return null
+                    val store = ModernReflect.getObjectField(list, "mAllAppsStore")
+                    return sessions.values.firstOrNull { it.landscapePanel && it.isPanelStore(store) }
+                }
                 for (bind in gridAdapter.declaredMethods.filter { it.name == "onBindViewHolder" && !it.isBridge }) {
                     install(bind) { chain ->
-                        val result = chain.proceed()
-                        val list = ModernReflect.getObjectField(chain.thisObject!!, "mApps")
-                        val store = list?.let { ModernReflect.getObjectField(it, "mAllAppsStore") }
-                        val session = sessions.values.firstOrNull { it.landscapePanel && it.isPanelStore(store) }
+                        val session = categorySession(chain.thisObject!!)
                         val card = ModernReflect.getObjectField(chain.getArg(0)!!, "itemView") as View
-                        if (session != null && ModernReflect.getObjectField(list!!, "mIsCategoryPage") == true) {
+                        markLandscapeIcons(card, session != null)
+                        val result = chain.proceed()
+                        if (session != null) {
                             landscapeCards.putIfAbsent(card, card.paddingTop)
                             session.bindLandscapeCard(card)
                         } else restoreLandscapeCard(card)
                         result
                     }
+                }
+                // The launcher gives suggestions half of its two columns; here they take the whole row.
+                val sizer = ModernReflect.findClass("com.android.launcher3.allapps.AllAppsGridAdapter\$GridSpanSizer", loader)
+                install(sizer.declaredMethods.single { it.name == "getSpanSize" && !it.isBridge }) { chain ->
+                    val adapter = ModernReflect.getObjectField(chain.thisObject!!, "this\$0")!!
+                    // 32 = suggestion row
+                    if (categorySession(adapter) != null &&
+                        ModernReflect.callMethod(adapter, "getItemViewType", chain.getArg(0)) == 32
+                    ) LauncherCategoryPageRules.LANDSCAPE_COLUMNS
+                    else chain.proceed()
+                }
+            }
+            optional("card icons") {
+                val icons = ModernReflect.findClass("com.android.launcher3.allapps.OplusCategoryIconContainer", loader)
+                // These getters are small enough to be inlined into their callers.
+                icons.declaredMethods.filter { it.name in setOf("onLayout", "onMeasure", "bind") }
+                    .forEach { ModernHookRuntime.requireModule().deoptimize(it) }
+                // Category cards hold 2 x 2 icons; the suggestion row holds eight.
+                install(icons.declaredMethods.single { it.name == "getColumn" }) { chain ->
+                    when (landscapeIcons[chain.thisObject as View]) {
+                        true -> LauncherCategoryPageRules.LANDSCAPE_SUGGESTIONS
+                        false -> 2
+                        else -> chain.proceed()
+                    }
+                }
+                install(icons.declaredMethods.single { it.name == "getMaxChildCount" }) { chain ->
+                    when (landscapeIcons[chain.thisObject as View]) {
+                        true -> LauncherCategoryPageRules.LANDSCAPE_SUGGESTIONS
+                        false -> 4
+                        else -> chain.proceed()
+                    }
+                }
+            }
+            optional("suggestion count") {
+                val list = ModernReflect.findClass("com.android.launcher3.allapps.LauncherAlphabeticalAppsList", loader)
+                list.declaredMethods.filter { it.name == "refillCategoryAdapterItemsPredictedApps" }
+                    .forEach { ModernHookRuntime.requireModule().deoptimize(it) }
+                // Keep eight suggestions ready; portrait and the native drawer still draw only the first four.
+                install(list.declaredMethods.single { it.name == "getCategoryPredictedAppsCount" }) { _ ->
+                    LauncherCategoryPageRules.LANDSCAPE_SUGGESTIONS
                 }
             }
             optional("card drag lock") {
@@ -1375,8 +1428,6 @@ internal object LauncherCategoryPageHooker {
 
         fun syncStore(source: Any) { panel?.syncStore(source) }
         val landscapePanel: Boolean get() = panel?.landscape == true
-        fun ownsLayoutManager(manager: Any?): Boolean = panel?.ownsLayoutManager(manager) == true
-        fun landscapeCardTop(card: View, top: Int): Int? = panel?.landscapeCardTop(card, top)
         fun bindLandscapeCard(view: View) { panel?.bindLandscapeCard(view) }
         fun openLandscapeSearch() { panel?.openLandscapeSearch() }
         fun fixLandscapeSearchWidths(row: View) { panel?.fixLandscapeSearchWidths(row) }
