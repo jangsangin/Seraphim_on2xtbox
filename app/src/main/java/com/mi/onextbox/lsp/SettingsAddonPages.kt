@@ -684,6 +684,7 @@ internal object SettingsAddonPages {
         val grid = LauncherGridSettings.state(context)
         val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(s(R.string.feature_group_layout)))
         rows += listOfNotNull(e.row(context, R.string.feature_launcher_layout_unlock_title, R.string.feature_launcher_layout_unlock_summary))
+        rows += launcherFeatures(context, LauncherFeatureItems.layout)
         rows += SettingsAddonRow.Switch(GRID_ENABLED, s(R.string.launcher_custom_grid_title), "", grid.enabled)
         if (grid.enabled) rows += launcherGrid(context).filter { it !is SettingsAddonRow.Category }
         rows += SettingsAddonRow.Category(s(R.string.launcher_group_widgets))

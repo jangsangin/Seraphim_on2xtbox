@@ -23,6 +23,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.mi.onextbox.lsp.LauncherCategoryPageRules.Direction
 import com.mi.onextbox.lsp.LspConfig.LauncherFeature
 import com.mi.onextbox.lsp.compat.ModernHookRegistry
+import com.mi.onextbox.lsp.compat.HookActivationScope
 import com.mi.onextbox.lsp.compat.HotReloadLifecycle
 import com.mi.onextbox.lsp.compat.ModernHookRuntime
 import com.mi.onextbox.lsp.compat.ModernReflect
@@ -40,6 +41,33 @@ import kotlin.math.abs
 internal object LauncherCategoryPageHooker {
     private const val TAG = "LauncherCategoryPage"
     private val pendingPaletteJobs = AtomicInteger()
+    /** Cards that currently have a landscape size, with the top padding they had before. */
+    private val landscapeCards: MutableMap<View, Int> = Collections.synchronizedMap(WeakHashMap())
+
+    /** Undo the landscape size: cards share a pool with the native drawer, which never resets these values. */
+    private fun restoreLandscapeCard(card: View) {
+        val paddingTop = landscapeCards.remove(card) ?: return
+        (card.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+            it.width = ViewGroup.LayoutParams.MATCH_PARENT
+            it.rightMargin = 0
+            card.layoutParams = it
+        }
+        if (card.paddingTop == 0 && paddingTop != 0) {
+            card.setPadding(card.paddingLeft, paddingTop, card.paddingRight, card.paddingBottom)
+        }
+        card.scaleX = 1f
+        card.scaleY = 1f
+    }
+
+    /** The bind hook is gone once the page is switched off, so every card is restored when a landscape page closes. */
+    private fun restoreLandscapeCards() {
+        val cards = synchronized(landscapeCards) { landscapeCards.keys.toList() }
+        cards.forEach { card ->
+            runCatching { restoreLandscapeCard(card) }
+                .onFailure { HookLog.w(TAG, "Landscape library: card size could not be restored", it) }
+        }
+        if (cards.isNotEmpty()) HookLog.i(TAG, "Landscape library: restored ${cards.size} cards")
+    }
 
     fun hook(loader: ClassLoader) {
         var idle: () -> Boolean = { true }
@@ -48,7 +76,7 @@ internal object LauncherCategoryPageHooker {
             enabled = { LspConfig.isLauncherFeatureEnabledXposed(LauncherFeature.RightmostCategories) },
             canDeactivate = { idle() },
         ) {
-            com.mi.onextbox.lsp.compat.HookActivationScope.current?.own { idle = { true } }
+            HookActivationScope.current?.own { idle = { true } }
             installPage(loader) { idle = it }
         }
     }
@@ -154,6 +182,34 @@ internal object LauncherCategoryPageHooker {
                 }
                 if (handled) null else chain.proceed()
             }
+            val activation = HookActivationScope.current
+            fun reopenAfterRotation(activity: Activity) {
+                val workspace = ModernReflect.callMethod(activity, "getWorkspace") as? View ?: return
+                val listener = object : View.OnLayoutChangeListener {
+                    override fun onLayoutChange(view: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, oR: Int, ob: Int) {
+                        if (r - l == oR - ol && b - t == ob - ot) return
+                        view.removeOnLayoutChangeListener(this)
+                        view.post {
+                            if (activity.isDestroyed || unavailable[activity] == true) return@post
+                            // The page may have been switched off while the screen was turning.
+                            if (activation?.active == false || HotReloadLifecycle.isRetiring ||
+                                !LspConfig.isLauncherFeatureEnabledXposed(LauncherFeature.RightmostCategories)
+                            ) return@post
+                            val session = sessions[activity] ?: Session(activity, api).also { sessions[activity] = it }
+                            if (session.ownsGesture || session.hasActivePanel) return@post
+                            runCatching { session.reopen() }
+                                .onSuccess { HookLog.i(TAG, "Category page reopened after rotation: $it") }
+                                .onFailure { error ->
+                                    runCatching { session.abort(closeLibrary = true) }
+                                    sessions.remove(activity)
+                                    HookLog.w(TAG, "Category page could not reopen after rotation", error)
+                                }
+                        }
+                    }
+                }
+                workspace.addOnLayoutChangeListener(listener)
+                workspace.postDelayed({ workspace.removeOnLayoutChangeListener(listener) }, 1500L)
+            }
             for (name in listOf("onPause", "onDestroy", "onConfigurationChanged")) {
                 val method = if (name == "onConfigurationChanged") {
                     api.launcher.getDeclaredMethod(name, Configuration::class.java)
@@ -161,6 +217,10 @@ internal object LauncherCategoryPageHooker {
                 install(method) { chain ->
                     val activity = chain.thisObject as? Activity
                     if (activity != null) {
+                        val rotated = name == "onConfigurationChanged" && LauncherLandscapeLayout.enabled() &&
+                            sessions[activity]?.reopensAfter(chain.getArg(0) as? Configuration) == true
+                        if (rotated) runCatching { reopenAfterRotation(activity) }
+                            .onFailure { HookLog.w(TAG, "Category page rotation listener unavailable", it) }
                         runCatching {
                             sessions[activity]?.abort(restoreState = name != "onDestroy", closeLibrary = name == "onConfigurationChanged")
                             if (name != "onPause") sessions[activity]?.dispose(restoreState = name != "onDestroy")
@@ -425,7 +485,15 @@ internal object LauncherCategoryPageHooker {
                 install(method) { chain ->
                     if (api.creatingPanel.get() != true && !isPanelView(chain.thisObject)) return@install chain.proceed()
                     // Enable the native palette only during standalone search setup, without changing desktop mode.
-                    api.withSearchRow(chain.thisObject as View) { api.panelModeScope.withDrawer { chain.proceed() } }
+                    val row = chain.thisObject as View
+                    val result = api.withSearchRow(row) { api.panelModeScope.withDrawer { chain.proceed() } }
+                    if (name == "resetColorFilter" || name == "resetSearchBoxToOriginalWidthInNonColorMode") {
+                        sessions.values.firstOrNull { it.landscapePanel && it.isPanelView(row) }?.let { session ->
+                            runCatching { session.fixLandscapeSearchWidths(row) }
+                                .onFailure { HookLog.w(TAG, "Landscape search width unavailable", it) }
+                        }
+                    }
+                    result
                 }
             }
             val onStartingActivity = generateSequence<Class<*>>(appsClass) { it.superclass }
@@ -518,6 +586,60 @@ internal object LauncherCategoryPageHooker {
             install(searchLists.declaredMethods.single { it.name == "getSearchListTargetTranslateY" }) { chain ->
                 // Align standalone results at the top without the normal drawer's bottom offset.
                 if (isPanelView(chain.getArg(1))) 0f else chain.proceed()
+            }
+            // Landscape library. Any missing piece only turns this part off; the portrait page keeps working.
+            fun landscapeSession(view: Any?): Session? =
+                (view as? View)?.let { sessions.values.firstOrNull { session -> session.landscapePanel && session.isPanelView(it) } }
+            fun optional(part: String, block: () -> Unit) {
+                runCatching(block).onFailure { HookLog.w(TAG, "Landscape library: $part unavailable", it) }
+            }
+            optional("search button") {
+                val palette = ModernReflect.findClass("com.android.launcher3.allapps.colorfilter.OplusColorFilterContainerView", loader)
+                install(palette.getDeclaredMethod("handleMainButtonClicked")) { chain ->
+                    val session = landscapeSession(chain.thisObject) ?: return@install chain.proceed()
+                    session.openLandscapeSearch()
+                    null
+                }
+            }
+            optional("card list") {
+                val grid = ModernReflect.findClass("androidx.recyclerview.widget.GridLayoutManager", loader)
+                val place = generateSequence<Class<*>>(grid) { it.superclass }.flatMap { it.declaredMethods.asSequence() }
+                    .first { it.name == "layoutDecoratedWithMargins" && it.parameterCount == 5 }
+                grid.declaredMethods.filter { it.name == "layoutChunk" }.forEach { ModernHookRuntime.requireModule().deoptimize(it) }
+                install(place) { chain ->
+                    val session = sessions.values.firstOrNull { it.ownsLayoutManager(chain.thisObject) }
+                    val top = session?.landscapeCardTop(chain.getArg(0) as View, chain.getArg(2) as Int)
+                    if (top == null) chain.proceed()
+                    else {
+                        val args = chain.args.toTypedArray()
+                        args[2] = top
+                        args[4] = top + (chain.getArg(4) as Int) - (chain.getArg(2) as Int)
+                        chain.proceed(args)
+                    }
+                }
+                val gridAdapter = ModernReflect.findClass("com.android.launcher3.allapps.OplusAllAppsGridAdapter", loader)
+                for (bind in gridAdapter.declaredMethods.filter { it.name == "onBindViewHolder" && !it.isBridge }) {
+                    install(bind) { chain ->
+                        val result = chain.proceed()
+                        val list = ModernReflect.getObjectField(chain.thisObject!!, "mApps")
+                        val store = list?.let { ModernReflect.getObjectField(it, "mAllAppsStore") }
+                        val session = sessions.values.firstOrNull { it.landscapePanel && it.isPanelStore(store) }
+                        val card = ModernReflect.getObjectField(chain.getArg(0)!!, "itemView") as View
+                        if (session != null && ModernReflect.getObjectField(list!!, "mIsCategoryPage") == true) {
+                            landscapeCards.putIfAbsent(card, card.paddingTop)
+                            session.bindLandscapeCard(card)
+                        } else restoreLandscapeCard(card)
+                        result
+                    }
+                }
+            }
+            optional("card drag lock") {
+                val drag = ModernReflect.findClass("com.android.launcher3.allapps.OplusCategoryItemTouchHelperCallback", loader)
+                install(drag.declaredMethods.single { it.name == "getMovementFlags" }) { chain ->
+                    val holder = chain.args.firstNotNullOf { it }
+                    // Cards are reordered in portrait only.
+                    if (landscapeSession(ModernReflect.getObjectField(holder, "itemView")) != null) 0 else chain.proceed()
+                }
             }
             val imeCallback = ModernReflect.findClass("com.android.launcher3.allapps.search.TranslateInsetsAnimationCallback", loader)
             fun isPanelIme(callback: Any?): Boolean = callback != null &&
@@ -997,6 +1119,8 @@ internal object LauncherCategoryPageHooker {
                 showingCategoryTab()
             ) {
                 val category = ModernReflect.callMethod(apps, "getCategoryRecyclerView") as? View ?: return null
+                // Sideways cards: swipe back to the first card before the page itself can leave.
+                if (landscapePanel && category.canScrollHorizontally(-1)) return null
                 if (category.contains(event) && !nestedTouchTarget(category, event, skipPager = true)) return Direction.Exit
             }
             return null
@@ -1250,6 +1374,29 @@ internal object LauncherCategoryPageHooker {
         }
 
         fun syncStore(source: Any) { panel?.syncStore(source) }
+        val landscapePanel: Boolean get() = panel?.landscape == true
+        fun ownsLayoutManager(manager: Any?): Boolean = panel?.ownsLayoutManager(manager) == true
+        fun landscapeCardTop(card: View, top: Int): Int? = panel?.landscapeCardTop(card, top)
+        fun bindLandscapeCard(view: View) { panel?.bindLandscapeCard(view) }
+        fun openLandscapeSearch() { panel?.openLandscapeSearch() }
+        fun fixLandscapeSearchWidths(row: View) { panel?.fixLandscapeSearchWidths(row) }
+        private val openedOrientation = activity.resources.configuration.orientation
+        fun reopensAfter(next: Configuration?): Boolean = next != null && next.orientation != openedOrientation &&
+            hasActivePanel && openedFromEdge && !ownsGesture && !launchedFromPanel
+
+        /** Rotation closes the page with the old profile; show it again with the new one. */
+        fun reopen(): Boolean {
+            val count = ModernReflect.callMethod(workspace, "getPageCount") as Int
+            val panels = ModernReflect.callMethod(workspace, "getPanelCount") as Int
+            val rtl = workspace.layoutDirection == View.LAYOUT_DIRECTION_RTL
+            entryPage = LauncherCategoryPageRules.entryPage(if (rtl) 0 else count - panels, -1, count, panels, rtl)
+            if (entryPage < 0 || api.getState.invoke(manager) !== normal || api.topView(activity) != null || !api.supportsMode()) return false
+            direction = Direction.Enter
+            begin(Direction.Enter)
+            finish(Direction.Enter, true)
+            return true
+        }
+
         fun isPanelStore(value: Any?): Boolean = panel?.ownsStore(value) == true
         fun onCategoryDragChanged(dragging: Boolean) {
             categoryDragging = dragging
@@ -1292,9 +1439,14 @@ internal object LauncherCategoryPageHooker {
         }
 
         fun dispose(restoreState: Boolean = true) {
-            abort(restoreState, closeLibrary = true)
-            panel?.dispose()
-            panel = null
+            val landscape = landscapePanel
+            try {
+                abort(restoreState, closeLibrary = true)
+                panel?.dispose()
+                panel = null
+            } finally {
+                if (landscape) restoreLandscapeCards()
+            }
         }
 
         fun abort(restoreState: Boolean = true, closeLibrary: Boolean = false) {
