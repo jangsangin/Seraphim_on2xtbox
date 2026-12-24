@@ -64,7 +64,8 @@ internal object LauncherLandscapeSearch {
     fun remove() {
         val gate = ref?.get() ?: return
         ref = null
-        gate.post {
+        // 게이트가 붙기 전에 없앨 수도 있으므로, 이미 화면에 붙어 있는 검색창에 예약함.
+        gate.native.post {
             gate.restore()
             (gate.parent as? ViewGroup)?.removeView(gate)
         }
@@ -97,6 +98,10 @@ internal object LauncherLandscapeSearch {
         /** 아이콘이 없는 뷰 중 배경처럼 가로를 채우는 것인지. 처음 본 크기로 정함. */
         private val fill = WeakHashMap<View, Boolean>()
         private val scaleTypes = WeakHashMap<ImageView, ImageView.ScaleType>()
+        /** 손대기 전의 (검색창 안 가로 위치, 너비). */
+        private val origin = WeakHashMap<View, Pair<Int, Int>>()
+        /** 아이콘 순서별 칸의 처음 (가로 위치, 너비). */
+        private var cells = emptyList<Pair<Int, Int>>()
 
         private val oldOutline = native.outlineProvider
         private val oldClip = native.clipToOutline
@@ -174,11 +179,36 @@ internal object LauncherLandscapeSearch {
 
         private fun inBar(view: View): Boolean = generateSequence(view.parent) { it.parent }.any { it === native }
 
-        /** 문제 확인용: 위젯의 구조와 자리. */
+        /** 문제 확인용: 위젯의 구조, 자리, 누르기 동작과 그림 정보. */
         private fun tree(view: View): String {
-            val own = "${view.javaClass.simpleName}[${view.left},${view.top},${view.width}x${view.height}]"
+            var own = "${view.javaClass.simpleName}[${view.left},${view.top},${view.width}x${view.height}]" +
+                "v${view.visibility}a${view.alpha}"
+            if (view.hasOnClickListeners()) own += "click"
+            view.background?.let { own += "bg=${it.javaClass.simpleName}/${it.alpha}" }
+            if (view is ImageView) view.drawable?.let {
+                own += "img=${it.javaClass.simpleName}/${it.intrinsicWidth}x${it.intrinsicHeight}/${view.imageAlpha}/${view.scaleType}"
+            }
             if (view !is ViewGroup) return own
             return own + (0 until view.childCount).joinToString(",", "(", ")") { tree(view.getChildAt(it)) }
+        }
+
+        private fun remember(view: View, left: Int) {
+            origin[view] = left to view.width
+            if (view is ViewGroup) for (index in 0 until view.childCount) {
+                val child = view.getChildAt(index)
+                remember(child, left + child.left - view.scrollX)
+            }
+        }
+
+        /** 아이콘 하나만 든 가장 바깥 뷰의 처음 자리. */
+        private fun cellOf(icon: View): Pair<Int, Int> {
+            var cell = icon
+            while (true) {
+                val parent = cell.parent as? View ?: break
+                if (parent === native || count(parent) != 1) break
+                cell = parent
+            }
+            return origin[cell] ?: (0 to 0)
         }
 
         private fun findIcons(): List<ImageView> {
@@ -228,8 +258,15 @@ internal object LauncherLandscapeSearch {
             }
             if (icons.size < 2) {
                 icons = findIcons()
-                if (icons.size >= 2) LauncherLandscapeLayout.logOnce("searchTree:${native.measuredWidth}:${icons.size}",
-                    "Landscape search: widget ${tree(native)}")
+                if (icons.size >= 2) {
+                    origin.clear()
+                    remember(native, 0)
+                    cells = icons.map(::cellOf)
+                    tree(native).chunked(3000).forEachIndexed { part, text ->
+                        LauncherLandscapeLayout.logOnce("searchTree:${native.measuredWidth}:${icons.size}:$part",
+                            "Landscape search: widget $part $text")
+                    }
+                }
                 icons.forEach { iconSizes.getOrPut(it) { it.width to it.height } }
                 if (icons.size < 2) {
                     LauncherLandscapeLayout.logOnce("searchIcons:${native.measuredWidth}",
@@ -247,6 +284,19 @@ internal object LauncherLandscapeSearch {
             if (icons.size >= 2) arrange(native, width, height)
         }
 
+        /** 위에서부터 [order] 번째 칸의 위쪽. */
+        private fun slotTop(order: Int, width: Int, height: Int): Int {
+            val center = if (order == 0) width / 2f else height - width * (0.5f + 1.05f * (icons.size - 1 - order))
+            return (center - width / 2f).toInt()
+        }
+
+        /** 아이콘 밑에 따로 깔린 빈 누르는 칸이면 그 아이콘 순서, 아니면 -1. */
+        private fun touchCell(view: View): Int {
+            if (view is ImageView || (view is ViewGroup && view.childCount > 0)) return -1
+            val (left, width) = origin[view] ?: return -1
+            return cells.indexOfFirst { width > 0 && it.second == width && kotlin.math.abs(it.first - left) <= 2 }
+        }
+
         private fun arrange(group: ViewGroup, width: Int, height: Int) {
             for (index in 0 until group.childCount) {
                 val child = group.getChildAt(index)
@@ -255,9 +305,7 @@ internal object LauncherLandscapeSearch {
                 val order = if (inside == 1) icons.indexOfFirst { it === child || (child is ViewGroup && inBarOf(it, child)) } else -1
                 if (order >= 0) {
                     // 아이콘 하나만 든 가장 바깥 뷰가 누르는 칸.
-                    val rows = icons.size - 1
-                    val center = if (order == 0) width / 2f else height - width * (0.5f + 1.05f * (rows - order))
-                    val y = (center - width / 2f).toInt()
+                    val y = slotTop(order, width, height)
                     if (child === icons[order]) centerIcon(icons[order], 0, y, width)
                     else {
                         put(child, 0, y, width, width)
@@ -272,6 +320,11 @@ internal object LauncherLandscapeSearch {
                         put(child, 0, 0, width, height)
                     }
                     if (child is ViewGroup) arrange(child, width, height)
+                } else if (touchCell(child) >= 0) {
+                    val y = slotTop(touchCell(child), width, height)
+                    if (child.left != 0 || child.top != y || child.width != width || child.height != width) {
+                        put(child, 0, y, width, width)
+                    }
                 } else if (child.width != 0) {
                     child.layout(0, 0, 0, 0)
                 }

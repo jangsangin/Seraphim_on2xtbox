@@ -165,6 +165,10 @@ internal object LauncherLandscapeFolders {
     fun arrangeLibraryFolders(dragLayer: ViewGroup) {
         for (index in 0 until dragLayer.childCount) {
             val folder = dragLayer.getChildAt(index) as? ViewGroup ?: continue
+            if (folder.javaClass.name.contains("Folder") && landscape()) {
+                // 열기 애니메이션이 끝난 뒤의 구조를 기록.
+                folder.postDelayed({ logTree(folder) }, 700L)
+            }
             if (folder.javaClass.name != "com.android.launcher3.allapps.categoryfolder.CategoryFolder") continue
             if (watched.put(folder, true) != null) continue
             val original = Original()
@@ -174,6 +178,22 @@ internal object LauncherLandscapeFolders {
                 }.onFailure { HookLog.w(TAG, "Landscape folders: library folder left as is", it) }
                 true
             }
+        }
+    }
+
+    /** 문제 확인용: 연 폴더의 구조와 자리. 긴 내용은 나눠서 남김. */
+    private fun logTree(folder: View) {
+        if (!folder.isAttachedToWindow) return
+        fun tree(view: View, depth: Int): String {
+            val own = "$depth:${view.javaClass.name.substringAfterLast('.')}" +
+                "[${view.left},${view.top},${view.width}x${view.height}]"
+            if (view !is ViewGroup || isIcon(view)) return own
+            // 같은 모양이 반복되므로 뷰마다 앞의 몇 개만 남김.
+            return own + (0 until minOf(view.childCount, 6)).joinToString(",", "(", ")") { tree(view.getChildAt(it), depth + 1) }
+        }
+        val name = folder.javaClass.name
+        tree(folder, 0).chunked(3000).forEachIndexed { part, text ->
+            LauncherLandscapeLayout.logOnce("folderTree:$name:$part", "Landscape folders: tree $part $name $text")
         }
     }
 
