@@ -512,7 +512,8 @@ internal class LauncherCategoryPanel(
         if (apps.width <= 0 || apps.height <= 0) return
         val next = LauncherCategoryPageRules.landscapeCards(
             minOf(apps.width, apps.height), recycler.height.takeIf { it > 0 } ?: apps.height,
-            (LauncherLandscapeLayout.safeTop(apps) - windowTop(recycler)).coerceAtLeast(0),
+            // Layout position, not window position: folder and gesture animations move the list every frame.
+            (LauncherLandscapeLayout.safeTop(apps) - layoutTop(recycler)).coerceAtLeast(0),
             dimension("category_page_padding_start"), dimension("category_folder_padding_start"),
         )
         if (recycler.paddingLeft != next.left || recycler.paddingRight != next.right || recycler.paddingTop != 0 || recycler.paddingBottom != 0) {

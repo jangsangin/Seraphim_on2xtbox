@@ -20,6 +20,8 @@ internal object LauncherLandscapeCategories {
     private const val ALLAPPS = "com.android.launcher3.allapps."
     private const val COLUMNS = 4
     private const val SUGGESTIONS = 8
+    /** 옆으로 넘기는 보관함 페이지의 줄 수. */
+    private const val SIDEWAYS_ROWS = 2
     /** BaseAllAppsAdapter.CategoryAdapterItem 의 추천 항목 종류. */
     private const val PREDICTION = 32
     /** OplusCategoryIconContainer.mDisplay: 1 = 카테고리 카드, 0 = 추천. */
@@ -135,7 +137,13 @@ internal object LauncherLandscapeCategories {
         if (!list.isShown) return
         val manager = ModernReflect.callMethod(list, "getLayoutManager") ?: return
         val current = ModernReflect.callMethod(manager, "getSpanCount") as Int
-        val wanted = if (landscape()) {
+        // 옆으로 넘기는 목록에서 span 수는 줄 수임. 4로 바꾸면 카드가 겹치고 터치 영역이 잘림.
+        val sideways = ModernReflect.callMethod(manager, "getOrientation") == 0
+        val wanted = if (sideways) {
+            spans.remove(manager)
+            if (current == SIDEWAYS_ROWS) return
+            SIDEWAYS_ROWS
+        } else if (landscape()) {
             if (current == COLUMNS) return
             spans[manager] = current
             COLUMNS

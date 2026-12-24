@@ -171,6 +171,8 @@ internal object LauncherCategoryPageHooker {
                     HookLog.w(TAG, "Category entry unavailable, keeping native gestures", error)
                     claimed
                 }
+                if (!handled) runCatching { session?.traceTap(event) }
+                    .onFailure { HookLog.w(TAG, "Library tap trace unavailable", it) }
                 if (handled) true else chain.proceed()
             }
             install(api.launcher.getDeclaredMethod("onBackPressed")) { chain ->
@@ -612,6 +614,7 @@ internal object LauncherCategoryPageHooker {
                     chain.proceed()
                 }
             }.onFailure { HookLog.w(TAG, "Library click fix unavailable", it) }
+            HookLog.i(TAG, "Library tap trace ready")
             // Landscape library. Any missing piece only turns this part off; the portrait page keeps working.
             fun landscapeSession(view: Any?): Session? =
                 (view as? View)?.let { sessions.values.firstOrNull { session -> session.landscapePanel && session.isPanelView(it) } }
@@ -1408,6 +1411,35 @@ internal object LauncherCategoryPageHooker {
             HookLog.i(TAG, "Library click: view=${view.javaClass.simpleName}, settled=$isSettledPanel, " +
                 "switching=$switching, transition=$transition")
             if (switching && isSettledPanel) ModernReflect.setObjectField(workspace, "mIsSwitchingState", false)
+        }
+        /** Records which view is under a finger in the open library and whether the touch reaches it. */
+        fun traceTap(event: MotionEvent) {
+            if (event.actionMasked != MotionEvent.ACTION_DOWN || !hasActivePanel) return
+            val x = event.rawX.toInt()
+            val y = event.rawY.toInt()
+            val decor = activity.window.decorView
+            val target = clickableAt(decor, x, y)
+            if (target == null) {
+                HookLog.i(TAG, "Library tap: x=$x, y=$y, no clickable view")
+                return
+            }
+            val path = generateSequence(target) { it.parent as? View }.take(8)
+                .joinToString(" < ") { "${it.javaClass.simpleName}/${it.resourceName()}" }
+            decor.postDelayed({
+                HookLog.i(TAG, "Library tap: x=$x, y=$y, inPanel=${isPanelView(target)}, enabled=${target.isEnabled}, " +
+                    "listener=${target.hasOnClickListeners()}, pressed=${target.isPressed}, path=$path")
+            }, 60L)
+        }
+
+        /** The frontmost visible clickable view at a screen point. */
+        private fun clickableAt(view: View, x: Int, y: Int): View? {
+            if (view.visibility != View.VISIBLE) return null
+            val bounds = Rect()
+            if (!view.getGlobalVisibleRect(bounds) || !bounds.contains(x, y)) return null
+            if (view is ViewGroup) for (index in view.childCount - 1 downTo 0) {
+                clickableAt(view.getChildAt(index), x, y)?.let { return it }
+            }
+            return view.takeIf { it.isClickable }
         }
         fun syncStore(source: Any) { panel?.syncStore(source) }
         val landscapePanel: Boolean get() = panel?.landscape == true
