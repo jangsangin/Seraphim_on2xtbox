@@ -157,6 +157,61 @@ internal object LauncherLandscapeFolders {
             "Landscape folders: preview recomputed ${folder.width}x${folder.height}, landscape=${landscape()}")
     }
 
+    // ── 앱 보관함의 연 폴더: 홈 폴더처럼 가운데에 4열로 모음 ──
+
+    private val watched = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
+
+    fun arrangeLibraryFolders(dragLayer: ViewGroup) {
+        for (index in 0 until dragLayer.childCount) {
+            val folder = dragLayer.getChildAt(index) as? ViewGroup ?: continue
+            if (folder.javaClass.name != "com.android.launcher3.allapps.categoryfolder.CategoryFolder") continue
+            if (watched.put(folder, true) != null) continue
+            folder.viewTreeObserver.addOnPreDrawListener {
+                if (folder.isAttachedToWindow && landscape()) {
+                    runCatching { arrange(folder) }.onFailure { HookLog.w(TAG, "Landscape folders: library folder left as is", it) }
+                }
+                true
+            }
+        }
+    }
+
+    private fun isIcon(view: View) = view.javaClass.simpleName.contains("BubbleTextView")
+
+    private fun iconGrid(view: ViewGroup): ViewGroup? {
+        val children = (0 until view.childCount).map(view::getChildAt)
+        if (children.count(::isIcon) >= 2) return view
+        return children.filterIsInstance<ViewGroup>().firstNotNullOfOrNull(::iconGrid)
+    }
+
+    private fun arrange(folder: ViewGroup) {
+        val grid = iconGrid(folder) ?: return
+        val unit = minOf(folder.rootView.width, folder.rootView.height) / 1272f
+        if (unit <= 0f || grid.width <= 0) return
+        val side = ((grid.width - 4 * 379 * unit) / 2).toInt().coerceAtLeast(0)
+        if (grid.paddingLeft != side || grid.paddingRight != side) {
+            grid.setPadding(side, grid.paddingTop, side, grid.paddingBottom)
+            return
+        }
+        // 맨 위까지 올라와 있을 때만 높이를 맞춤: 첫 줄 아이콘 가운데를 홈 폴더와 같은 높이로.
+        if (grid.canScrollVertically(-1)) return
+        val first = (0 until grid.childCount).map(grid::getChildAt).filter(::isIcon).minByOrNull { it.top } ?: return
+        val icon = first.paddingTop + (98 * unit).toInt()
+        val at = IntArray(2).also { first.getLocationOnScreen(it) }
+        val delta = at[1] + icon - (439 * unit).toInt()
+        if (delta < 24 * unit) return
+        var branch: View = grid
+        while (branch.parent !== folder) branch = branch.parent as? View ?: return
+        for (index in 0 until folder.childCount) {
+            val child = folder.getChildAt(index)
+            if (child !== branch) { child.offsetTopAndBottom(-delta); continue }
+            child.measure(View.MeasureSpec.makeMeasureSpec(child.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(child.height + delta, View.MeasureSpec.EXACTLY))
+            child.layout(child.left, child.top - delta, child.right, child.bottom)
+        }
+        LauncherLandscapeLayout.logOnce("library:${grid.javaClass.name}:$delta",
+            "Landscape folders: library folder ${grid.javaClass.name} side=$side up=$delta")
+    }
+
     // ── 연 폴더 ──
 
     /** [wide] 에 맞춰 폴더 격자를 4×3 / 3×4 로 맞춤. 세로보다 가로가 이미 넓은 격자는 그대로 둠. */

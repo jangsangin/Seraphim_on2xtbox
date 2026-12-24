@@ -243,13 +243,19 @@ internal class LauncherCategoryPanel(
         layoutDirty = true
     }
 
+    /** 런처 17.5.4 의 CategoryFolder 에는 isOpen() 이 없음 → 필드를 먼저 보고, 없어도 보관함은 열리게 함. */
+    private fun folderOpen(folder: View): Boolean =
+        runCatching { ModernReflect.getObjectField(folder, "mIsOpen") as? Boolean }.getOrNull()
+            ?: runCatching { ModernReflect.callMethod(folder, "isOpen") as? Boolean }.getOrNull()
+            ?: false
+
     fun finishClosingFolders(force: Boolean = false) {
         if (!active || finishingFolders) return
         val dragLayer = ModernReflect.callMethod(activity, "getDragLayer") as ViewGroup
         val folders = (0 until dragLayer.childCount).map { dragLayer.getChildAt(it) }
             .filterIsInstance<ViewGroup>().filter {
                 it.javaClass.name == "com.android.launcher3.allapps.categoryfolder.CategoryFolder" && ownsFolder(it) &&
-                    (force || ModernReflect.callMethod(it, "isOpen") != true)
+                    (force || !folderOpen(it))
             }
         finishingFolders = true
         try {
