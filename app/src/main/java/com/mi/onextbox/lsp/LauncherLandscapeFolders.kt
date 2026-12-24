@@ -5,6 +5,7 @@ import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
 import com.mi.onextbox.lsp.compat.HookCall
 import com.mi.onextbox.lsp.compat.HookInterceptor
 import com.mi.onextbox.lsp.compat.ModernHookBridge
@@ -166,39 +167,115 @@ internal object LauncherLandscapeFolders {
             val folder = dragLayer.getChildAt(index) as? ViewGroup ?: continue
             if (folder.javaClass.name != "com.android.launcher3.allapps.categoryfolder.CategoryFolder") continue
             if (watched.put(folder, true) != null) continue
+            val original = Original()
             folder.viewTreeObserver.addOnPreDrawListener {
-                if (folder.isAttachedToWindow && landscape()) {
-                    runCatching { arrange(folder) }.onFailure { HookLog.w(TAG, "Landscape folders: library folder left as is", it) }
-                }
+                if (folder.isAttachedToWindow) runCatching {
+                    if (landscape()) arrange(folder, original) else restore(original)
+                }.onFailure { HookLog.w(TAG, "Landscape folders: library folder left as is", it) }
                 true
             }
         }
+    }
+
+    /** 세로로 돌아갔을 때 되돌릴 값. */
+    private class Original {
+        val paddings = WeakHashMap<View, Pair<Int, Int>>()
+        val heights = WeakHashMap<View, Int>()
+        val tops = WeakHashMap<View, Int>()
+        val titles = WeakHashMap<View, Float>()
+    }
+
+    private fun restore(original: Original) {
+        original.paddings.forEach { (view, side) -> view.setPadding(side.first, view.paddingTop, side.second, view.paddingBottom) }
+        original.heights.forEach { (view, height) -> view.layoutParams = view.layoutParams.also { it.height = height } }
+        original.tops.forEach { (view, top) -> view.setPadding(view.paddingLeft, top, view.paddingRight, view.paddingBottom) }
+        original.titles.forEach { (view, x) -> view.translationX = x }
+        original.paddings.clear()
+        original.heights.clear()
+        original.tops.clear()
+        original.titles.clear()
     }
 
     private fun isIcon(view: View) = view.javaClass.simpleName.contains("BubbleTextView")
 
     private fun iconGrid(view: ViewGroup): ViewGroup? {
         val children = (0 until view.childCount).map(view::getChildAt)
-        if (children.count(::isIcon) >= 2) return view
+        if (children.any(::isIcon)) return view
         return children.filterIsInstance<ViewGroup>().firstNotNullOfOrNull(::iconGrid)
     }
 
-    private fun arrange(folder: ViewGroup) {
+    private fun title(view: View, grid: View): TextView? {
+        if (view === grid || view.visibility != View.VISIBLE) return null
+        if (view is TextView) return view.takeIf { !isIcon(it) && !it.text.isNullOrBlank() && it.width > 0 }
+        val group = view as? ViewGroup ?: return null
+        return (0 until group.childCount).firstNotNullOfOrNull { title(group.getChildAt(it), grid) }
+    }
+
+    /** [ancestor] 안에서의 위치. 열기 애니메이션의 확대와 이동은 빼고 배치 값만 더함. */
+    private fun offsetIn(view: View, ancestor: View): Pair<Int, Int> {
+        var x = 0
+        var y = 0
+        var current = view
+        while (current !== ancestor) {
+            val parent = current.parent as? View ?: break
+            x += current.left - parent.scrollX
+            y += current.top - parent.scrollY
+            current = parent
+        }
+        return x to y
+    }
+
+    /** 홈 폴더의 자리 (1272px 폭 기준): 열 간격 379, 줄 간격 300, 첫 줄 아이콘 가운데 439. */
+    private fun arrange(folder: ViewGroup, original: Original) {
         val grid = iconGrid(folder) ?: return
         val unit = minOf(folder.rootView.width, folder.rootView.height) / 1272f
-        if (unit <= 0f || grid.width <= 0) return
+        if (unit <= 0f || grid.width <= 0 || folder.width <= 0) return
+
+        title(folder, grid)?.let { title ->
+            val text = title.layout ?: return@let
+            val center = offsetIn(title, folder).first + title.compoundPaddingLeft +
+                text.getLineLeft(0) + text.getLineWidth(0) / 2f - title.scrollX
+            val shift = folder.width / 2f - center
+            if (kotlin.math.abs(title.translationX - shift) > 1f) {
+                original.titles.getOrPut(title) { title.translationX }
+                var parent = title.parent as? ViewGroup
+                while (parent != null && parent !== folder) { parent.clipChildren = false; parent = parent.parent as? ViewGroup }
+                title.translationX = shift
+            }
+        }
+
         val side = ((grid.width - 4 * 379 * unit) / 2).toInt().coerceAtLeast(0)
         if (grid.paddingLeft != side || grid.paddingRight != side) {
+            original.paddings.getOrPut(grid) { grid.paddingLeft to grid.paddingRight }
             grid.setPadding(side, grid.paddingTop, side, grid.paddingBottom)
             return
         }
-        // 맨 위까지 올라와 있을 때만 높이를 맞춤: 첫 줄 아이콘 가운데를 홈 폴더와 같은 높이로.
+
+        val icons = (0 until grid.childCount).map(grid::getChildAt).filter(::isIcon)
+        val pitch = (300 * unit).toInt()
+        var resized = false
+        for (icon in icons) {
+            val params = icon.layoutParams ?: continue
+            if (params.height == pitch) continue
+            original.heights.getOrPut(icon) { params.height }
+            // 위 여백이 크면 줄인 칸에서 이름이 잘림.
+            val top = (pitch - 275 * unit).toInt()
+            if (icon.paddingTop > top) {
+                original.tops.getOrPut(icon) { icon.paddingTop }
+                icon.setPadding(icon.paddingLeft, top, icon.paddingRight, icon.paddingBottom)
+            }
+            params.height = pitch
+            icon.layoutParams = params
+            resized = true
+        }
+        if (resized) return
+
+        // 맨 위까지 올라와 있을 때만 높이를 맞춤.
         if (grid.canScrollVertically(-1)) return
-        val first = (0 until grid.childCount).map(grid::getChildAt).filter(::isIcon).minByOrNull { it.top } ?: return
-        val icon = first.paddingTop + (98 * unit).toInt()
-        val at = IntArray(2).also { first.getLocationOnScreen(it) }
-        val delta = at[1] + icon - (439 * unit).toInt()
-        if (delta < 24 * unit) return
+        val first = icons.minByOrNull { it.top } ?: return
+        val center = folder.top + offsetIn(first, folder).second + first.paddingTop + (98 * unit).toInt()
+        val delta = center - (439 * unit).toInt()
+        if (kotlin.math.abs(delta) < 4) return
         var branch: View = grid
         while (branch.parent !== folder) branch = branch.parent as? View ?: return
         for (index in 0 until folder.childCount) {

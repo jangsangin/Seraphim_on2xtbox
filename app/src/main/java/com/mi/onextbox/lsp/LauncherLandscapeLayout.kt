@@ -608,9 +608,9 @@ internal object LauncherLandscapeLayout {
         val length = spacing(hotseat, count).length
         val portrait = saved.dock.copy(left = saved.dock.left + (saved.dock.width - length) / 2, width = length)
         val box = LauncherRotationRules.dock(portrait, short, safeTop(hotseat) - (12 * short / 1272f).roundToInt(), margin(hotseat))
-        if (!LauncherLandscapeSearch.enabled()) return box
+        if (LauncherLandscapeSearch.nativeBar(hotseat.parent as? ViewGroup) == null) return box
         // 검색바가 들어갈 자리만큼 독을 왼쪽으로.
-        val reserve = ((SEARCH_WIDTH + SEARCH_GAP + SEARCH_EDGE) * short / 1272f).roundToInt()
+        val reserve = ((SEARCH_WIDTH * LauncherLandscapeSearch.scale() + SEARCH_GAP + SEARCH_EDGE) * short / 1272f).roundToInt()
         return box.copy(left = minOf(box.left, saved.longSide - reserve - box.width))
     }
 
@@ -732,7 +732,8 @@ internal object LauncherLandscapeLayout {
         }
         val unit = screen(hotseat).first / 1272f
         LauncherLandscapeSearch.sync(dragLayer, hotseat, left + box.width + (SEARCH_GAP * unit).roundToInt(), top,
-            (SEARCH_WIDTH * unit).roundToInt(), box.height)
+            (SEARCH_WIDTH * LauncherLandscapeSearch.scale() * unit).roundToInt(), box.height)
+        LauncherLandscapeFolders.arrangeLibraryFolders(dragLayer)
         val workspace = children.firstOrNull { workspaceClass?.isInstance(it) == true }
         val indicator = workspace?.let { runCatching { ModernReflect.callMethod(it, "getPageIndicator") as? View }.getOrNull() }
         val searches = synchronized(searchViews) { searchViews.keys.toList() }
