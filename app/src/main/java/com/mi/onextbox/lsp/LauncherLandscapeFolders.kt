@@ -163,6 +163,7 @@ internal object LauncherLandscapeFolders {
     private val watched = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
 
     fun arrangeLibraryFolders(dragLayer: ViewGroup) {
+        watchCategories(dragLayer)
         for (index in 0 until dragLayer.childCount) {
             val folder = dragLayer.getChildAt(index) as? ViewGroup ?: continue
             if (folder.javaClass.name != "com.android.launcher3.allapps.categoryfolder.CategoryFolder") continue
@@ -170,30 +171,99 @@ internal object LauncherLandscapeFolders {
             val original = Original()
             folder.viewTreeObserver.addOnPreDrawListener {
                 if (folder.isAttachedToWindow) runCatching {
-                    if (landscape()) arrange(folder, original) else restore(original)
+                    if (landscape()) arrange(folder, original) else restore(folder, original)
                 }.onFailure { HookLog.w(TAG, "Landscape folders: library folder left as is", it) }
+                else {
+                    original.top = null
+                    original.key = null
+                }
                 true
             }
         }
     }
 
-    /** 세로로 돌아갔을 때 되돌릴 값. */
-    private class Original {
-        val paddings = WeakHashMap<View, Pair<Int, Int>>()
-        val heights = WeakHashMap<View, Int>()
-        val tops = WeakHashMap<View, Int>()
-        val titles = WeakHashMap<View, Float>()
+    // ── 런처 앱 보관함의 카테고리: 구조 기록 (4열 배치를 만들기 위한 확인용) ──
+
+    private fun watchCategories(dragLayer: ViewGroup) {
+        if (watched.put(dragLayer, true) != null) return
+        var done = false
+        dragLayer.viewTreeObserver.addOnPreDrawListener {
+            if (!done && landscape()) runCatching { done = logCategories() }.onFailure {
+                done = true
+                HookLog.w(TAG, "Landscape categories: structure unavailable", it)
+            }
+            true
+        }
     }
 
-    private fun restore(original: Original) {
-        original.paddings.forEach { (view, side) -> view.setPadding(side.first, view.paddingTop, side.second, view.paddingBottom) }
-        original.heights.forEach { (view, height) -> view.layoutParams = view.layoutParams.also { it.height = height } }
-        original.tops.forEach { (view, top) -> view.setPadding(view.paddingLeft, top, view.paddingRight, view.paddingBottom) }
+    /** 카테고리 목록이 화면에 보이면 한 번 기록하고 true. */
+    private fun logCategories(): Boolean {
+        val apps = ModernReflect.callMethod(LauncherLandscapeLayout.launcher(), "getAppsView") as? View ?: return false
+        val list = ModernReflect.callMethod(apps, "getCategoryRecyclerView") as? ViewGroup ?: return false
+        if (!list.isShown || list.childCount < 2 || list.width <= 0) return false
+        val manager = ModernReflect.callMethod(list, "getLayoutManager")
+        val span = runCatching { ModernReflect.callMethod(manager, "getSpanCount") }.getOrNull()
+        val lookup = runCatching { ModernReflect.callMethod(manager, "getSpanSizeLookup") }.getOrNull()
+        val items = runCatching {
+            ModernReflect.callMethod(ModernReflect.callMethod(apps, "getAppsForCategory"), "getCategoryAdapterItems") as List<*>
+        }.getOrDefault(emptyList<Any>())
+        fun tree(view: View, depth: Int): String {
+            val own = "${view.javaClass.name.substringAfterLast('.')}[${view.left},${view.top},${view.width}x${view.height}]" +
+                "v${view.visibility}"
+            if (view !is ViewGroup || depth > 5 || isIcon(view)) return own
+            return own + (0 until minOf(view.childCount, 10)).joinToString(",", "(", ")") { tree(view.getChildAt(it), depth + 1) }
+        }
+        val text = "list=${list.javaClass.name} ${list.width}x${list.height} padding=${list.paddingLeft},${list.paddingRight} " +
+            "manager=${manager?.javaClass?.name} span=$span lookup=${lookup?.javaClass?.name} " +
+            "items=${items.size} ${items.take(4).joinToString(" | ", transform = ::fields)} " +
+            "views=${(0 until minOf(list.childCount, 4)).joinToString(" | ") { tree(list.getChildAt(it), 0) }}"
+        text.chunked(3000).forEachIndexed { part, piece ->
+            LauncherLandscapeLayout.logOnce("categories:$part", "Landscape categories: $part $piece")
+        }
+        return true
+    }
+
+    /** 객체의 필드 이름과 값. 목록은 개수만 남기고, 앱 이름 같은 내용은 남기지 않음. */
+    private fun fields(item: Any?): String {
+        if (item == null) return "null"
+        return generateSequence<Class<*>>(item.javaClass) { it.superclass }.takeWhile { it != Any::class.java }
+            .flatMap { it.declaredFields.asSequence() }
+            .filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }
+            .joinToString(",", "${item.javaClass.simpleName}{", "}") { field ->
+                val value = runCatching { field.isAccessible = true; field.get(item) }.getOrNull()
+                val shown = when (value) {
+                    null -> "null"
+                    is Int, is Boolean -> value.toString()
+                    is Collection<*> -> "list(${value.size})"
+                    is Array<*> -> "array(${value.size})"
+                    else -> value.javaClass.simpleName
+                }
+                "${field.name}=$shown"
+            }
+    }
+
+    /** 세로로 돌아갔을 때 되돌릴 값. */
+    private class Original {
+        val titles = WeakHashMap<View, Float>()
+        /** 내용 전체를 위아래로 옮길 자리. 열 때 한 번 정하고, 목록을 내린 뒤에도 같은 자리를 씀. */
+        var top: Int? = null
+        /** 자리를 정할 때의 폴더 (이름과 앱 수). 다른 폴더를 열면 다시 정함. */
+        var key: String? = null
+    }
+
+    private fun restore(folder: View, original: Original) {
+        if (original.titles.isEmpty() && original.top == null) return
         original.titles.forEach { (view, x) -> view.translationX = x }
-        original.paddings.clear()
-        original.heights.clear()
-        original.tops.clear()
         original.titles.clear()
+        original.top = null
+        original.key = null
+        forceLayout(folder)
+        folder.requestLayout()
+    }
+
+    private fun forceLayout(view: View) {
+        view.forceLayout()
+        if (view is ViewGroup) for (index in 0 until view.childCount) forceLayout(view.getChildAt(index))
     }
 
     private fun isIcon(view: View) = view.javaClass.simpleName.contains("BubbleTextView")
@@ -211,6 +281,11 @@ internal object LauncherLandscapeFolders {
         return (0 until group.childCount).firstNotNullOfOrNull { title(group.getChildAt(it), grid) }
     }
 
+    /** 목록에 든 전체 항목 수. 알 수 없으면 화면에 있는 수. */
+    private fun ViewGroup.adapterCount(): Int = runCatching {
+        ModernReflect.callMethod(ModernReflect.callMethod(this, "getAdapter"), "getItemCount") as Int
+    }.getOrDefault(childCount)
+
     /** [ancestor] 안에서의 위치. 열기 애니메이션의 확대와 이동은 빼고 배치 값만 더함. */
     private fun offsetIn(view: View, ancestor: View): Pair<Int, Int> {
         var x = 0
@@ -225,7 +300,7 @@ internal object LauncherLandscapeFolders {
         return x to y
     }
 
-    /** 홈 폴더의 자리 (1272px 폭 기준): 열 간격 379, 줄 간격 300, 첫 줄 아이콘 가운데 439. */
+    /** 열 간격은 홈 폴더와 같은 379 (1272px 폭 기준), 줄 간격은 보관함 그대로. */
     private fun arrange(folder: ViewGroup, original: Original) {
         val grid = iconGrid(folder) ?: return
         val unit = minOf(folder.rootView.width, folder.rootView.height) / 1272f
@@ -244,49 +319,41 @@ internal object LauncherLandscapeFolders {
             }
         }
 
-        val side = ((grid.width - 4 * 379 * unit) / 2).toInt().coerceAtLeast(0)
-        if (grid.paddingLeft != side || grid.paddingRight != side) {
-            original.paddings.getOrPut(grid) { grid.paddingLeft to grid.paddingRight }
-            grid.setPadding(side, grid.paddingTop, side, grid.paddingBottom)
-            return
-        }
-
+        // 여백과 높이 설정은 런처의 다시 배치에 되돌려지므로, 배치가 끝난 자리를 그리기 직전에 직접 옮김.
         val icons = (0 until grid.childCount).map(grid::getChildAt).filter(::isIcon)
-        val pitch = (300 * unit).toInt()
-        var resized = false
+        val pitch = (379 * unit).toInt()
+        val start = (grid.width - 4 * pitch) / 2
+        if (start < 0) return
         for (icon in icons) {
-            val params = icon.layoutParams ?: continue
-            if (params.height == pitch) continue
-            original.heights.getOrPut(icon) { params.height }
-            // 위 여백이 크면 줄인 칸에서 이름이 잘림.
-            val top = (pitch - 275 * unit).toInt()
-            if (icon.paddingTop > top) {
-                original.tops.getOrPut(icon) { icon.paddingTop }
-                icon.setPadding(icon.paddingLeft, top, icon.paddingRight, icon.paddingBottom)
-            }
-            params.height = pitch
-            icon.layoutParams = params
-            resized = true
+            // 이미 옮긴 아이콘은 너비가 칸 간격과 같고 칸 자리에 있음.
+            if (icon.width == pitch && (icon.left - start) % pitch == 0) continue
+            val column = ((icon.left + icon.width / 2) * 4 / grid.width).coerceIn(0, 3)
+            val left = start + column * pitch
+            // 누르는 칸이 겹치지 않게 너비도 칸 간격으로 줄임.
+            icon.measure(View.MeasureSpec.makeMeasureSpec(pitch, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(icon.height, View.MeasureSpec.EXACTLY))
+            icon.layout(left, icon.top, left + pitch, icon.bottom)
         }
-        if (resized) return
 
-        // 맨 위까지 올라와 있을 때만 높이를 맞춤.
-        if (grid.canScrollVertically(-1)) return
-        val first = icons.minByOrNull { it.top } ?: return
-        val center = folder.top + offsetIn(first, folder).second + first.paddingTop + (98 * unit).toInt()
-        val delta = center - (439 * unit).toInt()
-        if (kotlin.math.abs(delta) < 4) return
         var branch: View = grid
         while (branch.parent !== folder) branch = branch.parent as? View ?: return
-        for (index in 0 until folder.childCount) {
-            val child = folder.getChildAt(index)
-            if (child !== branch) { child.offsetTopAndBottom(-delta); continue }
-            child.measure(View.MeasureSpec.makeMeasureSpec(child.width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(child.height + delta, View.MeasureSpec.EXACTLY))
-            child.layout(child.left, child.top - delta, child.right, child.bottom)
+        // 줄 수와 상관없이 두 줄 폴더를 화면 위아래 가운데에 둔 자리를 씀: 이름 위치가 항상 같음.
+        val name = title(folder, grid) ?: return
+        val key = "${name.text}:${grid.adapterCount()}"
+        if (original.key != key) {
+            val first = icons.minByOrNull { it.top } ?: return
+            val line = name.layout?.height ?: name.height
+            val blockTop = offsetIn(name, folder).second + (name.height - line) / 2
+            val blockBottom = offsetIn(first, folder).second + first.height + first.paddingTop + (260 * unit).toInt()
+            val wanted = (folder.height - (blockBottom - blockTop)) / 2
+            original.top = branch.top + wanted - (folder.top + blockTop)
+            original.key = key
         }
-        LauncherLandscapeLayout.logOnce("library:${grid.javaClass.name}:$delta",
-            "Landscape folders: library folder ${grid.javaClass.name} side=$side up=$delta")
+        val top = original.top ?: return
+        if (kotlin.math.abs(top - branch.top) < 4) return
+        branch.offsetTopAndBottom(top - branch.top)
+        LauncherLandscapeLayout.logOnce("library:${grid.javaClass.name}:$top",
+            "Landscape folders: library folder ${grid.javaClass.name} pitch=$pitch top=$top")
     }
 
     // ── 연 폴더 ──
