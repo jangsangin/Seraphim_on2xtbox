@@ -41,6 +41,7 @@ internal class LauncherCategoryPanel(
     private var cards: LauncherCategoryPageRules.LandscapeCards? = null
     /** How many more times the list may be moved to its start. */
     private var pinStart = 0
+    private var cardHeight = 0
     private var searchOpen: Boolean? = null
     private var buttonHidden = false
     private var disposed = false
@@ -84,6 +85,7 @@ internal class LauncherCategoryPanel(
             if (landscape) {
                 (ModernReflect.callMethod(apps, "getCategoryRecyclerView") as? ViewGroup)?.let(::pinLandscapeStart)
                 syncLandscapeSearch()
+                scaleLandscapeCards()
             }
         }.onFailure { HookLog.w("LauncherCategoryPage", "Category layout unavailable", it) }
         true
@@ -508,55 +510,72 @@ internal class LauncherCategoryPanel(
 
     private fun layoutLandscapeCards(recycler: ViewGroup) {
         if (apps.width <= 0 || apps.height <= 0) return
-        val next = landscapeSizes(apps.width, minOf(apps.width, apps.height),
-            (LauncherLandscapeLayout.safeTop(apps) - windowTop(recycler)).coerceAtLeast(0))
-        val navigation = ViewCompat.getRootWindowInsets(apps)
-            ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
-        val bottom = navigation + (8 * apps.resources.displayMetrics.density).toInt()
-        if (recycler.paddingLeft != next.left || recycler.paddingRight != next.right ||
-            recycler.paddingTop != next.top || recycler.paddingBottom != bottom
-        ) {
-            recycler.setPadding(next.left, next.top, next.right, bottom)
+        val next = LauncherCategoryPageRules.landscapeCards(
+            minOf(apps.width, apps.height), recycler.height.takeIf { it > 0 } ?: apps.height,
+            (LauncherLandscapeLayout.safeTop(apps) - windowTop(recycler)).coerceAtLeast(0),
+            dimension("category_page_padding_start"), dimension("category_folder_padding_start"),
+        )
+        if (recycler.paddingLeft != next.left || recycler.paddingRight != next.right || recycler.paddingTop != 0 || recycler.paddingBottom != 0) {
+            recycler.setPadding(next.left, 0, next.right, 0)
         }
         recycler.clipToPadding = false
         recycler.clipChildren = false
         val manager = ModernReflect.callMethod(recycler, "getLayoutManager") ?: return
-        // The launcher puts its own two columns back whenever the device profile changes.
-        if (ModernReflect.callMethod(manager, "getSpanCount") != LauncherCategoryPageRules.LANDSCAPE_COLUMNS) {
-            ModernReflect.callMethod(manager, "setSpanCount", LauncherCategoryPageRules.LANDSCAPE_COLUMNS)
-        }
+        // 0 = HORIZONTAL
+        if (ModernReflect.callMethod(manager, "getOrientation") != 0) ModernReflect.callMethod(manager, "setOrientation", 0)
         if (cards == next) return
         cards = next
         pinStart = 8
-        // Cards bound before the list had its size used estimated widths.
+        // Cards bound before the list had its size used estimated gaps.
         for (index in 0 until recycler.childCount) bindLandscapeCard(recycler.getChildAt(index))
         HookLog.i("LauncherCategoryPage", "Landscape library: $next, page=${apps.width}x${apps.height}")
         recycler.requestLayout()
     }
 
-    private fun landscapeSizes(width: Int, short: Int, safeTop: Int) = LauncherCategoryPageRules.landscapeCards(
-        width, short, safeTop, dimension("category_page_padding_start"), dimension("category_folder_padding_start"))
+    fun ownsLayoutManager(manager: Any?): Boolean = landscape && ::apps.isInitialized && cards != null &&
+        manager === ModernReflect.callMethod(ModernReflect.callMethod(apps, "getCategoryRecyclerView"), "getLayoutManager")
+
+    /** Top of a card in the sideways list, or null for the empty header and footer. */
+    fun landscapeCardTop(card: View, top: Int): Int? {
+        val cards = cards ?: return null
+        if (!isCard(card)) return null
+        val height = card.measuredHeight
+        if (height > 0 && (cardHeight == 0 || height < cardHeight)) cardHeight = height
+        return LauncherCategoryPageRules.landscapeCardTop(cards, if (top > 0) 1 else 0)
+    }
 
     private fun isCard(view: View) = view.javaClass.name == "com.android.launcher3.allapps.OplusCategoryLayout"
 
-    /** Give a bound card its portrait width; the suggestion row spans all four columns. */
+    /** Give a bound row the width it had in portrait instead of the full page. */
     fun bindLandscapeCard(view: View) {
-        // Header and footer only reserve vertical space and keep their size.
-        if (!isCard(view)) return
         val params = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
-        val decor = activity.window.decorView
-        val short = minOf(decor.width, decor.height).takeIf { it > 0 } ?: return
-        val sizes = cards ?: landscapeSizes(maxOf(decor.width, decor.height), short, LauncherLandscapeLayout.safeTop(apps))
-        val suggestion = (view as ViewGroup).let { card ->
-            (0 until card.childCount).map(card::getChildAt)
-                .firstOrNull { it.javaClass.name == "com.android.launcher3.allapps.OplusCategoryIconContainer" }
-                ?.let { ModernReflect.getIntField(it, "mDisplay") == 0 } == true
-        }
-        val width = if (suggestion) sizes.rowWidth else sizes.cardWidth
-        if (params.width == width && params.rightMargin == 0) return
+        val short = minOf(activity.window.decorView.width, activity.window.decorView.height).takeIf { it > 0 } ?: return
+        val sizes = cards ?: LauncherCategoryPageRules.landscapeCards(short, short, LauncherLandscapeLayout.safeTop(apps),
+            dimension("category_page_padding_start"), dimension("category_folder_padding_start"))
+        // Header and footer only reserve vertical space in portrait.
+        val width = if (isCard(view)) sizes.cardWidth else 1
+        val gap = if (isCard(view)) sizes.columnGap else 0
+        if (isCard(view) && view.paddingTop != 0) view.setPadding(view.paddingLeft, 0, view.paddingRight, view.paddingBottom)
+        if (params.width == width && params.rightMargin == gap) return
         params.width = width
-        params.rightMargin = 0
+        params.rightMargin = gap
         view.layoutParams = params
+    }
+
+    private fun scaleLandscapeCards() {
+        val cards = cards ?: return
+        val scale = LauncherCategoryPageRules.landscapeCardScale(cards, cardHeight)
+        if (scale == 1f) return
+        val recycler = ModernReflect.callMethod(apps, "getCategoryRecyclerView") as? ViewGroup ?: return
+        for (index in 0 until recycler.childCount) {
+            val card = recycler.getChildAt(index)
+            // Any other value belongs to a running native animation.
+            if (!isCard(card) || card.scaleX != 1f || card.scaleY != 1f) continue
+            card.pivotX = card.width / 2f
+            card.pivotY = 0f
+            card.scaleX = scale
+            card.scaleY = scale
+        }
     }
 
     /**
@@ -569,10 +588,19 @@ internal class LauncherCategoryPanel(
             pinStart = 0
             return
         }
-        if (!recycler.canScrollVertically(-1)) return
+        if (!recycler.canScrollHorizontally(-1)) return
         pinStart--
-        HookLog.i("LauncherCategoryPage", "Landscape library: moved to its start, first=${recycler.getChildAt(0).top}, padding=${recycler.paddingTop}")
+        HookLog.i("LauncherCategoryPage", "Landscape library: moved to its start, first=${recycler.getChildAt(0).left}, padding=${recycler.paddingLeft}")
         ModernReflect.callMethod(recycler, "scrollToPosition", 0)
+    }
+
+    /** How far the list has moved from its start, as far as it matters for the button (then the button is off screen). */
+    private fun landscapeScroll(): Int {
+        val recycler = ModernReflect.callMethod(apps, "getCategoryRecyclerView") as? ViewGroup ?: return 0
+        if (recycler.childCount == 0 || !recycler.canScrollHorizontally(-1)) return 0
+        val first = (0 until recycler.childCount).map(recycler::getChildAt)
+            .firstOrNull { ModernReflect.callMethod(recycler, "getChildAdapterPosition", it) == 0 } ?: return recycler.paddingLeft
+        return (recycler.paddingLeft - first.left).coerceIn(0, recycler.paddingLeft)
     }
 
     /** Only the round button stays (top left); the search bar appears centred while searching. */
@@ -593,8 +621,8 @@ internal class LauncherCategoryPanel(
         }
         val size = ModernReflect.callMethod(button, "getMainBtnWidth") as Int
         val rest = (cards?.buttonLeft ?: return) - (row.left + button.right - button.paddingRight - size)
-        // The button stays in the strip left of the cards, which scroll up and down beside it.
-        val rowX = if (searching) 0f else rest.toFloat()
+        // The button belongs to the strip before the first card and moves away with it, so it never covers a card.
+        val rowX = if (searching) 0f else (rest - landscapeScroll()).toFloat()
         val barX = if (searching) 0f else -2f * row.width
         if (row.translationX != rowX) row.translationX = rowX
         if (bar.translationX != barX) bar.translationX = barX
@@ -668,7 +696,7 @@ internal class LauncherCategoryPanel(
     }
 
     fun fadeBounds(view: View): LauncherCategoryPageRules.Fade =
-        // The status bar is hidden in landscape, so the cards need no fade at the top.
+        // Sideways cards never pass under the status bar.
         if (landscape && view === ModernReflect.callMethod(apps, "getCategoryRecyclerView")) LauncherCategoryPageRules.Fade(0, 0)
         else LauncherCategoryPageRules.topFade(statusTop, contentTop, layoutTop(view), view.height)
 
