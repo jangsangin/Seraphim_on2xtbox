@@ -95,8 +95,6 @@ internal object LauncherLandscapeSearch {
         /** 로고, 바로가기, 마이크, 렌즈 순서. 위젯이 새로 만들어지면 다시 찾음. */
         private var icons = emptyList<ImageView>()
         private val iconSizes = WeakHashMap<View, Pair<Int, Int>>()
-        /** 아이콘이 없는 뷰 중 배경처럼 가로를 채우는 것인지. 처음 본 크기로 정함. */
-        private val fill = WeakHashMap<View, Boolean>()
         private val scaleTypes = WeakHashMap<ImageView, ImageView.ScaleType>()
         /** 손대기 전의 (검색창 안 가로 위치, 너비). */
         private val origin = WeakHashMap<View, Pair<Int, Int>>()
@@ -311,7 +309,7 @@ internal object LauncherLandscapeSearch {
                         put(child, 0, y, width, width)
                         centerInUnit(child as ViewGroup, icons[order], width)
                     }
-                } else if (inside > 0 || fill.getOrPut(child) { child.measuredWidth >= native.measuredWidth / 2 }) {
+                } else if (inside > 0 || wide(child)) {
                     if (child is ImageView) {
                         scaleTypes.getOrPut(child) { child.scaleType }
                         if (child.scaleType != ImageView.ScaleType.FIT_XY) child.scaleType = ImageView.ScaleType.FIT_XY
@@ -330,6 +328,12 @@ internal object LauncherLandscapeSearch {
                 }
             }
         }
+
+        /**
+         * 배경처럼 가로를 채우는 뷰인지. 손대기 전 너비로 판단함: 바깥 뷰를 다시 측정하면
+         * 속의 measuredWidth 는 이미 좁아져 있음.
+         */
+        private fun wide(view: View) = (origin[view]?.second ?: 0) >= native.measuredWidth / 2
 
         private fun inBarOf(view: View, ancestor: View) =
             generateSequence(view.parent) { it.parent }.any { it === ancestor }
