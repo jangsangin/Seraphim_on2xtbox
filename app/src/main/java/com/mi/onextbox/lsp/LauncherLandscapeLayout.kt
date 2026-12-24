@@ -31,6 +31,9 @@ import kotlin.math.roundToInt
  */
 internal object LauncherLandscapeLayout {
     private const val TAG = "ONextBox-Launcher"
+    private const val SEARCH_WIDTH = 167
+    private const val SEARCH_GAP = 32
+    private const val SEARCH_EDGE = 46
     private const val PREFS = "onextbox_home_rotation"
     private const val CONTAINER = "com.android.launcher3.ShortcutAndWidgetContainer"
     private const val LAYOUT_PARAMS = "com.android.launcher3.celllayout.CellLayoutLayoutParams"
@@ -157,6 +160,10 @@ internal object LauncherLandscapeLayout {
                 after = { measureHotseat(it.thisObject as? ViewGroup) })
             hook(hotseat, "onLayout", after = { layoutHotseat(it.thisObject as? ViewGroup) })
             hook(ModernReflect.findClass(DRAG_LAYER, loader), "onLayout", after = { layoutDragLayer(it.thisObject as? ViewGroup) })
+
+            hook(ModernReflect.findClass(DRAG_LAYER, loader), "dispatchTouchEvent", before = { call ->
+                (call.argOrNull(0) as? android.view.MotionEvent)?.let(LauncherLandscapeSearch::onLayerTouch)
+            })
 
             // 홈 검색창: 가로에서는 투명 + 터치 무시
             ModernReflect.findClassIfExists(BOTTOM_SEARCH, loader)?.let { search ->
@@ -392,6 +399,8 @@ internal object LauncherLandscapeLayout {
         val slots: List<LauncherRotationRules.Cell>, val content: Int, val icon: Int, val top: Int, val margin: Int,
         /** 항목 묶음(ShortcutAndWidgetContainer)의 화면 왼쪽 위. */
         val originX: Int, val originY: Int, val fits: Boolean, val skipped: Int,
+        /** 위젯·폴더·아이콘을 함께 옮기는 가로 거리 (서로의 간격은 그대로). */
+        val dx: Int,
     ) {
         /** 가로 칸 수: 세로의 줄과 열이 서로 바뀜. */
         val columns get() = home.rows
@@ -400,7 +409,7 @@ internal object LauncherLandscapeLayout {
         fun place(index: Int) = place(items[index], slots[index])
 
         fun place(item: LauncherRotationRules.Cell, slot: LauncherRotationRules.Cell) =
-            LauncherRotationRules.place(home, item, slot, content, icon, top, margin)
+            LauncherRotationRules.place(home, item, slot, content, icon, top, margin).let { it.copy(left = it.left + dx) }
     }
 
     /** 이 항목 묶음이 가로로 놓인 홈 페이지면 그 배치, 아니면 null. */
@@ -428,9 +437,13 @@ internal object LauncherLandscapeLayout {
         val slots = arranged ?: items.map { LauncherRotationRules.turn(it, columns) }
         val contentSize = (contentHeight?.invoke(content) as? Int)?.takeIf { it > 0 } ?: home.cellHeight
         val icon = iconSize(content) ?: (home.cellWidth * 2 / 3)
+        // 화면 왼쪽 여백(첫 열 아이콘 앞)과 독까지의 간격(마지막 열 아이콘 뒤)이 같아지게 가운데에 둠.
+        val gridLeft = home.originY + (home.cellHeight - contentSize).coerceAtLeast(0) / 2
+        val gridRight = gridLeft + home.cellHeight * (home.rows - 1) + icon
+        val dx = hotseat()?.let { (dockBox(it).left - gridRight - gridLeft) / 2 } ?: 0
         return Page(home, shown, items, LauncherLandscapeDrag.ownSlots(content, shown, items, slots, rows, columns),
             contentSize, icon, safeTop(content), margin(content), origin[0] + content.left, origin[1] + content.top,
-            arranged != null, views.size - shown.size)
+            arranged != null, views.size - shown.size, dx)
     }
 
     /** 가로 자리를 각 항목의 x, y 에 써 넣음. 바로 뒤에 순정 배치가 그 값으로 놓음. */
@@ -594,7 +607,11 @@ internal object LauncherLandscapeLayout {
         val short = saved.home.shortSide
         val length = spacing(hotseat, count).length
         val portrait = saved.dock.copy(left = saved.dock.left + (saved.dock.width - length) / 2, width = length)
-        return LauncherRotationRules.dock(portrait, short, safeTop(hotseat) - (12 * short / 1272f).roundToInt(), margin(hotseat))
+        val box = LauncherRotationRules.dock(portrait, short, safeTop(hotseat) - (12 * short / 1272f).roundToInt(), margin(hotseat))
+        if (!LauncherLandscapeSearch.enabled()) return box
+        // 검색바가 들어갈 자리만큼 독을 왼쪽으로.
+        val reserve = ((SEARCH_WIDTH + SEARCH_GAP + SEARCH_EDGE) * short / 1272f).roundToInt()
+        return box.copy(left = minOf(box.left, saved.longSide - reserve - box.width))
     }
 
     /** 아이콘 [count] 개일 때 위에서부터 각 줄의 가운데 (화면 좌표). */
@@ -701,6 +718,7 @@ internal object LauncherLandscapeLayout {
         val children = (0 until dragLayer.childCount).map(dragLayer::getChildAt)
         val hotseat = children.firstOrNull { hotseatClass?.isInstance(it) == true } as? ViewGroup ?: return
         if (!landscape(hotseat)) {
+            LauncherLandscapeSearch.remove()
             synchronized(hiddenSearch) { hiddenSearch.keys.toList().also { hiddenSearch.clear() } }
                 .forEach { search -> runCatching { searchAlpha?.invoke(search, 1f) } }
             return
@@ -712,6 +730,9 @@ internal object LauncherLandscapeLayout {
         if (hotseat.left != left || hotseat.top != top || hotseat.width != box.width || hotseat.height != box.height) {
             hotseat.layout(left, top, left + box.width, top + box.height)
         }
+        val unit = screen(hotseat).first / 1272f
+        LauncherLandscapeSearch.sync(dragLayer, hotseat, left + box.width + (SEARCH_GAP * unit).roundToInt(), top,
+            (SEARCH_WIDTH * unit).roundToInt(), box.height)
         val workspace = children.firstOrNull { workspaceClass?.isInstance(it) == true }
         val indicator = workspace?.let { runCatching { ModernReflect.callMethod(it, "getPageIndicator") as? View }.getOrNull() }
         val searches = synchronized(searchViews) { searchViews.keys.toList() }
