@@ -91,6 +91,7 @@ internal object LauncherLandscapeFolders {
             hook(FOLDER, "getContentAreaHeight", after = { call -> fitFolder(call) })
         }
         HookLog.i(TAG, "Landscape folders: hooks ok ($count)")
+        LauncherLandscapeCategories.install(loader)
     }
 
     // ── 폴더 상자와 속 아이콘을 세로 크기로 ──
@@ -163,6 +164,7 @@ internal object LauncherLandscapeFolders {
     private val watched = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
 
     fun arrangeLibraryFolders(dragLayer: ViewGroup) {
+        LauncherLandscapeCategories.watch(dragLayer)
         for (index in 0 until dragLayer.childCount) {
             val folder = dragLayer.getChildAt(index) as? ViewGroup ?: continue
             if (folder.javaClass.name != "com.android.launcher3.allapps.categoryfolder.CategoryFolder") continue
@@ -172,6 +174,10 @@ internal object LauncherLandscapeFolders {
                 if (folder.isAttachedToWindow) runCatching {
                     if (landscape()) arrange(folder, original) else restore(folder, original)
                 }.onFailure { HookLog.w(TAG, "Landscape folders: library folder left as is", it) }
+                else {
+                    original.top = null
+                    original.key = null
+                }
                 true
             }
         }
@@ -180,8 +186,10 @@ internal object LauncherLandscapeFolders {
     /** 세로로 돌아갔을 때 되돌릴 값. */
     private class Original {
         val titles = WeakHashMap<View, Float>()
-        /** 내용 전체를 위아래로 옮길 자리. 목록을 내린 뒤에도 같은 자리를 씀. */
+        /** 내용 전체를 위아래로 옮길 자리. 열 때 한 번 정하고, 목록을 내린 뒤에도 같은 자리를 씀. */
         var top: Int? = null
+        /** 자리를 정할 때의 폴더 (이름과 앱 수). 다른 폴더를 열면 다시 정함. */
+        var key: String? = null
     }
 
     private fun restore(folder: View, original: Original) {
@@ -189,6 +197,7 @@ internal object LauncherLandscapeFolders {
         original.titles.forEach { (view, x) -> view.translationX = x }
         original.titles.clear()
         original.top = null
+        original.key = null
         forceLayout(folder)
         folder.requestLayout()
     }
@@ -213,6 +222,11 @@ internal object LauncherLandscapeFolders {
         return (0 until group.childCount).firstNotNullOfOrNull { title(group.getChildAt(it), grid) }
     }
 
+    /** 목록에 든 전체 항목 수. 알 수 없으면 화면에 있는 수. */
+    private fun ViewGroup.adapterCount(): Int = runCatching {
+        ModernReflect.callMethod(ModernReflect.callMethod(this, "getAdapter"), "getItemCount") as Int
+    }.getOrDefault(childCount)
+
     /** [ancestor] 안에서의 위치. 열기 애니메이션의 확대와 이동은 빼고 배치 값만 더함. */
     private fun offsetIn(view: View, ancestor: View): Pair<Int, Int> {
         var x = 0
@@ -227,7 +241,7 @@ internal object LauncherLandscapeFolders {
         return x to y
     }
 
-    /** 홈 폴더의 자리 (1272px 폭 기준): 열 간격 379, 첫 줄 아이콘 가운데 439. 줄 간격은 보관함 그대로. */
+    /** 열 간격은 홈 폴더와 같은 379 (1272px 폭 기준), 줄 간격은 보관함 그대로. */
     private fun arrange(folder: ViewGroup, original: Original) {
         val grid = iconGrid(folder) ?: return
         val unit = minOf(folder.rootView.width, folder.rootView.height) / 1272f
@@ -264,11 +278,17 @@ internal object LauncherLandscapeFolders {
 
         var branch: View = grid
         while (branch.parent !== folder) branch = branch.parent as? View ?: return
-        // 맨 위까지 올라와 있을 때만 자리를 새로 계산함.
-        if (!grid.canScrollVertically(-1)) {
+        // 줄 수와 상관없이 두 줄 폴더를 화면 위아래 가운데에 둔 자리를 씀: 이름 위치가 항상 같음.
+        val name = title(folder, grid) ?: return
+        val key = "${name.text}:${grid.adapterCount()}"
+        if (original.key != key) {
             val first = icons.minByOrNull { it.top } ?: return
-            val center = folder.top + offsetIn(first, folder).second + first.paddingTop + (98 * unit).toInt()
-            original.top = branch.top - (center - (439 * unit).toInt())
+            val line = name.layout?.height ?: name.height
+            val blockTop = offsetIn(name, folder).second + (name.height - line) / 2
+            val blockBottom = offsetIn(first, folder).second + first.height + first.paddingTop + (260 * unit).toInt()
+            val wanted = (folder.height - (blockBottom - blockTop)) / 2
+            original.top = branch.top + wanted - (folder.top + blockTop)
+            original.key = key
         }
         val top = original.top ?: return
         if (kotlin.math.abs(top - branch.top) < 4) return
