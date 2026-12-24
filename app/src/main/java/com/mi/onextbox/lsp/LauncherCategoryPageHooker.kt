@@ -587,6 +587,31 @@ internal object LauncherCategoryPageHooker {
                 // Align standalone results at the top without the normal drawer's bottom offset.
                 if (isPanelView(chain.getArg(1))) 0f else chain.proceed()
             }
+            // Taps in the library must not be dropped by a launcher transition flag that stayed set.
+            runCatching {
+                val gate = ModernReflect.findClass("com.android.launcher3.allapps.OplusExitDrawerCanBeBlockedUtils", loader)
+                    .declaredMethods.single { it.name == "isInterceptClickForFolderOrIcon" }
+                install(gate) { chain ->
+                    val blocked = chain.proceed() as Boolean
+                    val session = sessions[chain.getArg(0)]
+                    if (blocked && session?.isSettledPanel == true) {
+                        HookLog.i(TAG, "Library click: native gate released")
+                        false
+                    } else blocked
+                }
+                val handler = ModernReflect.findClass("com.android.launcher3.touch.OplusItemClickHandler", loader)
+                val click = handler.declaredMethods.single {
+                    it.name == "onClick" && !it.isBridge && it.parameterTypes.singleOrNull() == View::class.java
+                }
+                // The gate is small enough to be inlined into the click handler.
+                if (!ModernHookRuntime.requireModule().deoptimize(click)) HookLog.w(TAG, "Library click deoptimization unavailable")
+                install(click) { chain ->
+                    val view = chain.getArg(0) as? View
+                    if (view != null) runCatching { sessions.values.forEach { it.prepareLibraryClick(view) } }
+                        .onFailure { HookLog.w(TAG, "Library click check unavailable", it) }
+                    chain.proceed()
+                }
+            }.onFailure { HookLog.w(TAG, "Library click fix unavailable", it) }
             // Landscape library. Any missing piece only turns this part off; the portrait page keeps working.
             fun landscapeSession(view: Any?): Session? =
                 (view as? View)?.let { sessions.values.firstOrNull { session -> session.landscapePanel && session.isPanelView(it) } }
@@ -1373,6 +1398,17 @@ internal object LauncherCategoryPageHooker {
             }
         }
 
+        /** The library is open and no swipe or animation of ours is running. */
+        val isSettledPanel: Boolean get() = hasActivePanel && !ownsGesture && api.getState.invoke(manager) === allApps
+
+        fun prepareLibraryClick(view: View) {
+            if (!hasActivePanel || (!isPanelView(view) && panelFolderFor(view) == null)) return
+            val switching = ModernReflect.callMethod(workspace, "isSwitchingState") == true
+            val transition = runCatching { ModernReflect.callMethod(manager, "isInTransition") }.getOrNull()
+            HookLog.i(TAG, "Library click: view=${view.javaClass.simpleName}, settled=$isSettledPanel, " +
+                "switching=$switching, transition=$transition")
+            if (switching && isSettledPanel) ModernReflect.setObjectField(workspace, "mIsSwitchingState", false)
+        }
         fun syncStore(source: Any) { panel?.syncStore(source) }
         val landscapePanel: Boolean get() = panel?.landscape == true
         fun ownsLayoutManager(manager: Any?): Boolean = panel?.ownsLayoutManager(manager) == true
