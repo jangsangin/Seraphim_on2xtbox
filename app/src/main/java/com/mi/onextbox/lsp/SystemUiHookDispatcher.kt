@@ -71,6 +71,7 @@ internal object SystemUiHookDispatcher {
         RuntimeDiagnostics.measure("PasswordDialHighlightHooker.hook") { PasswordDialHighlightHooker.hook(classLoader) }
         RuntimeDiagnostics.measure("PinSwipeInputHooker.hook") { PinSwipeInputHooker.hook(classLoader) }
         SystemUiWindowVisibilityObservers.retireLegacyHooks()
+        RuntimeDiagnostics.measure("LauncherStatusBarHandoffHooker.hook") { LauncherStatusBarHandoffHooker.hook(classLoader) }
         RuntimeDiagnostics.measure("PinShuffleInputHooker.hook") { PinShuffleInputHooker.hook(classLoader) }
         RuntimeDiagnostics.measure("PasswordEmergencyHooker.hook") { PasswordEmergencyHooker.hook(classLoader) }
         RuntimeDiagnostics.measure("FluidCloudMediaBlacklistHooker.hook") { FluidCloudMediaBlacklistHooker.hook(classLoader) }
