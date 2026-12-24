@@ -4,6 +4,7 @@ import com.mi.onextbox.lsp.LauncherRotationRules.Box
 import com.mi.onextbox.lsp.LauncherRotationRules.Cell
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -171,12 +172,18 @@ class LauncherRotationRulesTest {
     }
 
     @Test
-    fun libraryCardsUseFourColumnsThatFit() {
-        val cards = LauncherCategoryPageRules.landscapeCards(2772, 1272, safeTop, 56, 56)
+    fun libraryCardsUseTwoRowsThatFit() {
+        val cards = LauncherCategoryPageRules.landscapeCards(1272, 1272, safeTop, 56, 56)
         assertEquals(580, cards.cardWidth)
-        assertEquals(safeTop, cards.top)
-        assertTrue(cards.cardWidth <= cards.columnWidth)
-        assertTrue(cards.left + cards.columnWidth * 4 + cards.right <= 2772)
-        assertEquals(cards.columnWidth * 3 + cards.cardWidth, cards.rowWidth)
+        // Same distance sideways as downwards.
+        assertEquals(cards.rowPitch, cards.cardWidth + cards.columnGap)
+        val scale = LauncherCategoryPageRules.landscapeCardScale(cards, 586)
+        assertTrue("scale=$scale", scale in 0.99f..1f)
+        val upper = LauncherCategoryPageRules.landscapeCardTop(cards, 1)
+        val lower = LauncherCategoryPageRules.landscapeCardTop(cards, 0)
+        assertEquals(safeTop, upper)
+        assertTrue(upper + 586 * scale < lower)
+        assertTrue(lower + 586 * scale <= 1272)
+        assertNotNull(cards)
     }
 }
