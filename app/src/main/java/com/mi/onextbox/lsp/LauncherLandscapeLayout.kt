@@ -719,7 +719,7 @@ internal object LauncherLandscapeLayout {
             val away = dragLayer.height * 2
             if (indicator.top < away) indicator.layout(indicator.left, away, indicator.right, away + indicator.height)
         }
-        logOnce("dock:$box:${indicator?.javaClass?.simpleName}:${searches.size}",
+        logOnce("dock:$box:${indicator?.javaClass?.simpleName}",
             "Landscape layout: dock at $box in ${dragLayer.width}x${dragLayer.height}, icons=${container(hotseat)?.childCount}, " +
                 "translation=${hotseat.translationX},${hotseat.translationY}, indicator=${indicator?.javaClass?.simpleName} " +
                 "(in drag layer=${indicator?.parent === dragLayer}), search=${LauncherLandscapeSearch.nativeBar(dragLayer) != null}")
