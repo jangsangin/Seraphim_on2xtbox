@@ -75,28 +75,30 @@ internal object LauncherCategoryPageRules {
         return ColorLayout(titleTop, titleTop + titleHeight.coerceAtLeast(0) + (12 * scale).roundToInt())
     }
 
-    /** Landscape library: a full row of suggestions, then four category cards per row, scrolling downwards. */
-    const val LANDSCAPE_COLUMNS = 4
-    const val LANDSCAPE_SUGGESTIONS = 8
-
+    /** Landscape library: two rows of cards scrolling sideways. Portrait pixels scaled by the short side. */
     data class LandscapeCards(
-        val left: Int, val top: Int, val right: Int, val cardWidth: Int, val columnWidth: Int, val buttonLeft: Int,
-    ) {
-        /** From the left edge of the first card to the right edge of the last one. */
-        val rowWidth: Int get() = columnWidth * (LANDSCAPE_COLUMNS - 1) + cardWidth
-    }
+        val left: Int, val top: Int, val right: Int, val cardWidth: Int, val columnGap: Int,
+        val rowPitch: Int, val rowGap: Int, val buttonLeft: Int,
+    )
 
-    /** Portrait pixels scaled by the short side. The strip left of the cards holds the round button. */
-    fun landscapeCards(width: Int, shortSide: Int, safeTop: Int, pagePadding: Int, folderGap: Int): LandscapeCards {
+    fun landscapeCards(shortSide: Int, height: Int, safeTop: Int, pagePadding: Int, folderGap: Int): LandscapeCards {
         val unit = shortSide.coerceAtLeast(1) / 1272f
         fun px(value: Int) = (value * unit).roundToInt()
-        val left = (px(423) - folderGap / 2).coerceAtLeast(0)
-        val right = (px(56) - folderGap / 2).coerceAtLeast(0)
-        val column = ((width - left - right) / LANDSCAPE_COLUMNS).coerceAtLeast(1)
-        // Never wider than a portrait card: the icons inside keep their portrait size.
-        val card = ((shortSide - 2 * pagePadding) / 2).coerceIn(1, column)
-        return LandscapeCards(left, safeTop.coerceAtLeast(0), right, card, column, px(190))
+        val card = ((shortSide - 2 * pagePadding) / 2).coerceAtLeast(1)
+        val gap = px(22)
+        val top = safeTop.coerceAtLeast(0)
+        // Cards are square inside their view, so equal pitches give equal gaps sideways and downwards (the view may overlap its neighbour).
+        val pitch = ((height - top - px(36) + gap) / 2).coerceAtLeast(1)
+        return LandscapeCards(px(423) - folderGap / 2, top, px(56) - folderGap / 2, card, pitch - card,
+            pitch, gap, px(190))
     }
+
+    /** The first card of a column was the left one in portrait, so it sits below; the second sits above. */
+    fun landscapeCardTop(cards: LandscapeCards, spanIndex: Int): Int =
+        cards.top + if (spanIndex == 0) cards.rowPitch else 0
+
+    fun landscapeCardScale(cards: LandscapeCards, cardHeight: Int): Float =
+        if (cardHeight <= 0) 1f else ((cards.rowPitch - cards.rowGap).toFloat() / cardHeight).coerceIn(0.5f, 1f)
 
     fun supportsMode(standard: Boolean, drawer: Boolean): Boolean = standard || drawer
 

@@ -18,6 +18,7 @@ internal object SystemUiHookDispatcher {
         SystemUiRetiredOptimizations.retirePreviousHooks()
         DeviceSpaceInflationPreparation.install(classLoader)
         installColorOs17(classLoader)
+        LandscapeWallpaperHooker.hook(classLoader)
 
         // An inactive scope still owns its preference listeners and can accept a new generation.
         ModernHotReloadSession.current?.acceptEmptyHookSet()
