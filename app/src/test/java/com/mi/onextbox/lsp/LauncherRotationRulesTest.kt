@@ -190,12 +190,28 @@ class LauncherRotationRulesTest {
     /** 리노, 12-26: the clock widget must not flicker while turning. */
     @Test
     fun newClockWaitsForItsColour() {
-        assertEquals(650L, LauncherRotationRules.clockWait(0, live = false, sinceMatch = null))
-        assertEquals(0L, LauncherRotationRules.clockWait(650, live = false, sinceMatch = null))
+        fun wait(elapsed: Long, live: Boolean, sinceMatch: Long?, landscape: Boolean = true) =
+            LauncherRotationRules.clockWait(elapsed, landscape, live, sinceMatch)
+        assertEquals(650L, wait(0, live = false, sinceMatch = null))
+        assertEquals(0L, wait(650, live = false, sinceMatch = null))
         // A live wallpaper has to arrive in the new direction first, but never for longer than 1.1 s.
-        assertTrue(LauncherRotationRules.clockWait(700, live = true, sinceMatch = null) > 0)
-        assertEquals(100L, LauncherRotationRules.clockWait(700, live = true, sinceMatch = 50))
-        assertEquals(0L, LauncherRotationRules.clockWait(700, live = true, sinceMatch = 300))
-        assertEquals(0L, LauncherRotationRules.clockWait(1100, live = true, sinceMatch = null))
+        assertTrue(wait(700, live = true, sinceMatch = null) > 0)
+        assertEquals(100L, wait(700, live = true, sinceMatch = 50))
+        assertEquals(0L, wait(700, live = true, sinceMatch = 300))
+        assertEquals(0L, wait(1100, live = true, sinceMatch = null))
+        // The landscape wallpaper is asked for again before the clock is shown.
+        assertTrue(LauncherRotationRules.CLOCK_REFRESH_MS < wait(0, live = true, sinceMatch = null))
+        // Portrait starts with the right colour, so the old picture leaves during the turn.
+        assertEquals(200L, wait(0, live = true, sinceMatch = null, landscape = false))
+        assertEquals(0L, wait(400, live = true, sinceMatch = null, landscape = false))
+    }
+
+    @Test
+    fun landscapeClockStaysSeeThroughOnBrightWallpaper() {
+        // Colours behind the clock in 리노's 12-26 videos: portrait dark, landscape gold.
+        assertEquals(1f, LauncherRotationRules.clockGlass(80, 50, 20), 0.001f)
+        assertEquals(0.7f, LauncherRotationRules.clockGlass(155, 107, 58), 0.001f)
+        assertEquals(1f, LauncherRotationRules.clockGlass(0, 0, 0), 0.001f)
+        assertEquals(0.7f, LauncherRotationRules.clockGlass(255, 255, 255), 0.001f)
     }
 }
