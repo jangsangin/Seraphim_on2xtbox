@@ -96,6 +96,8 @@ internal object LauncherLandscapeFolders {
         HookLog.i(TAG, "Landscape folders: hooks ok ($count)")
         runCatching { LauncherLandscapeCategories.install(loader) }
             .onFailure { HookLog.w(TAG, "Landscape categories: unavailable", it) }
+        runCatching { LauncherLandscapeLetters.install(loader) }
+            .onFailure { HookLog.w(TAG, "Landscape letters: unavailable", it) }
     }
 
     // ── 폴더 상자와 속 아이콘을 세로 크기로 ──

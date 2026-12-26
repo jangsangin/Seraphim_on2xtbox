@@ -18,6 +18,7 @@ class LauncherLandscapeHookContractTest {
             source("LauncherLandscapeFolders").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeDrag").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeCategories").substringAfter("fun install(loader").substringBefore("\n    }\n"),
+            source("LauncherLandscapeLetters").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeSwipe").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeClock").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeStatusBar").substringAfter("fun install(loader").substringBefore("\n    }\n"),
@@ -102,5 +103,23 @@ class LauncherLandscapeHookContractTest {
         // Only once the drawer in front is known to be the native one.
         val sync = source("LauncherLandscapeCategories").substringAfter("private fun sync")
         assertTrue(sync.indexOf("ownsAdapter(adapter)") < sync.indexOf("raise(apps, now)"))
+    }
+
+    /** 리노, 12-26: scrubbing the letters in landscape showed no icons; the native sizes follow the long side there. */
+    @Test fun lettersKeepTheirIconsOnTheLandscapeScreen() {
+        assertTrue(source("LauncherLandscapeFolders").contains("LauncherLandscapeLetters.install(loader)"))
+        val scale = 1272 / 360f
+        val row = 84 * scale
+        for (letter in 100..1150 step 10) for (rows in 1..3) {
+            val top = LauncherLandscapeLetters.firstRow(letter.toFloat(), rows, row, 1272f, scale)
+            assertTrue("title of $letter/$rows", top - 56 * scale >= 40)
+            assertTrue("last row of $letter/$rows", top + rows * row <= 1272 - 40 * scale + 0.5f)
+        }
+        // In the middle of the screen the row stays beside the letter, exactly as in portrait.
+        assertEquals(700 - 69 * scale, LauncherLandscapeLetters.firstRow(700f, 1, row, 1272f, scale), 0.5f)
+        // More rows than fit start at the top and scroll.
+        assertEquals(68 * scale, LauncherLandscapeLetters.firstRow(700f, 6, row, 1272f, scale), 0.5f)
+        // Same distance to the right edge as in portrait.
+        assertEquals(1272 - 295 * scale, 2772 - LauncherLandscapeLetters.titleLeft(2772, scale), 0.5f)
     }
 }
