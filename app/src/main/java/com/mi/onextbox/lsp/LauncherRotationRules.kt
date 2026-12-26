@@ -249,6 +249,17 @@ internal object LauncherRotationRules {
         return maxOf(hold, settle).coerceAtMost(limit).coerceAtLeast(0L)
     }
 
+    class ClockWallpaper(val scale: Float, val dx: Float, val dy: Float)
+
+    /**
+     * 세로 배경 그림을 가로 배경 크기의 그림에 놓는 방법. 화면에서 [moveX], [moveY] 만큼 옮겨 간 시계 뒤에 세로 때와 같은 부분이 옴.
+     * [bitmapWidth] 폭의 세로 그림은 [screenWidth], [landscapeWidth] 폭의 가로 그림은 [landscapeScreen] 화면을 담음.
+     */
+    fun clockWallpaper(bitmapWidth: Int, screenWidth: Int, landscapeWidth: Int, landscapeScreen: Int, moveX: Int, moveY: Int): ClockWallpaper {
+        val target = landscapeWidth / landscapeScreen.toFloat()
+        return ClockWallpaper(target * screenWidth / bitmapWidth, moveX * target, moveY * target)
+    }
+
     /** 가로에서 시계가 비치는 정도. 어두운 배경은 순정이 이미 비치게 그리므로 1, 밝은 배경은 흰색으로 채우므로 [CLOCK_GLASS] 까지. */
     fun clockGlass(red: Int, green: Int, blue: Int): Float {
         val luma = 0.299f * red + 0.587f * green + 0.114f * blue
