@@ -43,6 +43,11 @@ import kotlin.math.abs
 internal object LauncherCategoryPageHooker {
     private const val TAG = "LauncherCategoryPage"
     private val pendingPaletteJobs = AtomicInteger()
+    @Volatile private var panelView: (View) -> Boolean = { false }
+
+    /** Whether [view] belongs to the iOS style library and not to the stock drawer. */
+    fun ownsView(view: View): Boolean = panelView(view)
+
     /** Cards that currently have a landscape size, with the top padding they had before. */
     private val landscapeCards: MutableMap<View, Int> = Collections.synchronizedMap(WeakHashMap())
 
@@ -94,6 +99,7 @@ internal object LauncherCategoryPageHooker {
                     sessions.clear()
                 })
             fun isPanelView(view: Any?): Boolean = view is View && sessions.values.any { it.isPanelView(view) }
+            panelView = { isPanelView(it) }
             fun isActivePanelView(view: Any?): Boolean = view is View && sessions.values.any { it.hasActivePanel && it.isPanelView(view) }
             val unavailable = WeakHashMap<Activity, Boolean>()
             val failedGestures = WeakHashMap<Activity, Boolean>()
