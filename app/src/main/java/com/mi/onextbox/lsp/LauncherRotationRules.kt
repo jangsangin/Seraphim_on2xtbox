@@ -268,7 +268,13 @@ internal object LauncherRotationRules {
      */
     fun clockTone(dim: Float, luma: Float, lift: Float): ClockTone? {
         if (dim >= 1f) return null
-        val shown = if (luma > 165f) -CLOCK_SHOWN_LIFT else CLOCK_SHOWN_LIFT
-        return ClockTone(1f / dim, shown - lift / dim)
+        return ClockTone(1f / dim, clockShown(luma, luma * dim, lift) - lift / dim)
+    }
+
+    /** 가로에서 시계가 뒤 배경보다 밝아 보이는 정도. [glass] 보다 어두운 배경은 순정이 [lift] 를 더한 그대로. */
+    fun clockShown(luma: Float, glass: Float, lift: Float): Float = when {
+        luma <= glass -> lift
+        luma > 165f -> -CLOCK_SHOWN_LIFT
+        else -> CLOCK_SHOWN_LIFT
     }
 }
