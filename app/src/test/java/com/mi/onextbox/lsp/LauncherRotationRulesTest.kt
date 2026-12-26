@@ -206,6 +206,16 @@ class LauncherRotationRulesTest {
         assertEquals(0L, wait(400, live = true, sinceMatch = null, landscape = false))
     }
 
+    /** What was behind the clock in portrait is behind it again in landscape. */
+    @Test
+    fun portraitWallpaperFollowsTheClock() {
+        val place = LauncherRotationRules.clockWallpaper(bitmapWidth = 318, screenWidth = 1272, landscapeWidth = 693,
+            landscapeScreen = 2772, moveX = 400 - 100, moveY = 60 - 200)
+        // Screen point 100,200 is bitmap point 25,50 in portrait; screen point 400,60 is 100,15 in landscape.
+        assertEquals(100f, 25 * place.scale + place.dx, 0.01f)
+        assertEquals(15f, 50 * place.scale + place.dy, 0.01f)
+    }
+
     @Test
     fun landscapeClockStaysSeeThroughOnBrightWallpaper() {
         // Colours behind the clock in 리노's 12-26 videos: portrait dark, landscape gold.
