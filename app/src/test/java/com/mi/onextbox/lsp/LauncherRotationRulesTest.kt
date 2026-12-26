@@ -218,6 +218,10 @@ class LauncherRotationRulesTest {
             // Whatever stock added, the glass ends up as the real wallpaper, a little lighter.
             for (channel in wallpaper) assertEquals(channel + 80f, (channel * dim + lift) * tone.gain + tone.add, 0.01f)
         }
+        // The picture shown while turning uses the same brightness.
+        assertEquals(80f, LauncherRotationRules.clockShown(luma, 70f, 127f), 0f)
+        assertEquals(127f, LauncherRotationRules.clockShown(50f, 70f, 127f), 0f)
+        assertEquals(-80f, LauncherRotationRules.clockShown(200f, 70f, 127f), 0f)
         // A dark wallpaper stays entirely stock.
         assertEquals(1f, LauncherRotationRules.clockDim(50f, 70f), 0f)
         assertNull(LauncherRotationRules.clockTone(1f, 50f, 62f))
