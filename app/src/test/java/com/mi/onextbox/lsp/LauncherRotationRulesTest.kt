@@ -206,22 +206,23 @@ class LauncherRotationRulesTest {
         assertEquals(0L, wait(400, live = true, sinceMatch = null, landscape = false))
     }
 
-    /** What was behind the clock in portrait is behind it again in landscape. */
+    /** Colours behind the clock on 리노's phone, 12-26: portrait 113,76,42, landscape 139,102,59. */
     @Test
-    fun portraitWallpaperFollowsTheClock() {
-        val place = LauncherRotationRules.clockWallpaper(bitmapWidth = 318, screenWidth = 1272, landscapeWidth = 693,
-            landscapeScreen = 2772, moveX = 400 - 100, moveY = 60 - 200)
-        // Screen point 100,200 is bitmap point 25,50 in portrait; screen point 400,60 is 100,15 in landscape.
-        assertEquals(100f, 25 * place.scale + place.dx, 0.01f)
-        assertEquals(15f, 50 * place.scale + place.dy, 0.01f)
-    }
-
-    @Test
-    fun landscapeClockStaysSeeThroughOnBrightWallpaper() {
-        // Colours behind the clock in 리노's 12-26 videos: portrait dark, landscape gold.
-        assertEquals(1f, LauncherRotationRules.clockGlass(80, 50, 20), 0.001f)
-        assertEquals(0.7f, LauncherRotationRules.clockGlass(155, 107, 58), 0.001f)
-        assertEquals(1f, LauncherRotationRules.clockGlass(0, 0, 0), 0.001f)
-        assertEquals(0.7f, LauncherRotationRules.clockGlass(255, 255, 255), 0.001f)
+    fun landscapeGlassFollowsTheWallpaperBehindIt() {
+        val wallpaper = listOf(139, 102, 59)
+        val luma = LauncherRotationRules.luma((139 shl 16) or (102 shl 8) or 59)
+        val dim = LauncherRotationRules.clockDim(luma, 70f)
+        assertEquals(70f, luma * dim, 0.01f)
+        for (lift in listOf(40f, 62f, 107f)) {
+            val tone = LauncherRotationRules.clockTone(dim, luma, lift)!!
+            // Whatever stock added, the glass ends up as the real wallpaper, a little lighter.
+            for (channel in wallpaper) assertEquals(channel + 80f, (channel * dim + lift) * tone.gain + tone.add, 0.01f)
+        }
+        // A dark wallpaper stays entirely stock.
+        assertEquals(1f, LauncherRotationRules.clockDim(50f, 70f), 0f)
+        assertNull(LauncherRotationRules.clockTone(1f, 50f, 62f))
+        // On a very bright one the glass is darker than what is behind it.
+        val bright = LauncherRotationRules.clockTone(0.35f, 200f, 62f)!!
+        assertEquals(120f, (200f * 0.35f + 62f) * bright.gain + bright.add, 0.01f)
     }
 }

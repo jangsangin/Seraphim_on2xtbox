@@ -4,15 +4,15 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.HardwareRenderer
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RenderEffect
 import android.graphics.RenderNode
-import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.os.SystemClock
 import android.view.View
@@ -24,6 +24,7 @@ import com.mi.onextbox.lsp.compat.ModernHookBridge
 import com.mi.onextbox.lsp.compat.ModernReflect
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
+import kotlin.math.abs
 
 /**
  * 화면을 돌릴 때 홈 화면 시계 위젯이 깜빡이지 않게 함.
@@ -32,13 +33,13 @@ import java.util.WeakHashMap
  * 흰 글자로 시작 → 예전 방향 배경에 맞춘 어두운 색 → 새 배경에 맞춘 색 순서로 바뀌는 과정이 그대로 보임 (12-26 영상, 약 0.45초).
  * 돌리기 직전의 시계 모습을 새 시계 자리에 그대로 두고, 새 시계의 색이 정해진 뒤 부드럽게 바꿔 줌.
  *
- * 순정은 시계를 새로 만들 때 늦게 읽은 배경을 "움직이지 않는 배경"으로 다시 넘김(setWallpaperBitmap). 그 뒤에 배경 화면이
- * 새로 들어오지 않으면 가로에서 시계가 불투명한 회색으로 남음 (12-26 11:41 영상). 그래서 바로 실시간 배경을 다시 넘겨 주고,
- * 가로로 다 돌아간 뒤에는 배경을 새로 한 번 받게 함.
+ * 순정은 시계를 새로 만들 때 늦게 읽은 배경을 "움직이지 않는 배경"으로 다시 넘기고(setWallpaperBitmap), 실시간 배경은 가끔
+ * 새까만 그림으로 옴(12-26 로그 #020202). 그러면 시계가 배경과 상관없는 회색으로 남으므로, 바로 실시간 배경을 다시 넘기고
+ * 새까만 그림 대신 마지막으로 제대로 받은 가로 배경을 씀.
  *
- * 시계의 유리 재질은 순정 시계가 넘겨받은 배경 그림으로 그림. 배경이 밝으면 글자를 거의 흰색으로 채워서 유리 느낌이 사라짐
- * (12-26 12:32 사진). 그래서 가로에서는 세로일 때 시계 뒤에 있던 배경을 같은 자리에 놓은 그림을 넘겨서, 순정이 세로와 똑같은
- * 유리로 그리게 함. 세로 배경이 아직 없으면(가로에서 런처가 새로 뜬 경우 등) 글자를 조금 비치게만 함.
+ * 시계의 유리 재질은 순정 시계(플러그인)가 넘겨받은 배경에 밝기를 더해서 그림. 배경이 밝으면 거의 흰색이 될 때까지 더해서 유리
+ * 느낌과 배경색이 사라짐(12-26 12:32 사진). 그래서 가로에서는 실제 가로 배경을 어둡게 해서 넘겨 유리로 그리게 하고([Feed]),
+ * 그려진 유리를 그만큼 다시 밝게 해서([applyTone]) 배경색을 따라가면서 잘 보이게 함. 더해진 밝기는 그려진 시계에서 재서 맞춤.
  */
 internal object LauncherLandscapeClock {
     private const val TAG = "ONextBox-Launcher"
@@ -52,36 +53,31 @@ internal object LauncherLandscapeClock {
     private const val EXPIRE_MS = 2_000L
     /** 0 이면 화면에 없는 것으로 취급되어 시계가 색을 맞추지 않을 수 있으므로 아주 조금 남겨 둠. 눈에는 안 보임. */
     private const val HIDDEN_ALPHA = 0.01f
-    /** 움직이는 배경화면의 밝기를 다시 재는 간격. */
-    private const val MEASURE_MS = 5_000L
-
-    /** 세로 배경은 화면이 안정된 뒤에 보관함. */
-    private const val KEEP_DELAY_MS = 800L
+    /** 배경 그림을 다시 만드는 최소 간격: 돌아가는 중, 평소. */
+    private const val TURN_FEED_MS = 120L
+    private const val FEED_MS = 1_000L
     private const val MOVE_DELAY_MS = 150L
+    /** 시계 색이 다 바뀐 뒤 더해진 밝기를 재는 때. */
+    private const val MEASURE_MS = 800L
 
     private class Snapshot(val id: Int?, val bitmap: Bitmap, val orientation: Int, val at: Long)
 
     // 모두 메인 스레드에서만 사용.
     private var snapshots = emptyList<Snapshot>()
     private val covers = HashMap<View, Cover>()
-    private val glasses = WeakHashMap<View, Glass>()
-    /** 위젯 번호별 세로 배경. */
-    private val portraits = HashMap<Int?, Portrait>()
     private val feeds = WeakHashMap<View, Feed>()
-    private val moves = WeakHashMap<View, Runnable>()
-    private var keepPending = false
+    private val again = WeakHashMap<View, Runnable>()
+    /** 마지막으로 제대로 받은 가로 배경. */
+    private var lastLandscape: Bitmap? = null
     private var portraitColors: Any? = null
+    /** 순정이 유리로 그리는 배경 밝기와 그때 더하는 밝기. 그려진 시계를 보고 맞춰 감. */
+    private var glassLuma = LauncherRotationRules.CLOCK_GLASS_LUMA
+    private var glassLift = LauncherRotationRules.CLOCK_GLASS_LIFT
     private var clockClass: Class<*>? = null
     private var managerClass: Class<*>? = null
 
-    /** 가로에서 시계가 비치는 정도(1 = 순정 그대로)와 잰 시각. */
-    private class Glass(val alpha: Float, val at: Long)
-
-    /** 세로일 때의 배경, 그 위 시계 자리, 화면 크기. */
-    private class Portrait(val bitmap: Bitmap, val x: Int, val y: Int, val screenWidth: Int, val screenHeight: Int, val at: Long)
-
-    /** 가로 시계에 넘긴 그림과 그때의 시계 자리. */
-    private class Feed(val bitmap: Bitmap, val source: Portrait, val x: Int, val y: Int)
+    /** 가로 시계에 넘긴 배경. [dim] = 원래 배경에 곱한 밝기, [luma] = 원래 배경의 시계 자리 밝기. [still] = 움직이지 않는 배경. */
+    private class Feed(val bitmap: Bitmap, val pixels: Bitmap, val dim: Float, val luma: Float, val still: Boolean, val at: Long)
 
     fun install(loader: ClassLoader): Int {
         val clock = ModernReflect.findClassIfExists(CLOCK, loader) ?: return 0
@@ -93,7 +89,7 @@ internal object LauncherLandscapeClock {
             HookInterceptor(after = { call -> guarded("cover") { onAttached(call.thisObject as? ViewGroup) } }))
         val wallpaper = ModernReflect.findClassIfExists(CONTROLLER, loader)?.let { type ->
             ModernHookBridge.hookAllMethods(type, "setLiveWallpaperBitmap",
-                HookInterceptor(before = { call -> guarded("glass") { feedPortrait(call) } },
+                HookInterceptor(before = { call -> guarded("glass") { feed(call, still = false) } },
                     after = { call -> guarded("live wallpaper") { onLiveWallpaper(call) } })) +
                 ModernHookBridge.hookAllMethods(type, "setWallpaperBitmap",
                     HookInterceptor(before = { call -> guarded("still glass") { beforeStillWallpaper(call) } },
@@ -103,8 +99,7 @@ internal object LauncherLandscapeClock {
         }.orEmpty()
         ModernReflect.findClassIfExists(OBSERVER, loader)?.let { type ->
             ModernHookBridge.hookAllMethods(type, "onWallpaperChanged", HookInterceptor(after = {
-                portraits.clear()
-                feeds.clear()
+                lastLandscape = null
                 portraitColors = null
             }))
         }
@@ -127,7 +122,6 @@ internal object LauncherLandscapeClock {
         val workspace = ModernReflect.callMethod(launcher, "getWorkspace") as? ViewGroup ?: return
         val now = SystemClock.uptimeMillis()
         val clocks = ArrayList<View>().also { collect(workspace, it) }
-        if (next == Configuration.ORIENTATION_LANDSCAPE) guarded("keep") { clocks.forEach { keepPortrait(it, force = true) } }
         val taken = clocks.mapNotNull { clock ->
             val bitmap = capture(clock)
             // 그리는 동안 렌더러가 정리되면서 그림 목록이 비워질 수 있으므로 다시 그리게 함.
@@ -211,33 +205,10 @@ internal object LauncherLandscapeClock {
         val bitmap = call.argOrNull(0) as? Bitmap ?: return
         if (bitmap.isRecycled) return
         val clock = clockOf(call.thisObject) ?: return
-        if (feeds.containsKey(clock)) {
-            if (glasses.remove(clock) != null && !covers.containsKey(clock)) setChildAlpha(clock, 1f)
-        } else {
-            measureGlass(clock, bitmap)
-        }
-        if (!isLandscape(clock) && !keepPending && LauncherLandscapeLayout.enabled()) {
-            keepPending = true
-            clock.postDelayed({
-                keepPending = false
-                guarded("keep") { if (clock.isAttachedToWindow && !isLandscape(clock)) keepPortrait(clock, force = false) }
-            }, KEEP_DELAY_MS)
-        }
-        covers[clock]?.onWallpaper(bitmap.width > bitmap.height)
-    }
-
-    /** 순정이 시계를 "움직이지 않는 배경"으로 되돌린 직후. 실시간 배경이 있으면 바로 다시 넘김. */
-    private fun onStillWallpaper(call: HookCall) {
-        if (!LauncherLandscapeLayout.enabled()) return
-        val clock = clockOf(call.thisObject) ?: return
-        val live = liveBitmap()
-        if (live == null) {
-            (call.argOrNull(0) as? Bitmap)?.takeUnless(Bitmap::isRecycled)?.let { measureGlass(clock, it) }
-            return
-        }
-        if ((live.width > live.height) != isLandscape(clock) && !(isLandscape(clock) && portraits.containsKey(widgetId(clock)))) return
-        ModernReflect.callMethod(call.thisObject, "setLiveWallpaperBitmap", live, 0)
-        if (covers.containsKey(clock)) HookLog.i(TAG, "Rotation clock: live wallpaper given again after the still one")
+        val feed = feeds[clock]
+        if (feed != null) applyTone(clock, feed)
+        // 가로에서 아직 제대로 된 배경을 못 받았으면 기다림.
+        if (!isLandscape(clock) || feed != null) covers[clock]?.onWallpaper(bitmap.width > bitmap.height)
     }
 
     private fun beforeStillWallpaper(call: HookCall) {
@@ -247,105 +218,27 @@ internal object LauncherLandscapeClock {
             portraitColors = call.argOrNull(1)
             return
         }
-        // 실시간 배경이 있을 때만. 없으면 순정이 움직이지 않는 배경의 자리를 따로 계산함.
-        if (liveBitmap() == null) return
-        feedPortrait(call)
+        feed(call, still = liveBitmap() == null)
         if (feeds.containsKey(clock)) portraitColors?.let { call[1] = it }
     }
 
-    private fun liveBitmap(): Bitmap? =
-        (manager()?.let { ModernReflect.callMethod(it, "getBlurredLiveWallpaper") } as? Bitmap)?.takeUnless(Bitmap::isRecycled)
-
-    private fun positionOf(controller: Any): IntArray? =
-        (ModernReflect.getObjectField(controller, "mLastSentClockPosition") as? IntArray)?.takeIf { it.size >= 2 }
-
-    /** 세로 배경과 그 위 시계 자리를 보관함. */
-    private fun keepPortrait(clock: View, force: Boolean) {
-        if (covers.containsKey(clock)) return
-        val id = widgetId(clock)
-        val now = SystemClock.uptimeMillis()
-        val last = portraits[id]
-        if (!force && last != null && now - last.at < MEASURE_MS) return
-        val controller = ModernReflect.callMethod(clock, "getClockController") ?: return
-        // 편집, 끌기 등으로 자리가 잠시 바뀐 동안은 제외.
-        if (ModernReflect.getObjectField(controller, "mNormalPositionRestorePending") == true) return
-        val position = positionOf(controller) ?: return
-        val live = liveBitmap()?.takeIf { it.height > it.width } ?: return
-        val screen = clock.rootView
-        val width = minOf(screen.width, screen.height)
-        val height = maxOf(screen.width, screen.height)
-        if (width <= 0) return
-        val copy = live.copy(Bitmap.Config.ARGB_8888, false) ?: return
-        portraits[id] = Portrait(copy, position[0], position[1], width, height, now)
-        if (last == null) {
-            HookLog.i(TAG, "Rotation clock: portrait wallpaper kept ${copy.width}x${copy.height}, clock at " +
-                "${position[0]},${position[1]} in ${SystemClock.uptimeMillis() - now} ms")
-        }
-    }
-
-    /** 가로 시계에 넘어가는 배경을, 세로일 때 시계 뒤에 있던 배경이 지금 시계 자리에 오도록 옮긴 그림으로 바꿈. */
-    private fun feedPortrait(call: HookCall) {
-        val given = call.argOrNull(0) as? Bitmap ?: return
-        val controller = call.thisObject ?: return
-        val clock = clockOf(controller) ?: return
-        val source = portraits[widgetId(clock)]
-        if (source == null || !isLandscape(clock) || !LauncherLandscapeLayout.enabled()) {
-            feeds.remove(clock)
+    /** 순정이 시계를 "움직이지 않는 배경"으로 되돌린 직후. 실시간 배경이 있으면 바로 다시 넘김. */
+    private fun onStillWallpaper(call: HookCall) {
+        if (!LauncherLandscapeLayout.enabled()) return
+        val clock = clockOf(call.thisObject) ?: return
+        val live = liveBitmap()
+        if (live == null) {
+            feeds[clock]?.let { applyTone(clock, it) }
             return
         }
-        val position = positionOf(controller)
-        val x = position?.get(0) ?: source.x
-        val y = position?.get(1) ?: source.y
-        val width = maxOf(given.width, given.height)
-        val height = minOf(given.width, given.height)
-        val last = feeds[clock]
-        val feed = last?.takeIf {
-            it.source === source && it.x == x && it.y == y && it.bitmap.width == width && it.bitmap.height == height
-        } ?: Feed(movePortrait(source, x, y, width, height), source, x, y).also {
-            feeds[clock] = it
-            HookLog.i(TAG, "Rotation clock: portrait glass ${width}x$height, clock ${source.x},${source.y} to $x,$y")
-        }
-        call[0] = feed.bitmap
-    }
-
-    private fun movePortrait(source: Portrait, x: Int, y: Int, width: Int, height: Int): Bitmap {
-        val place = LauncherRotationRules.clockWallpaper(source.bitmap.width, source.screenWidth, width, source.screenHeight,
-            x - source.x, y - source.y)
-        val moved = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val shader = BitmapShader(source.bitmap, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR)
-        shader.setLocalMatrix(Matrix().apply {
-            setScale(place.scale, place.scale)
-            postTranslate(place.dx, place.dy)
-        })
-        Canvas(moved).drawPaint(Paint(Paint.FILTER_BITMAP_FLAG).also { it.shader = shader })
-        // 순정이 넘기는 실시간 배경과 같은 종류로 맞춤.
-        return moved.copy(Bitmap.Config.HARDWARE, false) ?: moved
-    }
-
-    /** 가로에서 시계 자리가 정해지거나 바뀌면 그림도 그 자리로 다시 옮김. */
-    private fun onPosition(controller: Any?) {
-        val clock = clockOf(controller ?: return) ?: return
-        val feed = feeds[clock] ?: return
-        val position = positionOf(controller) ?: return
-        if (position[0] == feed.x && position[1] == feed.y) return
-        moves.remove(clock)?.let(clock::removeCallbacks)
-        val move = Runnable {
-            moves.remove(clock)
-            guarded("move") { feedAgain(clock) }
-        }
-        moves[clock] = move
-        clock.postDelayed(move, MOVE_DELAY_MS)
-    }
-
-    private fun feedAgain(clock: View): Boolean {
-        val feed = feeds[clock] ?: return false
-        if (!isLandscape(clock)) return false
-        val controller = ModernReflect.callMethod(clock, "getClockController") ?: return false
-        ModernReflect.callMethod(controller, "setLiveWallpaperBitmap", feed.bitmap, 0)
-        return true
+        if ((live.width > live.height) != isLandscape(clock)) return
+        ModernReflect.callMethod(call.thisObject, "setLiveWallpaperBitmap", live, 0)
     }
 
     private fun manager(): Any? = managerClass?.getDeclaredField("instance")?.apply { isAccessible = true }?.get(null)
+
+    private fun liveBitmap(): Bitmap? =
+        (manager()?.let { ModernReflect.callMethod(it, "getBlurredLiveWallpaper") } as? Bitmap)?.takeUnless(Bitmap::isRecycled)
 
     /** 가로로 다 돌아간 뒤의 배경을 새로 받게 함(순정이 홈 화면을 떠났다가 돌아올 때 쓰는 방법). 요청했으면 true. */
     private fun refreshLiveWallpaper(): Boolean {
@@ -358,53 +251,157 @@ internal object LauncherLandscapeClock {
         return true
     }
 
-    private fun glassOf(clock: View): Float = if (isLandscape(clock)) glasses[clock]?.alpha ?: 1f else 1f
+    private fun positionOf(controller: Any): IntArray? =
+        (ModernReflect.getObjectField(controller, "mLastSentClockPosition") as? IntArray)?.takeIf { it.size >= 2 }
 
-    /** 시계 뒤 배경의 밝기를 재서, 순정이 글자를 흰색으로 채우는 밝은 배경이면 그만큼 비치게 함. 세로는 순정 그대로. */
-    private fun measureGlass(clock: ViewGroup, bitmap: Bitmap, retry: Boolean = true) {
+    /** 가로 시계에 넘어가는 배경을, 순정이 유리로 그리는 밝기로 어둡게 한 같은 배경으로 바꿈. 세로는 순정 그대로. */
+    private fun feed(call: HookCall, still: Boolean) {
+        val given = (call.argOrNull(0) as? Bitmap)?.takeUnless(Bitmap::isRecycled) ?: return
+        val controller = call.thisObject ?: return
+        val clock = clockOf(controller) ?: return
         if (!isLandscape(clock) || !LauncherLandscapeLayout.enabled()) return
         val now = SystemClock.uptimeMillis()
-        val last = glasses[clock]
-        if (last != null && now - last.at < MEASURE_MS) return
-        if (!clock.isLaidOut) {
-            if (retry) clock.post { guarded("glass") { measureGlass(clock, bitmap, retry = false) } }
+        val last = feeds[clock]
+        val pause = if (covers.containsKey(clock)) TURN_FEED_MS else FEED_MS
+        if (last != null && last.still == still && now - last.at < pause) {
+            call[0] = last.bitmap
+            // 마지막에 온 배경을 놓치지 않게 조금 뒤에 다시 넘김.
+            if (!still && !again.containsKey(clock)) feedLater(clock, pause - (now - last.at) + 10L)
             return
         }
-        if (bitmap.isRecycled) return
-        val screen = clock.rootView
-        if (screen.width <= 0 || screen.height <= 0) return
-        // 옆 페이지에 있는 시계도 그 페이지를 펼쳤을 때의 자리로 잼.
-        val origin = IntArray(2).also(clock::getLocationInWindow)
-        val left = Math.floorMod(origin[0], screen.width)
-        val area = Rect(left, origin[1], left + clock.width, origin[1] + clock.height)
-        val color = averageColor(bitmap, area, screen) ?: return
-        val alpha = LauncherRotationRules.clockGlass(Color.red(color), Color.green(color), Color.blue(color))
-        glasses[clock] = Glass(alpha, now)
-        if (last?.alpha != alpha) {
-            HookLog.i(TAG, "Rotation clock: wallpaper behind is #${Integer.toHexString(color).drop(2)}, glass $alpha")
+        val area = areaOf(clock, positionOf(controller))
+        var source = given.copy(Bitmap.Config.ARGB_8888, false) ?: return
+        if (!still) {
+            val usable = source.width > source.height && luma(source, area, clock) >= LauncherRotationRules.CLOCK_BLACK_LUMA
+            if (usable) lastLandscape = source else lastLandscape?.let { source = it }
+            if (source.width <= source.height) return
         }
-        if (!covers.containsKey(clock)) setChildAlpha(clock, alpha)
+        val luma = luma(source, area, clock)
+        val dim = LauncherRotationRules.clockDim(luma, glassLuma)
+        val pixels = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        Canvas(pixels).drawBitmap(source, 0f, 0f, Paint().apply {
+            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setScale(dim, dim, dim, 1f) })
+        })
+        // 순정이 넘기는 실시간 배경과 같은 종류로 맞춤.
+        val next = Feed(pixels.copy(Bitmap.Config.HARDWARE, false) ?: pixels, pixels, dim, luma, still, now)
+        feeds[clock] = next
+        if (last == null || abs(last.luma - luma) > 5f) {
+            HookLog.i(TAG, "Rotation clock: wallpaper brightness behind ${luma.toInt()}, dimmed to $dim, " +
+                "${source.width}x${source.height}, still=$still, turning=${covers.containsKey(clock)}")
+        }
+        // 돌리지 않고 가로에서 바로 만들어진 시계.
+        if (last == null && !covers.containsKey(clock)) measureLater(clock)
+        call[0] = next.bitmap
     }
 
-    /** 시계 자리의 평균 색. 배경이 화면과 같은 방향이 아니면 전체 평균. */
-    private fun averageColor(bitmap: Bitmap, area: Rect, screen: View): Int? {
-        val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return null
-        try {
-            val whole = Rect(0, 0, copy.width, copy.height)
-            val part = if ((copy.width > copy.height) == (screen.width > screen.height)) Rect(
-                area.left * copy.width / screen.width, area.top * copy.height / screen.height,
-                area.right * copy.width / screen.width, area.bottom * copy.height / screen.height,
-            ) else Rect(whole)
-            if (!part.intersect(whole) || part.isEmpty) part.set(whole)
-            var red = 0L; var green = 0L; var blue = 0L; var count = 0
-            for (row in 0 until 12) for (column in 0 until 24) {
-                val pixel = copy.getPixel(part.left + column * part.width() / 24, part.top + row * part.height() / 12)
-                red += Color.red(pixel); green += Color.green(pixel); blue += Color.blue(pixel); count++
-            }
-            return Color.rgb((red / count).toInt(), (green / count).toInt(), (blue / count).toInt())
-        } finally {
-            copy.recycle()
+    /** 순정이 시계에 알려 준 자리(없으면 실제 자리). 옆 페이지에 있어도 그 페이지를 펼쳤을 때의 자리. */
+    private fun areaOf(clock: View, position: IntArray?): Rect {
+        val origin = position ?: IntArray(2).also(clock::getLocationInWindow).also {
+            it[0] = Math.floorMod(it[0], clock.rootView.width.coerceAtLeast(1))
         }
+        return Rect(origin[0], origin[1], origin[0] + clock.width, origin[1] + clock.height)
+    }
+
+    /** 시계 자리의 평균 밝기. 배경이 화면과 같은 방향이 아니면 전체 평균. */
+    private fun luma(pixels: Bitmap, area: Rect, clock: View): Float {
+        val screen = clock.rootView
+        val whole = Rect(0, 0, pixels.width, pixels.height)
+        val part = Rect(whole)
+        if (screen.width > 0 && screen.height > 0 && !area.isEmpty &&
+            (pixels.width > pixels.height) == (screen.width > screen.height)) {
+            part.set(area.left * pixels.width / screen.width, area.top * pixels.height / screen.height,
+                area.right * pixels.width / screen.width, area.bottom * pixels.height / screen.height)
+            if (!part.intersect(whole) || part.isEmpty) part.set(whole)
+        }
+        var sum = 0f
+        for (row in 0 until 12) for (column in 0 until 24) {
+            sum += LauncherRotationRules.luma(pixels.getPixel(part.left + column * part.width() / 24, part.top + row * part.height() / 12))
+        }
+        return sum / (12 * 24)
+    }
+
+    /** 어둡게 넘긴 만큼 그려진 유리를 다시 밝게 함. */
+    private fun applyTone(clock: ViewGroup, feed: Feed) {
+        val tone = LauncherRotationRules.clockTone(feed.dim, feed.luma, glassLift)
+        val effect = if (tone == null) null else RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(floatArrayOf(
+            tone.gain, 0f, 0f, 0f, tone.add,
+            0f, tone.gain, 0f, 0f, tone.add,
+            0f, 0f, tone.gain, 0f, tone.add,
+            0f, 0f, 0f, 1f, 0f,
+        )))
+        for (index in 0 until clock.childCount) clock.getChildAt(index).setRenderEffect(effect)
+    }
+
+    private fun measureLater(clock: ViewGroup) {
+        clock.postDelayed({ guarded("measure") { measureGlass(clock) } }, MEASURE_MS)
+    }
+
+    /** 순정이 유리에 더한 밝기를 그려진 시계에서 재서 [applyTone] 에 씀. 그래도 흰색으로 찼으면 배경을 더 어둡게 해서 다시 넘김. */
+    private fun measureGlass(clock: ViewGroup) {
+        val feed = feeds[clock] ?: return
+        if (feed.still || !isLandscape(clock) || !clock.isAttachedToWindow || !clock.isShown) return
+        val controller = ModernReflect.callMethod(clock, "getClockController") ?: return
+        val position = positionOf(controller) ?: return
+        val screen = clock.rootView
+        val child = (0 until clock.childCount).map(clock::getChildAt).filter { it.isShown }.maxByOrNull { it.width * it.height } ?: return
+        if (child.width <= 0 || child.height <= 0 || screen.width <= 0 || screen.height <= 0) return
+        // child 를 직접 그리면 가려 둔 투명도와 applyTone 이 빠진 순정 그대로의 그림이 나옴.
+        val drawn = capture(child)?.copy(Bitmap.Config.ARGB_8888, false)
+        invalidateAll(child)
+        if (drawn == null) return
+        var added = 0L
+        var white = 0
+        var count = 0
+        for (y in 0 until drawn.height step 5) for (x in 0 until drawn.width step 5) {
+            val color = drawn.getPixel(x, y)
+            // 가장자리와 빨간 숫자는 제외.
+            if (Color.alpha(color) < 250 || Color.red(color) - Color.green(color) > 110) continue
+            val behind = feed.pixels.getPixel(
+                ((position[0] + child.left - clock.paddingLeft + x) * feed.pixels.width / screen.width).coerceIn(0, feed.pixels.width - 1),
+                ((position[1] + child.top - clock.paddingTop + y) * feed.pixels.height / screen.height).coerceIn(0, feed.pixels.height - 1))
+            added += Color.red(color) + Color.green(color) + Color.blue(color) - Color.red(behind) - Color.green(behind) - Color.blue(behind)
+            if (Color.red(color) >= 250 && Color.green(color) >= 250) white++
+            count++
+        }
+        drawn.recycle()
+        if (count < 50) return
+        val lift = added / 3f / count
+        if (white > count / 2) {
+            HookLog.i(TAG, "Rotation clock: stock filled the digits white at $glassLuma (added ${lift.toInt()})")
+            if (glassLuma > 25f) {
+                glassLuma *= 0.7f
+                feeds.remove(clock)
+                feedAgain(clock)
+                measureLater(clock)
+            }
+            return
+        }
+        if (abs(lift - glassLift) < 4f) return
+        HookLog.i(TAG, "Rotation clock: stock added ${lift.toInt()} to the glass, was ${glassLift.toInt()}")
+        glassLift = lift.coerceIn(0f, 200f)
+        applyTone(clock, feed)
+    }
+
+    /** 가로에서 시계 자리가 바뀌면 배경 밝기도 그 자리에서 다시 잼. */
+    private fun onPosition(controller: Any?) {
+        val clock = clockOf(controller ?: return) ?: return
+        if (feeds[clock]?.still == false && !again.containsKey(clock)) feedLater(clock, MOVE_DELAY_MS)
+    }
+
+    private fun feedLater(clock: View, delay: Long) {
+        val next = Runnable {
+            again.remove(clock)
+            guarded("feed again") { feedAgain(clock) }
+        }
+        again[clock] = next
+        clock.postDelayed(next, delay)
+    }
+
+    private fun feedAgain(clock: View) {
+        if (!isLandscape(clock) || !clock.isAttachedToWindow) return
+        val source = liveBitmap() ?: lastLandscape ?: return
+        val controller = ModernReflect.callMethod(clock, "getClockController") ?: return
+        ModernReflect.callMethod(controller, "setLiveWallpaperBitmap", source, 0)
     }
 
     private fun setChildAlpha(clock: ViewGroup, alpha: Float) {
@@ -429,13 +426,9 @@ internal object LauncherLandscapeClock {
         private val check = Runnable { step() }
         private val refresh = Runnable {
             guarded("refresh") {
-                if (feedAgain(clock)) return@Runnable
                 refreshed = refreshLiveWallpaper()
-                if (refreshed) {
-                    // 돌아가는 도중에 받은 배경은 버리고, 새로 받은 배경으로 다시 판단함.
-                    matchedAt = 0L
-                    glasses.remove(clock)
-                }
+                // 돌아가는 도중에 받은 배경은 버리고, 새로 받은 배경으로 다시 판단함.
+                if (refreshed) matchedAt = 0L
             }
         }
 
@@ -466,7 +459,7 @@ internal object LauncherLandscapeClock {
             if (finished) return
             picture.setBounds(0, 0, clock.width, clock.height)
             picture.alpha = ((1f - progress) * 255).toInt()
-            setChildAlpha(clock, maxOf(progress * glassOf(clock), HIDDEN_ALPHA))
+            setChildAlpha(clock, maxOf(progress, HIDDEN_ALPHA))
         }
 
         private fun step() {
@@ -479,7 +472,8 @@ internal object LauncherLandscapeClock {
                 return
             }
             HookLog.i(TAG, "Rotation clock: new clock shown after ${now - firstDraw} ms, " +
-                "live=${liveAt != 0L}, refreshed=$refreshed, portrait=${feeds.containsKey(clock)}, glass=${glassOf(clock)}, wallpaper turned after ${if (matchedAt == 0L) "never" else "${matchedAt - firstDraw} ms"}")
+                "live=${liveAt != 0L}, refreshed=$refreshed, dim=${feeds[clock]?.dim}, wallpaper turned after ${if (matchedAt == 0L) "never" else "${matchedAt - firstDraw} ms"}")
+            if (landscape) measureLater(clock)
             animator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = FADE_MS
                 addUpdateListener {
@@ -499,7 +493,7 @@ internal object LauncherLandscapeClock {
             clock.removeOnAttachStateChangeListener(this)
             clock.viewTreeObserver.removeOnPreDrawListener(this)
             clock.overlay.remove(picture)
-            setChildAlpha(clock, glassOf(clock))
+            setChildAlpha(clock, 1f)
             covers.remove(clock)
         }
 
