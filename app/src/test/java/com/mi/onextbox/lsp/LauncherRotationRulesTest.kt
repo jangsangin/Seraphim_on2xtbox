@@ -204,6 +204,11 @@ class LauncherRotationRulesTest {
         // Portrait only hides stock's fade from white to glass.
         assertEquals(400L, wait(0, live = true, sinceMatch = null, landscape = false))
         assertEquals(0L, wait(600, live = true, sinceMatch = null, landscape = false))
+        // A picture already in the new colours stays until stock's 600 ms colour animation is over.
+        for (landscape in listOf(true, false)) {
+            assertTrue(LauncherRotationRules.clockWait(0, landscape, live = false, sinceMatch = null, turned = true) >= 700L)
+        }
+        assertEquals(0L, LauncherRotationRules.clockWait(950, landscape = false, live = true, sinceMatch = null, turned = true))
     }
 
     /** Colours behind the clock on 리노's phone, 12-26: portrait 113,76,42, landscape 139,102,59. */

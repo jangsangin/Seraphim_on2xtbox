@@ -229,6 +229,11 @@ internal object LauncherRotationRules {
     const val CLOCK_MAX_MS = 1_500L
     private const val CLOCK_PORTRAIT_HOLD_MS = 400L
     private const val CLOCK_PORTRAIT_MAX_MS = 600L
+    /**
+     * 시계 플러그인(12-26 확인)은 흰색에서 배경에 맞춘 색으로 600 ms 동안 바뀌고, 실시간 배경이 바뀌면 100 ms 뒤에 다시 600 ms 동안
+     * 바뀜. 덮은 그림이 이미 새 방향의 색이면 더 두어도 티가 나지 않으므로 이만큼 더 기다려 다 바뀐 시계를 보여 줌.
+     */
+    const val CLOCK_TURNED_MS = 350L
     /** 가로로 도는 애니메이션이 끝나 뒤에 진짜 배경만 남는 때. 이때 배경을 새로 받음. */
     const val CLOCK_REFRESH_MS = 450L
     /** 이보다 어두우면 배경이 아니라 비어 있는 그림. */
@@ -240,12 +245,13 @@ internal object LauncherRotationRules {
 
     /**
      * 방향을 바꾼 뒤 새 시계를 보여 주기까지 더 기다릴 시간(ms), 0 이면 지금. [elapsed] = 새 시계가 처음 그려진 뒤 지난 시간.
-     * [live] = 움직이는 배경화면의 색을 받는 중. 이때는 새 방향의 배경을 받은 지([sinceMatch]) 조금 지나야 색이 맞음.
+     * [turned] = 덮은 그림이 이미 새 방향의 색. [live] = 움직이는 배경화면의 색을 받는 중. 이때는 새 방향의 배경을 받은 지([sinceMatch]) 조금 지나야 색이 맞음.
      */
-    fun clockWait(elapsed: Long, landscape: Boolean, live: Boolean, sinceMatch: Long?): Long {
+    fun clockWait(elapsed: Long, landscape: Boolean, live: Boolean, sinceMatch: Long?, turned: Boolean = false): Long {
         // 세로는 새 시계가 흰색에서 유리로 바뀌는 동안(약 0.4초)만 기다림. 가로는 배경을 새로 받은 뒤까지 기다림.
-        val limit = (if (landscape) CLOCK_MAX_MS else CLOCK_PORTRAIT_MAX_MS) - elapsed
-        val hold = (if (landscape) CLOCK_HOLD_MS else CLOCK_PORTRAIT_HOLD_MS) - elapsed
+        val extra = if (turned) CLOCK_TURNED_MS else 0L
+        val limit = extra + (if (landscape) CLOCK_MAX_MS else CLOCK_PORTRAIT_MAX_MS) - elapsed
+        val hold = extra + (if (landscape) CLOCK_HOLD_MS else CLOCK_PORTRAIT_HOLD_MS) - elapsed
         val settle = when {
             !live -> 0L
             sinceMatch == null -> 50L

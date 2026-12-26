@@ -656,6 +656,9 @@ internal object LauncherLandscapeClock {
         ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
         private val landscape = snapshot.orientation == Configuration.ORIENTATION_LANDSCAPE
         private val picture = snapshot.picture
+        /** 덮은 그림이 이미 새 방향의 색. */
+        private val turned = picture is PaintDrawable
+        private val extra = if (turned) LauncherRotationRules.CLOCK_TURNED_MS else 0L
         /** 다 돌아간 뒤의 배경을 확인함. 그 전에 오는 배경은 시계에 넘기지 않음. */
         var settled = false
             private set
@@ -739,16 +742,16 @@ internal object LauncherLandscapeClock {
             if (finished || animator != null) return
             val now = SystemClock.uptimeMillis()
             val wait = LauncherRotationRules.clockWait(now - firstDraw, landscape, live = liveAt != 0L,
-                sinceMatch = if (matchedAt == 0L) null else now - matchedAt)
+                sinceMatch = if (matchedAt == 0L) null else now - matchedAt, turned = turned)
             if (wait > 0) {
                 clock.postDelayed(check, wait)
                 return
             }
             // 순정이 더하는 밝기가 더 바뀌지 않을 때까지 조금 더 기다림.
-            if (landscape && now - firstDraw < LauncherRotationRules.CLOCK_MAX_MS) {
+            if (landscape && now - firstDraw < LauncherRotationRules.CLOCK_MAX_MS + extra) {
                 val feed = feeds[clock]
                 val since = feed?.let { now - it.at }
-                if (if (since == null) liveExpected() else since < COLOUR_MS) {
+                if (if (since == null) liveExpected() else since < COLOUR_MS + extra) {
                     clock.postDelayed(check, MEASURE_STEP_MS)
                     return
                 }
@@ -761,7 +764,7 @@ internal object LauncherLandscapeClock {
                 }
             }
             HookLog.i(TAG, "Rotation clock: new clock shown after ${now - firstDraw} ms, " +
-                "live=${liveAt != 0L}, refreshed=$refreshed, dim=${feeds[clock]?.dim}, added=${lift?.toInt()}, wallpaper turned after ${if (matchedAt == 0L) "never" else "${matchedAt - firstDraw} ms"}")
+                "turned=$turned, live=${liveAt != 0L}, refreshed=$refreshed, dim=${feeds[clock]?.dim}, added=${lift?.toInt()}, wallpaper turned after ${if (matchedAt == 0L) "never" else "${matchedAt - firstDraw} ms"}")
             if (landscape) measureLater(clock)
             animator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = FADE_MS
