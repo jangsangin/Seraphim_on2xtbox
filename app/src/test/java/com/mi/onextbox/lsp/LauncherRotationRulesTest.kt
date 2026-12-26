@@ -186,4 +186,16 @@ class LauncherRotationRulesTest {
         assertTrue(lower + 586 * scale <= 1272)
         assertNotNull(cards)
     }
+
+    /** 리노, 12-26: the clock widget must not flicker while turning. */
+    @Test
+    fun newClockWaitsForItsColour() {
+        assertEquals(650L, LauncherRotationRules.clockWait(0, live = false, sinceMatch = null))
+        assertEquals(0L, LauncherRotationRules.clockWait(650, live = false, sinceMatch = null))
+        // A live wallpaper has to arrive in the new direction first, but never for longer than 1.1 s.
+        assertTrue(LauncherRotationRules.clockWait(700, live = true, sinceMatch = null) > 0)
+        assertEquals(100L, LauncherRotationRules.clockWait(700, live = true, sinceMatch = 50))
+        assertEquals(0L, LauncherRotationRules.clockWait(700, live = true, sinceMatch = 300))
+        assertEquals(0L, LauncherRotationRules.clockWait(1100, live = true, sinceMatch = null))
+    }
 }

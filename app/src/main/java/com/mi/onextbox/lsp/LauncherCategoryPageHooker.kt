@@ -17,6 +17,7 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
+import android.os.SystemClock
 import android.view.ViewGroup
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -171,6 +172,8 @@ internal object LauncherCategoryPageHooker {
                     HookLog.w(TAG, "Category entry unavailable, keeping native gestures", error)
                     claimed
                 }
+                if (!handled) runCatching { session?.traceTap(event) }
+                    .onFailure { HookLog.w(TAG, "Library tap trace unavailable", it) }
                 if (handled) true else chain.proceed()
             }
             install(api.launcher.getDeclaredMethod("onBackPressed")) { chain ->
@@ -219,6 +222,9 @@ internal object LauncherCategoryPageHooker {
                     if (activity != null) {
                         val rotated = name == "onConfigurationChanged" && LauncherLandscapeLayout.enabled() &&
                             sessions[activity]?.reopensAfter(chain.getArg(0) as? Configuration) == true
+                        if (name == "onConfigurationChanged") sessions[activity]?.let {
+                            HookLog.i(TAG, "Category configuration changed: open=${it.hasActivePanel}, reopen=$rotated")
+                        }
                         if (rotated) runCatching { reopenAfterRotation(activity) }
                             .onFailure { HookLog.w(TAG, "Category page rotation listener unavailable", it) }
                         runCatching {
@@ -587,6 +593,32 @@ internal object LauncherCategoryPageHooker {
                 // Align standalone results at the top without the normal drawer's bottom offset.
                 if (isPanelView(chain.getArg(1))) 0f else chain.proceed()
             }
+            // Taps in the library must not be dropped by a launcher transition flag that stayed set.
+            runCatching {
+                val gate = ModernReflect.findClass("com.android.launcher3.allapps.OplusExitDrawerCanBeBlockedUtils", loader)
+                    .declaredMethods.single { it.name == "isInterceptClickForFolderOrIcon" }
+                install(gate) { chain ->
+                    val blocked = chain.proceed() as Boolean
+                    val session = sessions[chain.getArg(0)]
+                    if (blocked && session?.isSettledPanel == true) {
+                        HookLog.i(TAG, "Library click: native gate released")
+                        false
+                    } else blocked
+                }
+                val handler = ModernReflect.findClass("com.android.launcher3.touch.OplusItemClickHandler", loader)
+                val click = handler.declaredMethods.single {
+                    it.name == "onClick" && !it.isBridge && it.parameterTypes.singleOrNull() == View::class.java
+                }
+                // The gate is small enough to be inlined into the click handler.
+                if (!ModernHookRuntime.requireModule().deoptimize(click)) HookLog.w(TAG, "Library click deoptimization unavailable")
+                install(click) { chain ->
+                    val view = chain.getArg(0) as? View
+                    if (view != null) runCatching { sessions.values.forEach { it.prepareLibraryClick(view) } }
+                        .onFailure { HookLog.w(TAG, "Library click check unavailable", it) }
+                    chain.proceed()
+                }
+            }.onFailure { HookLog.w(TAG, "Library click fix unavailable", it) }
+            HookLog.i(TAG, "Library tap trace ready")
             // Landscape library. Any missing piece only turns this part off; the portrait page keeps working.
             fun landscapeSession(view: Any?): Session? =
                 (view as? View)?.let { sessions.values.firstOrNull { session -> session.landscapePanel && session.isPanelView(it) } }
@@ -915,6 +947,7 @@ internal object LauncherCategoryPageHooker {
         private var settlingComplete = false
         private var categoryDragging = false
         private var launchedFromPanel = false
+        private var launchedAt = 0L
         private var returningFolder: ViewGroup? = null
         private var transitionApps: ViewGroup? = null
         private var transitionContent: View? = null
@@ -970,11 +1003,13 @@ internal object LauncherCategoryPageHooker {
                 MotionEvent.ACTION_DOWN -> {
                     // App return gestures also dispatch desktop touches; do not clear the return target early.
                     if (launchedFromPanel && hasActivePanel && api.getState.invoke(manager) === allApps &&
+                        // A second tap while the app is still opening must keep the way back.
+                        SystemClock.uptimeMillis() - launchedAt > 3000L &&
                         api.isPanelTouch(activity)
                     ) {
                         launchedFromPanel = false
                         returningFolder = null
-                        HookLog.d(TAG, "Category app return released by panel touch")
+                        HookLog.i(TAG, "Category app return released by panel touch")
                     }
                     releaseTracker()
                     startingFraction = 0f
@@ -1337,6 +1372,7 @@ internal object LauncherCategoryPageHooker {
                 categoryDragging = false
                 candidate = null
                 releaseTracker()
+                if (hasActivePanel) HookLog.i(TAG, "Category page closed by state=$state, launched=$launchedFromPanel")
                 panel?.deactivate()
                 openedFromEdge = false
                 normalSurfaces = emptyList()
@@ -1345,6 +1381,7 @@ internal object LauncherCategoryPageHooker {
 
         fun onStartingPanelActivity(view: View?) {
             launchedFromPanel = true
+            launchedAt = SystemClock.uptimeMillis()
             returningFolder = panelFolderFor(view)
             ModernReflect.callMethod(manager, "setRestState", allApps)
             HookLog.d(TAG, "Category app return armed: folder=${returningFolder != null}")
@@ -1373,6 +1410,46 @@ internal object LauncherCategoryPageHooker {
             }
         }
 
+        /** The library is open and no swipe or animation of ours is running. */
+        val isSettledPanel: Boolean get() = hasActivePanel && !ownsGesture && api.getState.invoke(manager) === allApps
+
+        fun prepareLibraryClick(view: View) {
+            if (!hasActivePanel || (!isPanelView(view) && panelFolderFor(view) == null)) return
+            val switching = ModernReflect.callMethod(workspace, "isSwitchingState") == true
+            val transition = runCatching { ModernReflect.callMethod(manager, "isInTransition") }.getOrNull()
+            HookLog.i(TAG, "Library click: view=${view.javaClass.simpleName}, settled=$isSettledPanel, " +
+                "switching=$switching, transition=$transition")
+            if (switching && isSettledPanel) ModernReflect.setObjectField(workspace, "mIsSwitchingState", false)
+        }
+        /** Records which view is under a finger in the open library and whether the touch reaches it. */
+        fun traceTap(event: MotionEvent) {
+            if (event.actionMasked != MotionEvent.ACTION_DOWN || !hasActivePanel) return
+            val x = event.rawX.toInt()
+            val y = event.rawY.toInt()
+            val decor = activity.window.decorView
+            val target = clickableAt(decor, x, y)
+            if (target == null) {
+                HookLog.i(TAG, "Library tap: x=$x, y=$y, no clickable view")
+                return
+            }
+            val path = generateSequence(target) { it.parent as? View }.take(8)
+                .joinToString(" < ") { "${it.javaClass.simpleName}/${it.resourceName()}" }
+            decor.postDelayed({
+                HookLog.i(TAG, "Library tap: x=$x, y=$y, inPanel=${isPanelView(target)}, enabled=${target.isEnabled}, " +
+                    "listener=${target.hasOnClickListeners()}, pressed=${target.isPressed}, path=$path")
+            }, 60L)
+        }
+
+        /** The frontmost visible clickable view at a screen point. */
+        private fun clickableAt(view: View, x: Int, y: Int): View? {
+            if (view.visibility != View.VISIBLE) return null
+            val bounds = Rect()
+            if (!view.getGlobalVisibleRect(bounds) || !bounds.contains(x, y)) return null
+            if (view is ViewGroup) for (index in view.childCount - 1 downTo 0) {
+                clickableAt(view.getChildAt(index), x, y)?.let { return it }
+            }
+            return view.takeIf { it.isClickable }
+        }
         fun syncStore(source: Any) { panel?.syncStore(source) }
         val landscapePanel: Boolean get() = panel?.landscape == true
         fun ownsLayoutManager(manager: Any?): Boolean = panel?.ownsLayoutManager(manager) == true
@@ -1382,7 +1459,7 @@ internal object LauncherCategoryPageHooker {
         fun fixLandscapeSearchWidths(row: View) { panel?.fixLandscapeSearchWidths(row) }
         private val openedOrientation = activity.resources.configuration.orientation
         fun reopensAfter(next: Configuration?): Boolean = next != null && next.orientation != openedOrientation &&
-            hasActivePanel && openedFromEdge && !ownsGesture && !launchedFromPanel
+            hasActivePanel && openedFromEdge && !ownsGesture
 
         /** Rotation closes the page with the old profile; show it again with the new one. */
         fun reopen(): Boolean {

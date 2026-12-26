@@ -91,7 +91,6 @@ internal object LauncherLandscapeFolders {
             hook(FOLDER, "getContentAreaHeight", after = { call -> fitFolder(call) })
         }
         HookLog.i(TAG, "Landscape folders: hooks ok ($count)")
-        LauncherLandscapeCategories.install(loader)
     }
 
     // ── 폴더 상자와 속 아이콘을 세로 크기로 ──
@@ -164,7 +163,7 @@ internal object LauncherLandscapeFolders {
     private val watched = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
 
     fun arrangeLibraryFolders(dragLayer: ViewGroup) {
-        LauncherLandscapeCategories.watch(dragLayer)
+        watchCategories(dragLayer)
         for (index in 0 until dragLayer.childCount) {
             val folder = dragLayer.getChildAt(index) as? ViewGroup ?: continue
             if (folder.javaClass.name != "com.android.launcher3.allapps.categoryfolder.CategoryFolder") continue
@@ -181,6 +180,66 @@ internal object LauncherLandscapeFolders {
                 true
             }
         }
+    }
+
+    // ── 런처 앱 보관함의 카테고리: 구조 기록 (4열 배치를 만들기 위한 확인용) ──
+
+    private fun watchCategories(dragLayer: ViewGroup) {
+        if (watched.put(dragLayer, true) != null) return
+        var done = false
+        dragLayer.viewTreeObserver.addOnPreDrawListener {
+            if (!done && landscape()) runCatching { done = logCategories() }.onFailure {
+                done = true
+                HookLog.w(TAG, "Landscape categories: structure unavailable", it)
+            }
+            true
+        }
+    }
+
+    /** 카테고리 목록이 화면에 보이면 한 번 기록하고 true. */
+    private fun logCategories(): Boolean {
+        val apps = ModernReflect.callMethod(LauncherLandscapeLayout.launcher(), "getAppsView") as? View ?: return false
+        val list = ModernReflect.callMethod(apps, "getCategoryRecyclerView") as? ViewGroup ?: return false
+        if (!list.isShown || list.childCount < 2 || list.width <= 0) return false
+        val manager = ModernReflect.callMethod(list, "getLayoutManager")
+        val span = runCatching { ModernReflect.callMethod(manager, "getSpanCount") }.getOrNull()
+        val lookup = runCatching { ModernReflect.callMethod(manager, "getSpanSizeLookup") }.getOrNull()
+        val items = runCatching {
+            ModernReflect.callMethod(ModernReflect.callMethod(apps, "getAppsForCategory"), "getCategoryAdapterItems") as List<*>
+        }.getOrDefault(emptyList<Any>())
+        fun tree(view: View, depth: Int): String {
+            val own = "${view.javaClass.name.substringAfterLast('.')}[${view.left},${view.top},${view.width}x${view.height}]" +
+                "v${view.visibility}"
+            if (view !is ViewGroup || depth > 5 || isIcon(view)) return own
+            return own + (0 until minOf(view.childCount, 10)).joinToString(",", "(", ")") { tree(view.getChildAt(it), depth + 1) }
+        }
+        val text = "list=${list.javaClass.name} ${list.width}x${list.height} padding=${list.paddingLeft},${list.paddingRight} " +
+            "manager=${manager?.javaClass?.name} span=$span lookup=${lookup?.javaClass?.name} " +
+            "items=${items.size} ${items.take(4).joinToString(" | ", transform = ::fields)} " +
+            "views=${(0 until minOf(list.childCount, 4)).joinToString(" | ") { tree(list.getChildAt(it), 0) }}"
+        text.chunked(3000).forEachIndexed { part, piece ->
+            LauncherLandscapeLayout.logOnce("categories:$part", "Landscape categories: $part $piece")
+        }
+        return true
+    }
+
+    /** 객체의 필드 이름과 값. 목록은 개수만 남기고, 앱 이름 같은 내용은 남기지 않음. */
+    private fun fields(item: Any?): String {
+        if (item == null) return "null"
+        return generateSequence<Class<*>>(item.javaClass) { it.superclass }.takeWhile { it != Any::class.java }
+            .flatMap { it.declaredFields.asSequence() }
+            .filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }
+            .joinToString(",", "${item.javaClass.simpleName}{", "}") { field ->
+                val value = runCatching { field.isAccessible = true; field.get(item) }.getOrNull()
+                val shown = when (value) {
+                    null -> "null"
+                    is Int, is Boolean -> value.toString()
+                    is Collection<*> -> "list(${value.size})"
+                    is Array<*> -> "array(${value.size})"
+                    else -> value.javaClass.simpleName
+                }
+                "${field.name}=$shown"
+            }
     }
 
     /** 세로로 돌아갔을 때 되돌릴 값. */

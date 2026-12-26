@@ -241,6 +241,34 @@ internal class LauncherCategoryPanel(
             categories.getChildAt(index).apply { alpha = 1f; scaleX = 1f; scaleY = 1f }
         }
         layoutDirty = true
+        if (landscape && categories != null) {
+            // 가로에서는 닫힌 뒤에도 카드의 작은 아이콘이 반투명하게 남음 → 지금 한 번, 애니메이션이 끝난 뒤 한 번 되돌림.
+            restoreFadedIcons(categories)
+            categories.postDelayed({
+                if (!disposed && !hasOpenFolder()) restoreFadedIcons(categories)
+            }, 500)
+        }
+    }
+
+    private fun hasOpenFolder(): Boolean {
+        val dragLayer = ModernReflect.callMethod(activity, "getDragLayer") as ViewGroup
+        return (0 until dragLayer.childCount).map(dragLayer::getChildAt).any {
+            it.javaClass.name == "com.android.launcher3.allapps.categoryfolder.CategoryFolder" && folderOpen(it)
+        }
+    }
+
+    private fun restoreFadedIcons(view: View) {
+        val transition = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) view.transitionAlpha else 1f
+        val icon = (view as? android.widget.TextView)?.compoundDrawables?.get(1)
+        if (view.alpha < 1f || transition < 1f || (icon != null && icon.alpha < 255)) {
+            HookLog.i("LauncherCategoryPage", "Faded after folder close: ${view.javaClass.simpleName} " +
+                "alpha=${view.alpha}, transition=$transition, icon=${icon?.alpha}")
+            view.alpha = 1f
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) view.transitionAlpha = 1f
+            icon?.alpha = 255
+            view.invalidate()
+        }
+        if (view is ViewGroup) for (index in 0 until view.childCount) restoreFadedIcons(view.getChildAt(index))
     }
 
     /** 런처 17.5.4 의 CategoryFolder 에는 isOpen() 이 없음 → 필드를 먼저 보고, 없어도 보관함은 열리게 함. */
