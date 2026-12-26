@@ -194,16 +194,16 @@ class LauncherRotationRulesTest {
             LauncherRotationRules.clockWait(elapsed, landscape, live, sinceMatch)
         assertEquals(650L, wait(0, live = false, sinceMatch = null))
         assertEquals(0L, wait(650, live = false, sinceMatch = null))
-        // A live wallpaper has to arrive in the new direction first, but never for longer than 1.1 s.
+        // A live wallpaper has to arrive in the new direction first, but never for longer than 1.5 s.
         assertTrue(wait(700, live = true, sinceMatch = null) > 0)
         assertEquals(100L, wait(700, live = true, sinceMatch = 50))
         assertEquals(0L, wait(700, live = true, sinceMatch = 300))
-        assertEquals(0L, wait(1100, live = true, sinceMatch = null))
+        assertEquals(0L, wait(1500, live = true, sinceMatch = null))
         // The landscape wallpaper is asked for again before the clock is shown.
         assertTrue(LauncherRotationRules.CLOCK_REFRESH_MS < wait(0, live = true, sinceMatch = null))
-        // Portrait starts with the right colour, so the old picture leaves during the turn.
-        assertEquals(200L, wait(0, live = true, sinceMatch = null, landscape = false))
-        assertEquals(0L, wait(400, live = true, sinceMatch = null, landscape = false))
+        // Portrait only hides stock's fade from white to glass.
+        assertEquals(400L, wait(0, live = true, sinceMatch = null, landscape = false))
+        assertEquals(0L, wait(600, live = true, sinceMatch = null, landscape = false))
     }
 
     /** Colours behind the clock on 리노's phone, 12-26: portrait 113,76,42, landscape 139,102,59. */
