@@ -183,6 +183,8 @@ internal object LauncherLandscapeLayout {
                 .onFailure { HookLog.w(TAG, "Landscape drag: hooks failed; icons cannot be moved in landscape", it) }
             runCatching { count += LauncherLandscapeStatusBar.install(loader) }
                 .onFailure { HookLog.w(TAG, "Landscape status bar: hooks failed", it) }
+            runCatching { count += LauncherLandscapeClock.install(loader) }
+                .onFailure { HookLog.w(TAG, "Rotation clock: hooks failed; the clock may flicker while turning", it) }
             runCatching { count += LauncherLandscapeSwipe.install(loader) }
                 .onFailure { HookLog.w(TAG, "Landscape swipe: hooks failed; swipe up stays off in landscape", it) }
             installedFor = loader

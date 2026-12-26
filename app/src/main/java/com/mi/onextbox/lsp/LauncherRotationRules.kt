@@ -222,4 +222,24 @@ internal object LauncherRotationRules {
         val room = (screen - height).coerceAtLeast(0)
         return maxOf(room / 2, minOf(safeTop, room))
     }
+
+    /** 새 시계가 흰색에서 배경에 맞춘 색으로 바뀌는 데 걸리는 시간 (12-26 영상: 약 450 ms) 과 여유. */
+    private const val CLOCK_HOLD_MS = 650L
+    private const val CLOCK_SETTLE_MS = 150L
+    private const val CLOCK_MAX_MS = 1_100L
+
+    /**
+     * 방향을 바꾼 뒤 새 시계를 보여 주기까지 더 기다릴 시간(ms), 0 이면 지금. [elapsed] = 새 시계가 처음 그려진 뒤 지난 시간.
+     * [live] = 움직이는 배경화면의 색을 받는 중. 이때는 새 방향의 배경을 받은 지([sinceMatch]) 조금 지나야 색이 맞음.
+     */
+    fun clockWait(elapsed: Long, live: Boolean, sinceMatch: Long?): Long {
+        val limit = CLOCK_MAX_MS - elapsed
+        val hold = CLOCK_HOLD_MS - elapsed
+        val settle = when {
+            !live -> 0L
+            sinceMatch == null -> 50L
+            else -> CLOCK_SETTLE_MS - sinceMatch
+        }
+        return maxOf(hold, settle).coerceAtMost(limit).coerceAtLeast(0L)
+    }
 }
