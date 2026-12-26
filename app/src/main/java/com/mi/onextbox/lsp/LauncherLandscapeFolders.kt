@@ -91,6 +91,8 @@ internal object LauncherLandscapeFolders {
             hook(FOLDER, "getContentAreaHeight", after = { call -> fitFolder(call) })
         }
         HookLog.i(TAG, "Landscape folders: hooks ok ($count)")
+        runCatching { LauncherLandscapeCategories.install(loader) }
+            .onFailure { HookLog.w(TAG, "Landscape categories: unavailable", it) }
     }
 
     // ── 폴더 상자와 속 아이콘을 세로 크기로 ──
@@ -163,6 +165,7 @@ internal object LauncherLandscapeFolders {
     private val watched = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
 
     fun arrangeLibraryFolders(dragLayer: ViewGroup) {
+        LauncherLandscapeCategories.watch(dragLayer)
         watchCategories(dragLayer)
         for (index in 0 until dragLayer.childCount) {
             val folder = dragLayer.getChildAt(index) as? ViewGroup ?: continue

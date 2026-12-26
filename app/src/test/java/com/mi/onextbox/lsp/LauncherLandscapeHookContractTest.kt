@@ -17,6 +17,7 @@ class LauncherLandscapeHookContractTest {
             source("LauncherLandscapeLayout").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeFolders").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeDrag").substringAfter("fun install(loader").substringBefore("\n    }\n"),
+            source("LauncherLandscapeCategories").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeSwipe").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeClock").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeStatusBar").substringAfter("fun install(loader").substringBefore("\n    }\n"),
@@ -49,5 +50,31 @@ class LauncherLandscapeHookContractTest {
         val drag = source("LauncherLandscapeDrag")
         for (word in listOf("cellX", "cellY", "ModelWriter", "setIntField", "setObjectField")) assertFalse(word, drag.contains(word))
         assertTrue(source("LauncherLandscapeLayout").contains("\"canStartDrag\""))
+    }
+
+    /** 리노, 12-26: eight suggestions a row and folders sized for four icons in the native drawer; the file was once left uninstalled. */
+    @Test fun nativeCategoriesAreInstalledAndLeaveTheLibraryPageAlone() {
+        val folders = source("LauncherLandscapeFolders")
+        assertTrue(folders.contains("LauncherLandscapeCategories.install(loader)"))
+        assertTrue(folders.contains("LauncherLandscapeCategories.watch(dragLayer)"))
+        val categories = source("LauncherLandscapeCategories")
+        assertTrue(categories.contains("!LauncherCategoryPageHooker.isLibraryStore("))
+        for (part in listOf("private fun widen", "private fun fullWidthSuggestion", "private fun fitBound", "private fun sync")) {
+            assertTrue(part, categories.substringAfter(part).substringBefore("\n    }\n").contains("ownsAdapter(adapter)"))
+        }
+    }
+
+    /** Numbers from the phone's log and screenshot of 12-26: list 2772 with 56 at both ends, folder 580 as in portrait. */
+    @Test fun foldersKeepTheirPortraitWidth() {
+        val columns = LauncherLandscapeCategories.columns(1272, 2772, 112)
+        assertEquals(4, columns)
+        val margin = LauncherLandscapeCategories.cardMargin(2772, 112, 580, columns)
+        assertEquals(42, margin)
+        assertEquals(581, (2772 - 112) / columns - 2 * margin)
+        // Eight 235 px icon cells still fit in the suggestion card (inner padding 26, inset 56).
+        assertTrue(2772 - 112 - 2 * margin - 56 - 2 * 26 > 235 * LauncherLandscapeCategories.SUGGESTIONS)
+        // The size decides the number: a shorter screen gets fewer folders, never narrower ones.
+        assertEquals(3, LauncherLandscapeCategories.columns(1080, 1920, 96))
+        assertEquals(0, LauncherLandscapeCategories.cardMargin(0, 112, 580, 4))
     }
 }

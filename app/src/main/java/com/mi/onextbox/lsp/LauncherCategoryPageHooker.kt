@@ -46,6 +46,10 @@ internal object LauncherCategoryPageHooker {
     /** Cards that currently have a landscape size, with the top padding they had before. */
     private val landscapeCards: MutableMap<View, Int> = Collections.synchronizedMap(WeakHashMap())
 
+    /** App stores that belong to a library page; the native drawer has its own. */
+    private val panelStores: MutableMap<Any, Boolean> = Collections.synchronizedMap(WeakHashMap())
+    fun isLibraryStore(store: Any?): Boolean = store != null && panelStores[store] == true
+
     /** Undo the landscape size: cards share a pool with the native drawer, which never resets these values. */
     private fun restoreLandscapeCard(card: View) {
         val paddingTop = landscapeCards.remove(card) ?: return
@@ -59,6 +63,7 @@ internal object LauncherCategoryPageHooker {
         }
         card.scaleX = 1f
         card.scaleY = 1f
+        LauncherLandscapeCategories.refit(card)
     }
 
     /** The bind hook is gone once the page is switched off, so every card is restored when a landscape page closes. */
@@ -885,8 +890,8 @@ internal object LauncherCategoryPageHooker {
             try { return block() }
             finally { if (previous == null) searchRowWidth.remove() else searchRowWidth.set(previous) }
         }
-        val panelStores: MutableMap<Any, Boolean> = Collections.synchronizedMap(WeakHashMap())
-        fun isPanelStore(store: Any?): Boolean = store != null && panelStores[store] == true
+        val panelStores get() = LauncherCategoryPageHooker.panelStores
+        fun isPanelStore(store: Any?): Boolean = isLibraryStore(store)
         val launcher = ModernReflect.findClass("com.android.launcher.Launcher", loader)
         val stateManager = ModernReflect.findClass("com.android.launcher3.statemanager.StateManager", loader)
         val baseState = ModernReflect.findClass("com.android.launcher3.statemanager.BaseState", loader)

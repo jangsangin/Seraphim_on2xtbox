@@ -1,38 +1,43 @@
 package com.mi.onextbox.lsp
 
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.LinearLayout
 import com.mi.onextbox.lsp.compat.HookCall
 import com.mi.onextbox.lsp.compat.HookInterceptor
 import com.mi.onextbox.lsp.compat.ModernHookBridge
 import com.mi.onextbox.lsp.compat.ModernReflect
+import java.lang.ref.WeakReference
+import java.util.Collections
 import java.util.WeakHashMap
 
 /**
- * 가로모드 앱 보관함의 카테고리 화면 (런처 17.6.5 기준).
- * - 카테고리 카드는 속 아이콘 2×2, 한 줄에 4개.
- * - 추천은 화면 전체 폭 한 줄에 8개.
+ * 가로모드 순정 앱 보관함의 카테고리 탭 (런처 17.6.5 기준).
+ * - 카테고리 폴더는 세로처럼 아이콘 4개(2×2)에 맞는 크기. 한 줄에 몇 개인지는 그 크기로 정해짐 (리노 폰은 4개).
+ * - 추천 앱은 한 줄에 8개.
+ * iOS 스타일 앱 보관함도 같은 클래스를 쓰므로, 그 페이지의 목록은 건드리지 않음.
  */
 internal object LauncherLandscapeCategories {
     private const val TAG = "ONextBox-Launcher"
     private const val ALLAPPS = "com.android.launcher3.allapps."
-    private const val COLUMNS = 4
-    private const val SUGGESTIONS = 8
-    /** 옆으로 넘기는 보관함 페이지의 줄 수. */
-    private const val SIDEWAYS_ROWS = 2
-    /** BaseAllAppsAdapter.CategoryAdapterItem 의 추천 항목 종류. */
+    const val SUGGESTIONS = 8
+    /** 순정이 세로에서 보여 주는 추천 앱 수. */
+    const val PORTRAIT_SUGGESTIONS = 4
+    /** 목록 항목 종류: 카테고리 폴더, 추천. */
+    private const val FOLDER = 1
     private const val PREDICTION = 32
-    /** OplusCategoryIconContainer.mDisplay: 1 = 카테고리 카드, 0 = 추천. */
-    private const val CARD = 1
 
     private fun landscape() = LauncherLandscapeLayout.launcherLandscape()
 
-    /** 세로로 돌아갔을 때 되돌릴 값. */
-    private val iconWidths = WeakHashMap<View, Int>()
+    /** 순정 열 수 (세로로 돌아갔을 때 되돌릴 값). */
     private val spans = WeakHashMap<Any, Int>()
+    /** 좌우 여백을 준 카드와 그 여백. */
+    private val fitted: MutableMap<View, Int> = Collections.synchronizedMap(WeakHashMap())
     private val watched = WeakHashMap<View, Boolean>()
+    /** 여백을 계산할 때의 목록 너비. */
+    private var fittedWidth = 0
+    private var list = WeakReference<ViewGroup>(null)
+    /** 열 수를 마지막으로 맞춘 화면 방향. */
+    private var synced: Boolean? = null
 
     fun install(loader: ClassLoader) {
         var count = 0
@@ -42,122 +47,202 @@ internal object LauncherLandscapeCategories {
             if (handles.isEmpty()) HookLog.w(TAG, "Landscape categories: $name.$method not found")
             count += handles.size
         }
-        // 한 줄에 카드 4개.
-        hook("TabletDrawerNewLayoutConfig", "getCategoryFolderColumn", after = { call ->
-            if (landscape()) call.result = COLUMNS
-        })
-        // 추천은 한 줄 전체.
+        // 한 줄에 폴더 4개. 회전하면 순정이 이 함수로 열 수를 다시 정함.
+        hook("OplusAllAppsGridAdapter", "setAppsPerRow", after = { call -> widen(call.thisObject) })
         hook("AllAppsGridAdapter\$GridSpanSizer", "getSpanSize", after = { call -> fullWidthSuggestion(call) })
-        // 카드는 2열 4개, 추천은 8열 8개.
-        hook("OplusCategoryIconContainer", "getColumn", after = { call ->
-            val view = call.thisObject as? View
-            if (view != null && landscape()) call.result = if (isCard(view)) 2 else SUGGESTIONS
-        })
-        hook("OplusCategoryIconContainer", "getMaxChildCount", after = { call ->
-            val view = call.thisObject as? View
-            if (view != null && landscape()) call.result = if (isCard(view)) 4 else SUGGESTIONS
-        })
-        // 추천 목록은 8개를 담아 둠. 세로에서는 순정이 앞의 4개만 그림.
+        hook("OplusAllAppsGridAdapter", "onBindViewHolder",
+            before = { call -> cardOf(call)?.let(::release) }, after = { call -> fitBound(call) })
+        // 추천 8개. 폴더(2×2)의 값은 그대로 둠.
+        hook("OplusCategoryIconContainer", "getColumn", after = { call -> eightSuggestions(call) })
+        hook("OplusCategoryIconContainer", "getMaxChildCount", after = { call -> eightSuggestions(call) })
+        hook("OplusCategoryIconContainer", "bind", before = { call -> bindSuggestions(call) })
+        // 회전할 때 목록을 다시 만들지 않으므로 항상 8개를 담아 두고, 세로에서는 앞의 4개만 넘김.
         hook("LauncherAlphabeticalAppsList", "getCategoryPredictedAppsCount", after = { call ->
             if (LauncherLandscapeLayout.enabled()) call.result = SUGGESTIONS
         })
-        hook("OplusCategoryIconContainer", "bind", before = { call -> rebindSuggestion(call) })
-        hook("OplusCategoryIconContainer", "onMeasure", before = { call -> fitCard(call) })
         HookLog.i(TAG, "Landscape categories: hooks ok ($count)")
     }
 
-    private fun isCard(view: View) = runCatching { ModernReflect.getIntField(view, "mDisplay") == CARD }.getOrDefault(true)
+    /** 세로에서는 짧은 변에 폴더가 2개이므로, 그 크기 그대로 긴 변에 들어가는 개수. */
+    fun columns(shortSide: Int, longSide: Int, padding: Int): Int {
+        val card = (shortSide - padding) / 2
+        return if (card <= 0) 2 else ((longSide - padding) / card).coerceAtLeast(2)
+    }
+
+    /** 폴더 한 칸의 좌우 여백: 폴더를 늘리지 않고 칸 가운데에 둠. */
+    fun cardMargin(listWidth: Int, padding: Int, cardWidth: Int, columns: Int): Int =
+        if (listWidth <= padding || cardWidth <= 0) 0 else (((listWidth - padding) / columns - cardWidth) / 2).coerceAtLeast(0)
+
+    // ── 열 수 ──
+
+    /** 순정 앱 보관함의 카테고리 목록인지. */
+    private fun ownsAdapter(adapter: Any): Boolean {
+        val apps = ModernReflect.getObjectField(adapter, "mApps") ?: return false
+        return ModernReflect.getObjectField(apps, "mIsCategoryPage") == true &&
+            !LauncherCategoryPageHooker.isLibraryStore(ModernReflect.getObjectField(apps, "mAllAppsStore"))
+    }
+
+    private fun widen(adapter: Any?) {
+        if (adapter == null || !landscape()) return
+        runCatching {
+            if (ownsAdapter(adapter)) setColumns(requireNotNull(ModernReflect.getObjectField(adapter, "mGridLayoutMgr")), true)
+        }.onFailure { HookLog.w(TAG, "Landscape categories: columns unavailable", it) }
+    }
+
+    private fun landscapeColumns(): Int {
+        val launcher = LauncherLandscapeLayout.launcher() ?: return 2
+        val window = launcher.window.decorView
+        val metrics = launcher.resources.displayMetrics
+        val width = window.width.takeIf { it > 0 } ?: metrics.widthPixels
+        val height = window.height.takeIf { it > 0 } ?: metrics.heightPixels
+        val id = launcher.resources.getIdentifier("category_page_padding_start", "dimen", launcher.packageName)
+        val padding = if (id != 0) launcher.resources.getDimensionPixelSize(id) * 2 else 0
+        return columns(minOf(width, height), maxOf(width, height), padding)
+    }
+
+    /** 바뀌었으면 true. */
+    private fun setColumns(manager: Any, landscape: Boolean): Boolean {
+        val current = ModernReflect.callMethod(manager, "getSpanCount") as Int
+        val wanted = if (landscape) landscapeColumns() else spans.remove(manager) ?: return false
+        if (current == wanted) return false
+        if (landscape) spans.putIfAbsent(manager, current)
+        ModernReflect.callMethod(manager, "setSpanCount", wanted)
+        LauncherLandscapeLayout.logOnce("categorySpan:$current:$wanted", "Landscape categories: columns $current -> $wanted")
+        return true
+    }
 
     private fun fullWidthSuggestion(call: HookCall) {
+        if (!landscape()) return
         runCatching {
             val adapter = ModernReflect.getObjectField(call.thisObject ?: return, "this\$0") ?: return
-            if (ModernReflect.callMethod(adapter, "getItemViewType", call.args[0]) != PREDICTION) return
+            if (ModernReflect.callMethod(adapter, "getItemViewType", call.args[0]) != PREDICTION || !ownsAdapter(adapter)) return
             val manager = ModernReflect.getObjectField(adapter, "mGridLayoutMgr") ?: return
             call.result = ModernReflect.callMethod(manager, "getSpanCount") as Int
         }.onFailure { HookLog.w(TAG, "Landscape categories: suggestion span unavailable", it) }
     }
 
-    /** 순정은 내용이 같으면 다시 그리지 않으므로, 아이콘 칸 수가 달라졌으면 이전 내용을 잊게 함. */
-    private fun rebindSuggestion(call: HookCall) {
-        val view = call.thisObject as? ViewGroup ?: return
-        if (isCard(view)) return
-        runCatching {
-            val max = ModernReflect.callMethod(view, "getMaxChildCount") as Int
-            if (view.childCount != max) ModernReflect.setObjectField(view, "mOldItem", null)
-        }.onFailure { HookLog.w(TAG, "Landscape categories: suggestion left as is", it) }
+    // ── 추천 ──
+
+    private fun isSuggestion(view: Any) = runCatching { ModernReflect.getIntField(view, "mDisplay") == 0 }.getOrDefault(false)
+
+    private fun eightSuggestions(call: HookCall) {
+        val view = call.thisObject ?: return
+        if (landscape() && isSuggestion(view)) call.result = SUGGESTIONS
     }
 
-    /**
-     * 순정 카드는 속 아이콘을 왼쪽부터 놓음. 4열에서는 칸 너비가 세로와 달라지므로
-     * 카드 너비를 내용에 맞추고 칸 가운데에 둠. 칸이 더 좁으면 아이콘 칸을 줄임.
-     */
-    private fun fitCard(call: HookCall) {
+    private fun bindSuggestions(call: HookCall) {
         val view = call.thisObject as? ViewGroup ?: return
-        if (!isCard(view)) return
+        if (!isSuggestion(view)) return
         runCatching {
-            val params = view.layoutParams as? LinearLayout.LayoutParams ?: return
-            if (!landscape()) {
-                iconWidths.remove(view)?.let {
-                    ModernReflect.setIntField(view, "mIconWidth", it)
-                    params.gravity = -1
-                }
-                return
+            val max = ModernReflect.callMethod(view, "getMaxChildCount") as Int
+            // 순정은 내용이 같으면 다시 그리지 않으므로, 아이콘 수가 달라졌으면 이전 내용을 잊게 함.
+            if (view.childCount != max) ModernReflect.setObjectField(view, "mOldItem", null)
+            val item = call[1] ?: return
+            val apps = ModernReflect.getObjectField(item, "itemInfoList") as? ArrayList<*> ?: return
+            if (landscape()) {
+                LauncherLandscapeLayout.logOnce("categorySuggestions:${apps.size}:$max",
+                    "Landscape categories: suggestions ${apps.size}, shown up to $max")
+            } else if (max == PORTRAIT_SUGGESTIONS && apps.size > max) {
+                // 원본은 목록이 계속 쓰므로 사본을 넘김.
+                val short = ModernReflect.newInstance(item.javaClass, ModernReflect.getIntField(item, "viewType"),
+                    ModernReflect.getObjectField(item, "enumType"))
+                ModernReflect.setIntField(short, "categoryFolderOrder", ModernReflect.getIntField(item, "categoryFolderOrder"))
+                ModernReflect.setObjectField(short, "itemInfoList", ArrayList(apps.take(max)))
+                call[1] = short
             }
-            val stock = iconWidths.getOrPut(view) { ModernReflect.getIntField(view, "mIconWidth") }
-            val id = view.resources.getIdentifier("category_folder_padding_start", "dimen", view.context.packageName)
-            val inner = if (id != 0) view.resources.getDimensionPixelSize(id) else 0
-            val extra = view.paddingLeft + view.paddingRight + inner
-            val available = View.MeasureSpec.getSize(call.args[0] as Int)
-            if (stock <= 0 || available <= extra) return
-            val icon = minOf(stock, (available - extra) / 2)
-            ModernReflect.setIntField(view, "mIconWidth", icon)
-            params.gravity = Gravity.CENTER_HORIZONTAL
-            call[0] = View.MeasureSpec.makeMeasureSpec(icon * 2 + extra, View.MeasureSpec.EXACTLY)
-            LauncherLandscapeLayout.logOnce("categoryCard:$available:$icon",
-                "Landscape categories: card $available -> ${icon * 2 + extra}, icon $stock -> $icon")
+        }.onFailure { HookLog.w(TAG, "Landscape categories: suggestions left as is", it) }
+    }
+
+    // ── 폴더 너비 ──
+
+    private fun cardOf(call: HookCall): View? =
+        call.argOrNull(0)?.let { runCatching { ModernReflect.getObjectField(it, "itemView") as? View }.getOrNull() }
+
+    private fun release(card: View) {
+        if (fitted.remove(card) != null) setMargins(card, 0)
+    }
+
+    private fun setMargins(card: View, margin: Int) {
+        val params = card.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        if (params.leftMargin == margin && params.rightMargin == margin) return
+        params.leftMargin = margin
+        params.rightMargin = margin
+        card.layoutParams = params
+    }
+
+    /** 폴더와 추천에 같은 여백을 주어 양 끝을 맞춤. 추천은 한 줄을 모두 쓰므로 그만큼 넓음. */
+    private fun fitBound(call: HookCall) {
+        if (!landscape()) return
+        val card = cardOf(call) ?: return
+        runCatching {
+            val type = ModernReflect.callMethod(call[0], "getItemViewType")
+            if (type != FOLDER && type != PREDICTION) return
+            val adapter = call.thisObject ?: return
+            if (!ownsAdapter(adapter)) return
+            val manager = ModernReflect.getObjectField(adapter, "mGridLayoutMgr") ?: return
+            val width = ModernReflect.callMethod(manager, "getWidth") as Int
+            val padding = ModernReflect.callMethod(manager, "getPaddingLeft") as Int +
+                ModernReflect.callMethod(manager, "getPaddingRight") as Int
+            fit(card, width, padding, ModernReflect.callMethod(manager, "getSpanCount") as Int)
         }.onFailure { HookLog.w(TAG, "Landscape categories: card left as is", it) }
     }
 
-    /** 회전해도 런처가 열 수를 다시 묻지 않을 수 있으므로, 그리기 전에 확인해서 맞춤. */
+    private fun fit(card: View, listWidth: Int, listPadding: Int, columns: Int) {
+        val icons = card.findViewById<View>(card.resources.getIdentifier("category", "id", card.context.packageName)) ?: return
+        val id = card.resources.getIdentifier("category_folder_padding_start", "dimen", card.context.packageName)
+        val inset = if (id != 0) card.resources.getDimensionPixelSize(id) else 0
+        val cardWidth = ModernReflect.getIntField(icons, "mIconWidth") * 2 + icons.paddingLeft + icons.paddingRight + inset
+        val margin = cardMargin(listWidth, listPadding, cardWidth, columns)
+        fittedWidth = listWidth
+        fitted[card] = margin
+        setMargins(card, margin)
+        LauncherLandscapeLayout.logOnce("categoryCard:$listWidth:$listPadding:$cardWidth",
+            "Landscape categories: list $listWidth padding $listPadding, columns $columns, card $cardWidth, side margin $margin")
+    }
+
+    /** iOS 스타일 앱 보관함이 함께 쓰는 카드를 되돌리면서 여백을 지웠을 때 다시 줌. */
+    fun refit(card: View) {
+        fitted[card]?.let { setMargins(card, it) }
+    }
+
+    // ── 회전 ──
+
+    /** 이미 만들어진 목록은 회전해도 열 수를 다시 묻지 않을 수 있으므로, 그리기 전에 확인해서 맞춤. */
     fun watch(dragLayer: ViewGroup) {
         if (watched.put(dragLayer, true) != null) return
+        synced = null
         var failed = false
         dragLayer.viewTreeObserver.addOnPreDrawListener {
             if (!failed) runCatching { sync() }.onFailure {
                 failed = true
-                HookLog.w(TAG, "Landscape categories: columns unavailable", it)
+                HookLog.w(TAG, "Landscape categories: list check stopped", it)
             }
             true
         }
     }
 
     private fun sync() {
-        val apps = ModernReflect.callMethod(LauncherLandscapeLayout.launcher(), "getAppsView") as? View ?: return
-        val list = ModernReflect.callMethod(apps, "getCategoryRecyclerView") as? ViewGroup ?: return
-        if (!list.isShown) return
-        val manager = ModernReflect.callMethod(list, "getLayoutManager") ?: return
-        val current = ModernReflect.callMethod(manager, "getSpanCount") as Int
-        // 옆으로 넘기는 목록에서 span 수는 줄 수임. 4로 바꾸면 카드가 겹치고 터치 영역이 잘림.
-        val sideways = ModernReflect.callMethod(manager, "getOrientation") == 0
-        val wanted = if (sideways) {
-            spans.remove(manager)
-            if (current == SIDEWAYS_ROWS) return
-            SIDEWAYS_ROWS
-        } else if (landscape()) {
-            if (current == COLUMNS) return
-            spans[manager] = current
-            COLUMNS
-        } else {
-            spans.remove(manager) ?: return
+        val now = landscape()
+        if (synced != now) {
+            val apps = ModernReflect.callMethod(LauncherLandscapeLayout.launcher() ?: return, "getAppsView") as? View ?: return
+            val recycler = ModernReflect.callMethod(apps, "getCategoryRecyclerView") as? ViewGroup ?: return
+            val adapter = ModernReflect.callMethod(recycler, "getAdapter") ?: return
+            // iOS 스타일 앱 보관함이 열려 있으면 닫힌 뒤에 확인함.
+            if (!ownsAdapter(adapter)) return
+            synced = now
+            list = WeakReference(recycler)
+            val manager = ModernReflect.callMethod(recycler, "getLayoutManager") ?: return
+            // 폴더 너비와 추천 수도 바뀌므로 순정이 회전할 때처럼 목록을 다시 그림.
+            if (setColumns(manager, now)) ModernReflect.callMethod(recycler, "swapAdapter", adapter, true)
         }
-        list.post {
-            runCatching {
-                ModernReflect.callMethod(manager, "setSpanCount", wanted)
-                // 카드 안의 칸 수도 바뀌므로 목록을 다시 그림.
-                val adapter = ModernReflect.callMethod(list, "getAdapter")
-                if (adapter != null) ModernReflect.callMethod(list, "swapAdapter", adapter, true)
-                LauncherLandscapeLayout.logOnce("categorySpan:$wanted", "Landscape categories: columns $current -> $wanted")
-            }.onFailure { HookLog.w(TAG, "Landscape categories: columns unchanged", it) }
+        if (!now) return
+        // 목록 크기가 정해지기 전에 만든 카드는 여백을 다시 계산함.
+        val recycler = list.get() ?: return
+        if (recycler.width <= 0 || recycler.width == fittedWidth || recycler.childCount == 0) return
+        val columns = ModernReflect.callMethod(ModernReflect.callMethod(recycler, "getLayoutManager"), "getSpanCount") as Int
+        for (index in 0 until recycler.childCount) {
+            val card = recycler.getChildAt(index)
+            if (fitted.containsKey(card)) fit(card, recycler.width, recycler.paddingLeft + recycler.paddingRight, columns)
         }
     }
 }
