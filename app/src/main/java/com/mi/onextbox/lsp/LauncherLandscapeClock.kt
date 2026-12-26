@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.HardwareRenderer
 import android.graphics.Rect
 import android.graphics.RenderNode
@@ -16,6 +17,8 @@ import com.mi.onextbox.lsp.compat.HookCall
 import com.mi.onextbox.lsp.compat.HookInterceptor
 import com.mi.onextbox.lsp.compat.ModernHookBridge
 import com.mi.onextbox.lsp.compat.ModernReflect
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 
 /**
  * 화면을 돌릴 때 홈 화면 시계 위젯이 깜빡이지 않게 함.
@@ -23,33 +26,51 @@ import com.mi.onextbox.lsp.compat.ModernReflect
  * 순정은 폰에서 방향이 바뀌면 홈 화면 항목을 모두 새로 만듦(rebindCallbacks). 시계(InspirationClock)도 새로 만들어져서
  * 흰 글자로 시작 → 예전 방향 배경에 맞춘 어두운 색 → 새 배경에 맞춘 색 순서로 바뀌는 과정이 그대로 보임 (12-26 영상, 약 0.45초).
  * 돌리기 직전의 시계 모습을 새 시계 자리에 그대로 두고, 새 시계의 색이 정해진 뒤 부드럽게 바꿔 줌.
+ *
+ * 순정은 시계를 새로 만들 때 늦게 읽은 배경을 "움직이지 않는 배경"으로 다시 넘김(setWallpaperBitmap). 그 뒤에 배경 화면이
+ * 새로 들어오지 않으면 가로에서 시계가 불투명한 회색으로 남음 (12-26 11:41 영상). 그래서 바로 실시간 배경을 다시 넘겨 주고,
+ * 가로로 다 돌아간 뒤에는 배경을 새로 한 번 받게 함.
+ * 또 순정은 밝은 배경 위에서 글자를 거의 흰색으로 채우므로, 가로에서는 그만큼 비치게 해서 유리 느낌을 유지함.
  */
 internal object LauncherLandscapeClock {
     private const val TAG = "ONextBox-Launcher"
     private const val CLOCK = "com.android.launcher3.inspirationclock.InspirationClock"
     private const val CONTROLLER = "com.android.launcher3.inspirationclock.InspirationClockController"
+    private const val MANAGER = "com.android.launcher3.inspirationclock.InspirationClocksManager"
     private const val LAUNCHER = "com.android.launcher3.Launcher"
     private const val FADE_MS = 220L
     /** 이 시간 안에 새 시계가 나오지 않으면 보관한 모습을 버림. */
     private const val EXPIRE_MS = 2_000L
+    /** 0 이면 화면에 없는 것으로 취급되어 시계가 색을 맞추지 않을 수 있으므로 아주 조금 남겨 둠. 눈에는 안 보임. */
+    private const val HIDDEN_ALPHA = 0.01f
+    /** 움직이는 배경화면의 밝기를 다시 재는 간격. */
+    private const val MEASURE_MS = 5_000L
 
     private class Snapshot(val id: Int?, val bitmap: Bitmap, val orientation: Int, val at: Long)
 
     // 모두 메인 스레드에서만 사용.
     private var snapshots = emptyList<Snapshot>()
     private val covers = HashMap<View, Cover>()
+    private val glasses = WeakHashMap<View, Glass>()
     private var clockClass: Class<*>? = null
+    private var managerClass: Class<*>? = null
+
+    /** 가로에서 시계가 비치는 정도(1 = 순정 그대로)와 잰 시각. */
+    private class Glass(val alpha: Float, val at: Long)
 
     fun install(loader: ClassLoader): Int {
         val clock = ModernReflect.findClassIfExists(CLOCK, loader) ?: return 0
         clockClass = clock
+        managerClass = ModernReflect.findClassIfExists(MANAGER, loader)
         val rotate = ModernHookBridge.hookAllMethods(ModernReflect.findClass(LAUNCHER, loader), "onConfigurationChanged",
             HookInterceptor(before = { call -> guarded("capture") { beforeRotation(call) } }))
         val attach = ModernHookBridge.hookAllMethods(clock, "onAttachedToWindow",
             HookInterceptor(after = { call -> guarded("cover") { onAttached(call.thisObject as? ViewGroup) } }))
         val wallpaper = ModernReflect.findClassIfExists(CONTROLLER, loader)?.let { type ->
             ModernHookBridge.hookAllMethods(type, "setLiveWallpaperBitmap",
-                HookInterceptor(after = { call -> (call.argOrNull(0) as? Bitmap)?.let(::onLiveWallpaper) }))
+                HookInterceptor(after = { call -> guarded("live wallpaper") { onLiveWallpaper(call) } })) +
+                ModernHookBridge.hookAllMethods(type, "setWallpaperBitmap",
+                    HookInterceptor(after = { call -> guarded("still wallpaper") { onStillWallpaper(call) } }))
         }.orEmpty()
         if (rotate.isEmpty() || attach.isEmpty() || wallpaper.isEmpty()) {
             HookLog.w(TAG, "Rotation clock: rotate=${rotate.size}, attach=${attach.size}, wallpaper=${wallpaper.size}")
@@ -144,10 +165,100 @@ internal object LauncherLandscapeClock {
         covers[clock] = Cover(clock, snapshot).also(Cover::start)
     }
 
-    private fun onLiveWallpaper(bitmap: Bitmap) {
-        if (covers.isEmpty()) return
-        val landscape = bitmap.width > bitmap.height
-        for (cover in covers.values) cover.onWallpaper(landscape)
+    private fun clockOf(controller: Any?): ViewGroup? =
+        (controller?.let { ModernReflect.getObjectField(it, "clockViewRef") } as? WeakReference<*>)?.get() as? ViewGroup
+
+    private fun isLandscape(view: View) = view.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    private fun onLiveWallpaper(call: HookCall) {
+        val bitmap = call.argOrNull(0) as? Bitmap ?: return
+        if (bitmap.isRecycled) return
+        val clock = clockOf(call.thisObject) ?: return
+        measureGlass(clock, bitmap)
+        covers[clock]?.onWallpaper(bitmap.width > bitmap.height)
+    }
+
+    /** 순정이 시계를 "움직이지 않는 배경"으로 되돌린 직후. 실시간 배경이 있으면 바로 다시 넘김. */
+    private fun onStillWallpaper(call: HookCall) {
+        if (!LauncherLandscapeLayout.enabled()) return
+        val clock = clockOf(call.thisObject) ?: return
+        val live = manager()?.let { ModernReflect.callMethod(it, "getBlurredLiveWallpaper") } as? Bitmap
+        if (live == null || live.isRecycled) {
+            (call.argOrNull(0) as? Bitmap)?.takeUnless(Bitmap::isRecycled)?.let { measureGlass(clock, it) }
+            return
+        }
+        if ((live.width > live.height) != isLandscape(clock)) return
+        ModernReflect.callMethod(call.thisObject, "setLiveWallpaperBitmap", live, 0)
+        if (covers.containsKey(clock)) HookLog.i(TAG, "Rotation clock: live wallpaper given again after the still one")
+    }
+
+    private fun manager(): Any? = managerClass?.getDeclaredField("instance")?.apply { isAccessible = true }?.get(null)
+
+    /** 가로로 다 돌아간 뒤의 배경을 새로 받게 함(순정이 홈 화면을 떠났다가 돌아올 때 쓰는 방법). 요청했으면 true. */
+    private fun refreshLiveWallpaper(): Boolean {
+        val manager = manager() ?: return false
+        val observer = ModernReflect.getObjectField(manager, "clockWallpaperObserver") ?: return false
+        if (ModernReflect.getObjectField(manager, "isLauncherActivityResumed") != true ||
+            ModernReflect.getObjectField(observer, "isBlurBitmapListenerRegistered") != true) return false
+        ModernReflect.callMethod(observer, "unregisterLiveWallpaperBitmapFactory", false)
+        ModernReflect.callMethod(observer, "registerLiveWallpaperBitmapFactory")
+        return true
+    }
+
+    private fun glassOf(clock: View): Float = if (isLandscape(clock)) glasses[clock]?.alpha ?: 1f else 1f
+
+    /** 시계 뒤 배경의 밝기를 재서, 순정이 글자를 흰색으로 채우는 밝은 배경이면 그만큼 비치게 함. 세로는 순정 그대로. */
+    private fun measureGlass(clock: ViewGroup, bitmap: Bitmap, retry: Boolean = true) {
+        if (!isLandscape(clock) || !LauncherLandscapeLayout.enabled()) return
+        val now = SystemClock.uptimeMillis()
+        val last = glasses[clock]
+        if (last != null && now - last.at < MEASURE_MS) return
+        if (!clock.isLaidOut) {
+            if (retry) clock.post { guarded("glass") { measureGlass(clock, bitmap, retry = false) } }
+            return
+        }
+        if (bitmap.isRecycled) return
+        val screen = clock.rootView
+        if (screen.width <= 0 || screen.height <= 0) return
+        // 옆 페이지에 있는 시계도 그 페이지를 펼쳤을 때의 자리로 잼.
+        val origin = IntArray(2).also(clock::getLocationInWindow)
+        val left = Math.floorMod(origin[0], screen.width)
+        val area = Rect(left, origin[1], left + clock.width, origin[1] + clock.height)
+        val color = averageColor(bitmap, area, screen) ?: return
+        val alpha = LauncherRotationRules.clockGlass(Color.red(color), Color.green(color), Color.blue(color))
+        glasses[clock] = Glass(alpha, now)
+        if (last?.alpha != alpha) {
+            HookLog.i(TAG, "Rotation clock: wallpaper behind is #${Integer.toHexString(color).drop(2)}, glass $alpha")
+        }
+        if (!covers.containsKey(clock)) setChildAlpha(clock, alpha)
+    }
+
+    /** 시계 자리의 평균 색. 배경이 화면과 같은 방향이 아니면 전체 평균. */
+    private fun averageColor(bitmap: Bitmap, area: Rect, screen: View): Int? {
+        val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+        try {
+            val whole = Rect(0, 0, copy.width, copy.height)
+            val part = if ((copy.width > copy.height) == (screen.width > screen.height)) Rect(
+                area.left * copy.width / screen.width, area.top * copy.height / screen.height,
+                area.right * copy.width / screen.width, area.bottom * copy.height / screen.height,
+            ) else Rect(whole)
+            if (!part.intersect(whole) || part.isEmpty) part.set(whole)
+            var red = 0L; var green = 0L; var blue = 0L; var count = 0
+            for (row in 0 until 12) for (column in 0 until 24) {
+                val pixel = copy.getPixel(part.left + column * part.width() / 24, part.top + row * part.height() / 12)
+                red += Color.red(pixel); green += Color.green(pixel); blue += Color.blue(pixel); count++
+            }
+            return Color.rgb((red / count).toInt(), (green / count).toInt(), (blue / count).toInt())
+        } finally {
+            copy.recycle()
+        }
+    }
+
+    private fun setChildAlpha(clock: ViewGroup, alpha: Float) {
+        for (index in 0 until clock.childCount) {
+            val child = clock.getChildAt(index)
+            if (child.transitionAlpha != alpha) child.transitionAlpha = alpha
+        }
     }
 
     /** 새 시계 위에 예전 모습을 두고, 새 시계는 색이 정해질 때까지 가려 둠. */
@@ -161,7 +272,18 @@ internal object LauncherLandscapeClock {
         private var progress = 0f
         private var animator: ValueAnimator? = null
         private var finished = false
+        private var refreshed = false
         private val check = Runnable { step() }
+        private val refresh = Runnable {
+            guarded("refresh") {
+                refreshed = refreshLiveWallpaper()
+                if (refreshed) {
+                    // 돌아가는 도중에 받은 배경은 버리고, 새로 받은 배경으로 다시 판단함.
+                    matchedAt = 0L
+                    glasses.remove(clock)
+                }
+            }
+        }
 
         fun start() {
             clock.addOnAttachStateChangeListener(this)
@@ -179,6 +301,7 @@ internal object LauncherLandscapeClock {
         override fun onPreDraw(): Boolean {
             if (firstDraw == 0L) {
                 firstDraw = SystemClock.uptimeMillis()
+                if (landscape) clock.postDelayed(refresh, LauncherRotationRules.CLOCK_REFRESH_MS)
                 step()
             }
             apply()
@@ -189,23 +312,20 @@ internal object LauncherLandscapeClock {
             if (finished) return
             picture.setBounds(0, 0, clock.width, clock.height)
             picture.alpha = ((1f - progress) * 255).toInt()
-            for (index in 0 until clock.childCount) {
-                val child = clock.getChildAt(index)
-                if (child.transitionAlpha != progress) child.transitionAlpha = progress
-            }
+            setChildAlpha(clock, maxOf(progress * glassOf(clock), HIDDEN_ALPHA))
         }
 
         private fun step() {
             if (finished || animator != null) return
             val now = SystemClock.uptimeMillis()
-            val wait = LauncherRotationRules.clockWait(now - firstDraw, live = liveAt != 0L,
+            val wait = LauncherRotationRules.clockWait(now - firstDraw, landscape, live = liveAt != 0L,
                 sinceMatch = if (matchedAt == 0L) null else now - matchedAt)
             if (wait > 0) {
                 clock.postDelayed(check, wait)
                 return
             }
             HookLog.i(TAG, "Rotation clock: new clock shown after ${now - firstDraw} ms, " +
-                "live=${liveAt != 0L}, wallpaper turned after ${if (matchedAt == 0L) "never" else "${matchedAt - firstDraw} ms"}")
+                "live=${liveAt != 0L}, refreshed=$refreshed, glass=${glassOf(clock)}, wallpaper turned after ${if (matchedAt == 0L) "never" else "${matchedAt - firstDraw} ms"}")
             animator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = FADE_MS
                 addUpdateListener {
@@ -221,10 +341,11 @@ internal object LauncherLandscapeClock {
             if (finished) return
             finished = true
             clock.removeCallbacks(check)
+            clock.removeCallbacks(refresh)
             clock.removeOnAttachStateChangeListener(this)
             clock.viewTreeObserver.removeOnPreDrawListener(this)
             clock.overlay.remove(picture)
-            for (index in 0 until clock.childCount) clock.getChildAt(index).transitionAlpha = 1f
+            setChildAlpha(clock, glassOf(clock))
             covers.remove(clock)
         }
 

@@ -227,19 +227,32 @@ internal object LauncherRotationRules {
     private const val CLOCK_HOLD_MS = 650L
     private const val CLOCK_SETTLE_MS = 150L
     private const val CLOCK_MAX_MS = 1_100L
+    private const val CLOCK_PORTRAIT_HOLD_MS = 200L
+    private const val CLOCK_PORTRAIT_MAX_MS = 400L
+    /** 가로로 도는 애니메이션이 끝나 뒤에 진짜 배경만 남는 때. 이때 배경을 새로 받음. */
+    const val CLOCK_REFRESH_MS = 450L
+    private const val CLOCK_GLASS = 0.7f
 
     /**
      * 방향을 바꾼 뒤 새 시계를 보여 주기까지 더 기다릴 시간(ms), 0 이면 지금. [elapsed] = 새 시계가 처음 그려진 뒤 지난 시간.
      * [live] = 움직이는 배경화면의 색을 받는 중. 이때는 새 방향의 배경을 받은 지([sinceMatch]) 조금 지나야 색이 맞음.
      */
-    fun clockWait(elapsed: Long, live: Boolean, sinceMatch: Long?): Long {
-        val limit = CLOCK_MAX_MS - elapsed
-        val hold = CLOCK_HOLD_MS - elapsed
+    fun clockWait(elapsed: Long, landscape: Boolean, live: Boolean, sinceMatch: Long?): Long {
+        // 세로는 순정이 처음부터 맞는 색으로 시작하므로 돌아가는 동안 바로 넘어감. 가로는 배경을 새로 받은 뒤까지 기다림.
+        val limit = (if (landscape) CLOCK_MAX_MS else CLOCK_PORTRAIT_MAX_MS) - elapsed
+        val hold = (if (landscape) CLOCK_HOLD_MS else CLOCK_PORTRAIT_HOLD_MS) - elapsed
         val settle = when {
             !live -> 0L
             sinceMatch == null -> 50L
             else -> CLOCK_SETTLE_MS - sinceMatch
         }
         return maxOf(hold, settle).coerceAtMost(limit).coerceAtLeast(0L)
+    }
+
+    /** 가로에서 시계가 비치는 정도. 어두운 배경은 순정이 이미 비치게 그리므로 1, 밝은 배경은 흰색으로 채우므로 [CLOCK_GLASS] 까지. */
+    fun clockGlass(red: Int, green: Int, blue: Int): Float {
+        val luma = 0.299f * red + 0.587f * green + 0.114f * blue
+        val bright = ((luma - 70f) / 30f).coerceIn(0f, 1f)
+        return 1f - bright * (1f - CLOCK_GLASS)
     }
 }
