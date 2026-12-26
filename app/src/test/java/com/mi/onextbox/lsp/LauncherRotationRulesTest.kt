@@ -190,12 +190,48 @@ class LauncherRotationRulesTest {
     /** 리노, 12-26: the clock widget must not flicker while turning. */
     @Test
     fun newClockWaitsForItsColour() {
-        assertEquals(650L, LauncherRotationRules.clockWait(0, live = false, sinceMatch = null))
-        assertEquals(0L, LauncherRotationRules.clockWait(650, live = false, sinceMatch = null))
-        // A live wallpaper has to arrive in the new direction first, but never for longer than 1.1 s.
-        assertTrue(LauncherRotationRules.clockWait(700, live = true, sinceMatch = null) > 0)
-        assertEquals(100L, LauncherRotationRules.clockWait(700, live = true, sinceMatch = 50))
-        assertEquals(0L, LauncherRotationRules.clockWait(700, live = true, sinceMatch = 300))
-        assertEquals(0L, LauncherRotationRules.clockWait(1100, live = true, sinceMatch = null))
+        fun wait(elapsed: Long, live: Boolean, sinceMatch: Long?, landscape: Boolean = true) =
+            LauncherRotationRules.clockWait(elapsed, landscape, live, sinceMatch)
+        assertEquals(650L, wait(0, live = false, sinceMatch = null))
+        assertEquals(0L, wait(650, live = false, sinceMatch = null))
+        // A live wallpaper has to arrive in the new direction first, but never for longer than 1.5 s.
+        assertTrue(wait(700, live = true, sinceMatch = null) > 0)
+        assertEquals(100L, wait(700, live = true, sinceMatch = 50))
+        assertEquals(0L, wait(700, live = true, sinceMatch = 300))
+        assertEquals(0L, wait(1500, live = true, sinceMatch = null))
+        // The landscape wallpaper is asked for again before the clock is shown.
+        assertTrue(LauncherRotationRules.CLOCK_REFRESH_MS < wait(0, live = true, sinceMatch = null))
+        // Portrait only hides stock's fade from white to glass.
+        assertEquals(400L, wait(0, live = true, sinceMatch = null, landscape = false))
+        assertEquals(0L, wait(600, live = true, sinceMatch = null, landscape = false))
+        // A picture already in the new colours stays until stock's 600 ms colour animation is over.
+        for (landscape in listOf(true, false)) {
+            assertTrue(LauncherRotationRules.clockWait(0, landscape, live = false, sinceMatch = null, turned = true) >= 700L)
+        }
+        assertEquals(0L, LauncherRotationRules.clockWait(950, landscape = false, live = true, sinceMatch = null, turned = true))
+    }
+
+    /** Colours behind the clock on 리노's phone, 12-26: portrait 113,76,42, landscape 139,102,59. */
+    @Test
+    fun landscapeGlassFollowsTheWallpaperBehindIt() {
+        val wallpaper = listOf(139, 102, 59)
+        val luma = LauncherRotationRules.luma((139 shl 16) or (102 shl 8) or 59)
+        val dim = LauncherRotationRules.clockDim(luma, 70f)
+        assertEquals(70f, luma * dim, 0.01f)
+        for (lift in listOf(40f, 62f, 107f)) {
+            val tone = LauncherRotationRules.clockTone(dim, luma, lift)!!
+            // Whatever stock added, the glass ends up as the real wallpaper, a little lighter.
+            for (channel in wallpaper) assertEquals(channel + 80f, (channel * dim + lift) * tone.gain + tone.add, 0.01f)
+        }
+        // The picture shown while turning uses the same brightness.
+        assertEquals(80f, LauncherRotationRules.clockShown(luma, 70f, 127f), 0f)
+        assertEquals(127f, LauncherRotationRules.clockShown(50f, 70f, 127f), 0f)
+        assertEquals(-80f, LauncherRotationRules.clockShown(200f, 70f, 127f), 0f)
+        // A dark wallpaper stays entirely stock.
+        assertEquals(1f, LauncherRotationRules.clockDim(50f, 70f), 0f)
+        assertNull(LauncherRotationRules.clockTone(1f, 50f, 62f))
+        // On a very bright one the glass is darker than what is behind it.
+        val bright = LauncherRotationRules.clockTone(0.35f, 200f, 62f)!!
+        assertEquals(120f, (200f * 0.35f + 62f) * bright.gain + bright.add, 0.01f)
     }
 }

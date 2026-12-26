@@ -226,20 +226,61 @@ internal object LauncherRotationRules {
     /** 새 시계가 흰색에서 배경에 맞춘 색으로 바뀌는 데 걸리는 시간 (12-26 영상: 약 450 ms) 과 여유. */
     private const val CLOCK_HOLD_MS = 650L
     private const val CLOCK_SETTLE_MS = 150L
-    private const val CLOCK_MAX_MS = 1_100L
+    const val CLOCK_MAX_MS = 1_500L
+    private const val CLOCK_PORTRAIT_HOLD_MS = 400L
+    private const val CLOCK_PORTRAIT_MAX_MS = 600L
+    /**
+     * 시계 플러그인(12-26 확인)은 흰색에서 배경에 맞춘 색으로 600 ms 동안 바뀌고, 실시간 배경이 바뀌면 100 ms 뒤에 다시 600 ms 동안
+     * 바뀜. 덮은 그림이 이미 새 방향의 색이면 더 두어도 티가 나지 않으므로 이만큼 더 기다려 다 바뀐 시계를 보여 줌.
+     */
+    const val CLOCK_TURNED_MS = 350L
+    /** 가로로 도는 애니메이션이 끝나 뒤에 진짜 배경만 남는 때. 이때 배경을 새로 받음. */
+    const val CLOCK_REFRESH_MS = 450L
+    /** 이보다 어두우면 배경이 아니라 비어 있는 그림. */
+    const val CLOCK_BLACK_LUMA = 8f
+    /** 순정 시계가 유리로 그리는 배경 밝기와 그때 더하는 밝기 (12-26 영상의 세로: 밝기 약 80 에 62 를 더함, 가로: 108 이면 흰색). */
+    const val CLOCK_GLASS_LUMA = 70f
+    const val CLOCK_GLASS_LIFT = 62f
+    private const val CLOCK_SHOWN_LIFT = 80f
 
     /**
      * 방향을 바꾼 뒤 새 시계를 보여 주기까지 더 기다릴 시간(ms), 0 이면 지금. [elapsed] = 새 시계가 처음 그려진 뒤 지난 시간.
-     * [live] = 움직이는 배경화면의 색을 받는 중. 이때는 새 방향의 배경을 받은 지([sinceMatch]) 조금 지나야 색이 맞음.
+     * [turned] = 덮은 그림이 이미 새 방향의 색. [live] = 움직이는 배경화면의 색을 받는 중. 이때는 새 방향의 배경을 받은 지([sinceMatch]) 조금 지나야 색이 맞음.
      */
-    fun clockWait(elapsed: Long, live: Boolean, sinceMatch: Long?): Long {
-        val limit = CLOCK_MAX_MS - elapsed
-        val hold = CLOCK_HOLD_MS - elapsed
+    fun clockWait(elapsed: Long, landscape: Boolean, live: Boolean, sinceMatch: Long?, turned: Boolean = false): Long {
+        // 세로는 새 시계가 흰색에서 유리로 바뀌는 동안(약 0.4초)만 기다림. 가로는 배경을 새로 받은 뒤까지 기다림.
+        val extra = if (turned) CLOCK_TURNED_MS else 0L
+        val limit = extra + (if (landscape) CLOCK_MAX_MS else CLOCK_PORTRAIT_MAX_MS) - elapsed
+        val hold = extra + (if (landscape) CLOCK_HOLD_MS else CLOCK_PORTRAIT_HOLD_MS) - elapsed
         val settle = when {
             !live -> 0L
             sinceMatch == null -> 50L
             else -> CLOCK_SETTLE_MS - sinceMatch
         }
         return maxOf(hold, settle).coerceAtMost(limit).coerceAtLeast(0L)
+    }
+
+    fun luma(color: Int): Float =
+        0.299f * (color shr 16 and 0xff) + 0.587f * (color shr 8 and 0xff) + 0.114f * (color and 0xff)
+
+    /** 시계 뒤 밝기가 [luma] 인 배경을 순정이 유리로 그리는 밝기 [glass] 까지 어둡게 하는 비율. 이미 어두우면 1. */
+    fun clockDim(luma: Float, glass: Float): Float = if (luma <= glass) 1f else glass / luma
+
+    class ClockTone(val gain: Float, val add: Float)
+
+    /**
+     * [dim] 만큼 어둡게 넘긴 배경에 순정이 [lift] 를 더해 그린 유리를, 원래 배경보다 조금 밝은 유리로 바꾸는 값(색 * gain + add).
+     * 아주 밝은 배경에서는 조금 어두운 유리로 해서 보이게 함. 어둡게 하지 않았으면 순정 그대로이므로 null.
+     */
+    fun clockTone(dim: Float, luma: Float, lift: Float): ClockTone? {
+        if (dim >= 1f) return null
+        return ClockTone(1f / dim, clockShown(luma, luma * dim, lift) - lift / dim)
+    }
+
+    /** 가로에서 시계가 뒤 배경보다 밝아 보이는 정도. [glass] 보다 어두운 배경은 순정이 [lift] 를 더한 그대로. */
+    fun clockShown(luma: Float, glass: Float, lift: Float): Float = when {
+        luma <= glass -> lift
+        luma > 165f -> -CLOCK_SHOWN_LIFT
+        else -> CLOCK_SHOWN_LIFT
     }
 }

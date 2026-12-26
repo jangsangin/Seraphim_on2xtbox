@@ -100,6 +100,9 @@ internal object LauncherCategoryPageRules {
     fun landscapeCardScale(cards: LandscapeCards, cardHeight: Int): Float =
         if (cardHeight <= 0) 1f else ((cards.rowPitch - cards.rowGap).toFloat() / cardHeight).coerceIn(0.5f, 1f)
 
+    /** One edge of an icon as it is drawn, from its place in the unscaled layout. */
+    fun scaledEdge(edge: Float, pivot: Float, scale: Float): Float = pivot + (edge - pivot) * scale
+
     fun supportsMode(standard: Boolean, drawer: Boolean): Boolean = standard || drawer
 
     fun isRightmostPage(page: Int, count: Int, panels: Int, rtl: Boolean): Boolean {

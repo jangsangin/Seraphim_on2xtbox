@@ -17,6 +17,8 @@ class LauncherLandscapeHookContractTest {
             source("LauncherLandscapeLayout").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeFolders").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeDrag").substringAfter("fun install(loader").substringBefore("\n    }\n"),
+            source("LauncherLandscapeCategories").substringAfter("fun install(loader").substringBefore("\n    }\n"),
+            source("LauncherLandscapeLetters").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeSwipe").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeClock").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeStatusBar").substringAfter("fun install(loader").substringBefore("\n    }\n"),
@@ -49,5 +51,75 @@ class LauncherLandscapeHookContractTest {
         val drag = source("LauncherLandscapeDrag")
         for (word in listOf("cellX", "cellY", "ModelWriter", "setIntField", "setObjectField")) assertFalse(word, drag.contains(word))
         assertTrue(source("LauncherLandscapeLayout").contains("\"canStartDrag\""))
+    }
+
+    /** 리노, 12-26: eight suggestions a row and folders sized for four icons in the native drawer; the file was once left uninstalled. */
+    @Test fun nativeCategoriesAreInstalledAndLeaveTheLibraryPageAlone() {
+        val folders = source("LauncherLandscapeFolders")
+        assertTrue(folders.contains("LauncherLandscapeCategories.install(loader)"))
+        assertTrue(folders.contains("LauncherLandscapeCategories.watch(dragLayer)"))
+        val categories = source("LauncherLandscapeCategories")
+        assertTrue(categories.contains("!LauncherCategoryPageHooker.isLibraryStore("))
+        for (part in listOf("private fun widen", "private fun fullWidthSuggestion", "private fun fitBound", "private fun sync")) {
+            assertTrue(part, categories.substringAfter(part).substringBefore("\n    }\n").contains("ownsAdapter(adapter)"))
+        }
+    }
+
+    /** Numbers from the phone's log and screenshot of 12-26: list 2772 with 56 at both ends, folder 580 as in portrait. */
+    @Test fun foldersKeepTheirPortraitWidth() {
+        val columns = LauncherLandscapeCategories.columns(1272, 2772, 112)
+        assertEquals(4, columns)
+        val margin = LauncherLandscapeCategories.cardMargin(2772, 112, 580, columns)
+        assertEquals(42, margin)
+        assertEquals(581, (2772 - 112) / columns - 2 * margin)
+        // Eight 235 px icon cells still fit in the suggestion card (inner padding 26, inset 56).
+        assertTrue(2772 - 112 - 2 * margin - 56 - 2 * 26 > 235 * LauncherLandscapeCategories.SUGGESTIONS)
+        // The size decides the number: a shorter screen gets fewer folders, never narrower ones.
+        assertEquals(3, LauncherLandscapeCategories.columns(1080, 1920, 96))
+        assertEquals(0, LauncherLandscapeCategories.cardMargin(0, 112, 580, 4))
+    }
+
+    /**
+     * 리노, 12-26: an opening library folder looked different from time to time. The native animation measures the icons
+     * before the first frame, so they must be in their landscape places by then, not only before drawing.
+     */
+    @Test fun libraryFolderIsArrangedBeforeItsOpeningIsMeasured() {
+        val folders = source("LauncherLandscapeFolders")
+        assertTrue(folders.contains(
+            "hook(LIBRARY_ANIMATION, \"showCategoryAnimation\", before = { call -> arrangeBeforeOpening(call.thisObject) })"))
+        val opening = folders.substringAfter("private fun arrangeBeforeOpening").substringBefore("\n    }\n")
+        assertTrue(opening.contains("!landscape()"))
+        assertTrue(opening.contains("\"mIsOpening\""))
+        // Both passes share one record, or the second one would move the folder again while it opens.
+        assertTrue(opening.contains("arrange(folder, originalOf(folder))"))
+        assertTrue(folders.substringAfter("fun arrangeLibraryFolders").substringBefore("\n    }\n").contains("originalOf(folder)"))
+    }
+
+    /** 리노, 12-26: the space above the tabs equals the space below the search bar (84 px), so everything moves up 91 px. */
+    @Test fun drawerContentMovesUpToMatchTheSearchBar() {
+        val tabTop = 140 + (182 - 112) / 2
+        assertEquals(63 + 21, tabTop - LauncherLandscapeCategories.raiseBy(140, 182, 112, 63, 21))
+        assertEquals(0, LauncherLandscapeCategories.raiseBy(20, 112, 112, 63, 21))
+        // Only once the drawer in front is known to be the native one.
+        val sync = source("LauncherLandscapeCategories").substringAfter("private fun sync")
+        assertTrue(sync.indexOf("ownsAdapter(adapter)") < sync.indexOf("raise(apps, now)"))
+    }
+
+    /** 리노, 12-26: scrubbing the letters in landscape showed no icons; the native sizes follow the long side there. */
+    @Test fun lettersKeepTheirIconsOnTheLandscapeScreen() {
+        assertTrue(source("LauncherLandscapeFolders").contains("LauncherLandscapeLetters.install(loader)"))
+        val scale = 1272 / 360f
+        val row = 84 * scale
+        for (letter in 100..1150 step 10) for (rows in 1..3) {
+            val top = LauncherLandscapeLetters.firstRow(letter.toFloat(), rows, row, 1272f, scale)
+            assertTrue("title of $letter/$rows", top - 56 * scale >= 40)
+            assertTrue("last row of $letter/$rows", top + rows * row <= 1272 - 40 * scale + 0.5f)
+        }
+        // In the middle of the screen the row stays beside the letter, exactly as in portrait.
+        assertEquals(700 - 69 * scale, LauncherLandscapeLetters.firstRow(700f, 1, row, 1272f, scale), 0.5f)
+        // More rows than fit start at the top and scroll.
+        assertEquals(68 * scale, LauncherLandscapeLetters.firstRow(700f, 6, row, 1272f, scale), 0.5f)
+        // Same distance to the right edge as in portrait.
+        assertEquals(1272 - 295 * scale, 2772 - LauncherLandscapeLetters.titleLeft(2772, scale), 0.5f)
     }
 }

@@ -1,12 +1,15 @@
 package com.mi.onextbox.lsp
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.view.animation.DecelerateInterpolator
 import android.widget.RelativeLayout
 import android.widget.FrameLayout
 import androidx.core.view.ViewCompat
@@ -25,6 +28,8 @@ internal class LauncherCategoryPanel(
     private val registerStore: (Any) -> Unit,
     private val unregisterStore: (Any) -> Unit,
     private val modeScope: LauncherCategoryModeScope,
+    /** Runs before every frame, also while the page is closed. */
+    private val beforeFrame: () -> Unit = {},
 ) {
     lateinit var apps: ViewGroup
         private set
@@ -51,7 +56,6 @@ internal class LauncherCategoryPanel(
     private var navigationDividerColor = 0
     private var navigationContrast = false
     private val resourceIds = mutableMapOf<String, Int>()
-    private val location = IntArray(2)
     private val drawerListeners = listeners().filter { ownsView(it, drawer) }
     private val panelListeners = mutableListOf<Any>()
     private val searchBackgroundBounds = Rect()
@@ -74,6 +78,7 @@ internal class LauncherCategoryPanel(
     private val bubbleClass = ModernReflect.findClass("com.android.launcher3.BubbleTextView", drawer.javaClass.classLoader)
     private val globalLayoutListener = ViewTreeObserver.OnGlobalLayoutListener { layoutDirty = true }
     private val layoutListener = ViewTreeObserver.OnPreDrawListener {
+        runCatching(beforeFrame).onFailure { HookLog.w("LauncherCategoryPage", "Home behind the library unavailable", it) }
         if (active) runCatching {
             clampVerticalTransforms()
             val insets = ViewCompat.getRootWindowInsets(apps)
@@ -220,6 +225,7 @@ internal class LauncherCategoryPanel(
     }
 
     fun releaseClosedFolder(folder: ViewGroup, nodes: List<View>) {
+        stopLanding(folder)
         // Folder render nodes do not hide with their parent; detach them before exit.
         for (node in nodes) {
             ModernReflect.callMethod(node, "setMultiNodeEnable", false, false, false)
@@ -237,9 +243,18 @@ internal class LauncherCategoryPanel(
         }
         verticalParents.forEach { it.alpha = 1f }
         val categories = ModernReflect.callMethod(apps, "getCategoryRecyclerView") as? ViewGroup
+        // The cleanup above stops the zoom of the cards behind the folder; finish it instead of leaving a size step.
+        val page = view("all_apps_content")
+        val cards = categories?.let { list -> (0 until list.childCount).count { list.getChildAt(it).scaleX != 1f } } ?: 0
+        if (page != null && (page.scaleX != 1f || page.scaleY != 1f)) {
+            HookLog.i("LauncherCategoryPage", "Folder closed during zoom: page=${page.scaleX}, cards=$cards, landscape=$landscape")
+            page.animate().scaleX(1f).scaleY(1f).setDuration(150L).start()
+        }
         if (categories != null) for (index in 0 until categories.childCount) {
             categories.getChildAt(index).apply { alpha = 1f; scaleX = 1f; scaleY = 1f }
         }
+        // Give the cards their landscape size back in the same frame.
+        if (landscape) scaleLandscapeCards()
         layoutDirty = true
         if (landscape && categories != null) {
             // 가로에서는 닫힌 뒤에도 카드의 작은 아이콘이 반투명하게 남음 → 지금 한 번, 애니메이션이 끝난 뒤 한 번 되돌림.
@@ -248,6 +263,78 @@ internal class LauncherCategoryPanel(
                 if (!disposed && !hasOpenFolder()) restoreFadedIcons(categories)
             }, 500)
         }
+    }
+
+    /** The folder that is shrinking onto its smaller landscape card. */
+    private var landing: Pair<ViewGroup, ValueAnimator>? = null
+
+    private fun stopLanding(folder: ViewGroup? = null) {
+        val (view, animator) = landing ?: return
+        if (folder != null && folder !== view) return
+        landing = null
+        animator.cancel()
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.resetPivot()
+    }
+
+    /**
+     * The native close animation aims at the full icon size, but landscape cards are drawn smaller. Without this the
+     * icons land too big and beside their place, then jump once the folder is gone.
+     */
+    fun animateFolder(folder: ViewGroup, animation: Any, closing: Boolean, native: () -> Any?): Any? {
+        stopLanding()
+        view("all_apps_content")?.animate()?.cancel()
+        val icons = ModernReflect.getObjectField(folder, "mFolderIcon") as? ViewGroup
+        val card = generateSequence(icons as? View) { it.parent as? View }.takeWhile { it !== apps }.firstOrNull(::isCard)
+        val scale = card?.scaleX ?: 1f
+        val shrink = closing && landscape && icons != null && card != null && scale > 0f && scale < 1f
+        val result = if (shrink) {
+            // Large icons are measured one by one; read them at full size so one common scale fits all of them.
+            card.scaleX = 1f
+            card.scaleY = 1f
+            try { native() } finally {
+                card.scaleX = scale
+                card.scaleY = scale
+            }
+        } else native()
+        // The edge fade is baked into the last drawing of the list.
+        (ModernReflect.getObjectField(animation, "mCategoryRecyclerView") as? View)?.invalidate()
+        if (shrink) runCatching { land(folder, animation, card, icons, scale) }
+            .onFailure { HookLog.w("LauncherCategoryPage", "Folder landing size unavailable", it) }
+        return result
+    }
+
+    private fun land(folder: ViewGroup, animation: Any, card: View, icons: ViewGroup, scale: Float) {
+        if (folder.parent == null || ModernReflect.getObjectField(folder, "mIsAnimatingClosed") != true) return
+        // The reduced animation scales the folder itself.
+        if ((ModernReflect.getObjectField(animation, "mLowAnimationForFolder") as? List<*>)?.isNotEmpty() == true) return
+        val contents = ModernReflect.getObjectField(ModernReflect.getObjectField(folder, "mInfo")!!, "contents") as List<*>
+        val stacked = contents.size > ModernReflect.callMethod(icons, "getMaxChildCount") as Int
+        val screen = IntArray(2)
+        val x: Float
+        val y: Float
+        if (stacked) {
+            x = ModernReflect.callMethod(folder, "getCategoryIconLocationX") as Float
+            y = ModernReflect.callMethod(folder, "getCategoryIconLocationY") as Float
+        } else {
+            card.getLocationOnScreen(screen)
+            x = screen[0] + card.pivotX * scale
+            y = screen[1] + card.pivotY * scale
+        }
+        folder.getLocationOnScreen(screen)
+        folder.pivotX = x - screen[0]
+        folder.pivotY = y - screen[1]
+        val animator = ValueAnimator.ofFloat(1f, scale)
+        animator.duration = 350L
+        animator.interpolator = DecelerateInterpolator()
+        animator.addUpdateListener {
+            folder.scaleX = it.animatedValue as Float
+            folder.scaleY = it.animatedValue as Float
+        }
+        landing = folder to animator
+        animator.start()
+        HookLog.i("LauncherCategoryPage", "Folder lands at card size: scale=$scale, stacked=$stacked")
     }
 
     private fun hasOpenFolder(): Boolean {
@@ -590,6 +677,34 @@ internal class LauncherCategoryPanel(
         view.layoutParams = params
     }
 
+    /**
+     * Where the icon of a closing app lands. Native code leaves out every scale, because the page may still be zooming,
+     * but the scale of a landscape card stays: without it the icon landed too big and beside its place, then jumped.
+     */
+    fun fitLanding(view: View, target: RectF, icon: Rect) {
+        val cards = cards ?: return
+        if (!landscape || target.isEmpty || icon.isEmpty) return
+        val scale = LauncherCategoryPageRules.landscapeCardScale(cards, cardHeight)
+        if (scale == 1f) return
+        var x = target.left - icon.left
+        var y = target.top - icon.top
+        var card = view
+        while (!isCard(card)) {
+            val parent = card.parent as? View ?: return
+            if (parent === apps) return
+            x -= card.left - parent.scrollX
+            y -= card.top - parent.scrollY
+            card = parent
+        }
+        val pivotX = x + card.width / 2f
+        val before = target.toShortString()
+        target.set(LauncherCategoryPageRules.scaledEdge(target.left, pivotX, scale),
+            LauncherCategoryPageRules.scaledEdge(target.top, y, scale),
+            LauncherCategoryPageRules.scaledEdge(target.right, pivotX, scale),
+            LauncherCategoryPageRules.scaledEdge(target.bottom, y, scale))
+        HookLog.i("LauncherCategoryPage", "App icon lands at card size: scale=$scale, $before -> ${target.toShortString()}")
+    }
+
     private fun scaleLandscapeCards() {
         val cards = cards ?: return
         val scale = LauncherCategoryPageRules.landscapeCardScale(cards, cardHeight)
@@ -769,9 +884,16 @@ internal class LauncherCategoryPanel(
         if (view.paddingTop != 0 || view.paddingBottom != 0) view.setPadding(view.paddingLeft, 0, view.paddingRight, 0)
     }
 
+    /** Resting place: app return animations scale the whole page, and the layout must not follow them. */
     private fun windowTop(view: View): Int {
-        view.getLocationInWindow(location)
-        return location[1]
+        var current: View? = view
+        var top = 0
+        while (current != null) {
+            val parent = current.parent as? View
+            top += current.top - (parent?.scrollY ?: 0)
+            current = parent
+        }
+        return top
     }
 
     private fun layoutTop(view: View): Int {
@@ -789,6 +911,7 @@ internal class LauncherCategoryPanel(
         commitCategoryOrder()
         deactivate()
         disposed = true
+        stopLanding()
         if (::apps.isInitialized) {
             if (apps.viewTreeObserver.isAlive) {
                 apps.viewTreeObserver.removeOnPreDrawListener(layoutListener)
