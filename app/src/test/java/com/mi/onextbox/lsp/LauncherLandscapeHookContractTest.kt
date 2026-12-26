@@ -18,6 +18,7 @@ class LauncherLandscapeHookContractTest {
             source("LauncherLandscapeFolders").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeDrag").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeSwipe").substringAfter("fun install(loader").substringBefore("\n    }\n"),
+            source("LauncherLandscapeClock").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherLandscapeStatusBar").substringAfter("fun install(loader").substringBefore("\n    }\n"),
             source("LauncherHomeRotation").substringAfter("fun install(loader").substringBefore("\n    }\n"),
         )
