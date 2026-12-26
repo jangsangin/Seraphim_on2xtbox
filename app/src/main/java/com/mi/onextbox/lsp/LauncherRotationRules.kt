@@ -231,7 +231,12 @@ internal object LauncherRotationRules {
     private const val CLOCK_PORTRAIT_MAX_MS = 400L
     /** 가로로 도는 애니메이션이 끝나 뒤에 진짜 배경만 남는 때. 이때 배경을 새로 받음. */
     const val CLOCK_REFRESH_MS = 450L
-    private const val CLOCK_GLASS = 0.7f
+    /** 이보다 어두우면 배경이 아니라 비어 있는 그림. */
+    const val CLOCK_BLACK_LUMA = 8f
+    /** 순정 시계가 유리로 그리는 배경 밝기와 그때 더하는 밝기 (12-26 영상의 세로: 밝기 약 80 에 62 를 더함, 가로: 108 이면 흰색). */
+    const val CLOCK_GLASS_LUMA = 70f
+    const val CLOCK_GLASS_LIFT = 62f
+    private const val CLOCK_SHOWN_LIFT = 80f
 
     /**
      * 방향을 바꾼 뒤 새 시계를 보여 주기까지 더 기다릴 시간(ms), 0 이면 지금. [elapsed] = 새 시계가 처음 그려진 뒤 지난 시간.
@@ -249,21 +254,21 @@ internal object LauncherRotationRules {
         return maxOf(hold, settle).coerceAtMost(limit).coerceAtLeast(0L)
     }
 
-    class ClockWallpaper(val scale: Float, val dx: Float, val dy: Float)
+    fun luma(color: Int): Float =
+        0.299f * (color shr 16 and 0xff) + 0.587f * (color shr 8 and 0xff) + 0.114f * (color and 0xff)
+
+    /** 시계 뒤 밝기가 [luma] 인 배경을 순정이 유리로 그리는 밝기 [glass] 까지 어둡게 하는 비율. 이미 어두우면 1. */
+    fun clockDim(luma: Float, glass: Float): Float = if (luma <= glass) 1f else glass / luma
+
+    class ClockTone(val gain: Float, val add: Float)
 
     /**
-     * 세로 배경 그림을 가로 배경 크기의 그림에 놓는 방법. 화면에서 [moveX], [moveY] 만큼 옮겨 간 시계 뒤에 세로 때와 같은 부분이 옴.
-     * [bitmapWidth] 폭의 세로 그림은 [screenWidth], [landscapeWidth] 폭의 가로 그림은 [landscapeScreen] 화면을 담음.
+     * [dim] 만큼 어둡게 넘긴 배경에 순정이 [lift] 를 더해 그린 유리를, 원래 배경보다 조금 밝은 유리로 바꾸는 값(색 * gain + add).
+     * 아주 밝은 배경에서는 조금 어두운 유리로 해서 보이게 함. 어둡게 하지 않았으면 순정 그대로이므로 null.
      */
-    fun clockWallpaper(bitmapWidth: Int, screenWidth: Int, landscapeWidth: Int, landscapeScreen: Int, moveX: Int, moveY: Int): ClockWallpaper {
-        val target = landscapeWidth / landscapeScreen.toFloat()
-        return ClockWallpaper(target * screenWidth / bitmapWidth, moveX * target, moveY * target)
-    }
-
-    /** 가로에서 시계가 비치는 정도. 어두운 배경은 순정이 이미 비치게 그리므로 1, 밝은 배경은 흰색으로 채우므로 [CLOCK_GLASS] 까지. */
-    fun clockGlass(red: Int, green: Int, blue: Int): Float {
-        val luma = 0.299f * red + 0.587f * green + 0.114f * blue
-        val bright = ((luma - 70f) / 30f).coerceIn(0f, 1f)
-        return 1f - bright * (1f - CLOCK_GLASS)
+    fun clockTone(dim: Float, luma: Float, lift: Float): ClockTone? {
+        if (dim >= 1f) return null
+        val shown = if (luma > 165f) -CLOCK_SHOWN_LIFT else CLOCK_SHOWN_LIFT
+        return ClockTone(1f / dim, shown - lift / dim)
     }
 }
