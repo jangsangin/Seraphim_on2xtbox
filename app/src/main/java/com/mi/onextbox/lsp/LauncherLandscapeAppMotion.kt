@@ -1,6 +1,9 @@
 package com.mi.onextbox.lsp
 
+import android.content.SharedPreferences
+import android.content.res.Resources
 import android.graphics.Matrix
+import android.graphics.Rect
 import com.mi.onextbox.lsp.LspConfig.LauncherFeature
 import com.mi.onextbox.lsp.compat.ModernHookRegistry
 import com.mi.onextbox.lsp.compat.ModernHookRuntime
@@ -8,6 +11,8 @@ import com.mi.onextbox.lsp.compat.ModernReflect
 import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import java.util.Collections
+import java.util.WeakHashMap
 
 /**
  * Keeps the app window on its icon when apps open and close on a landscape home.
@@ -73,8 +78,85 @@ internal object LauncherLandscapeAppMotion {
             }
             result
         }
+        runCatching { followFinger(loader, convert.declaringClass) }
+            .onFailure { HookLog.w(TAG, "App window does not follow the finger in landscape", it) }
         HookLog.i(TAG, "Landscape app motion ready: ${scopes.joinToString { "${it.declaringClass.simpleName}.${it.name}" }}")
     }.onFailure { HookLog.w(TAG, "Landscape app motion unavailable", it) }.let { }
+
+    /**
+     * While the finger drags an app up, its window is placed by a simulator that takes the phone home as portrait.
+     * It gets the real, landscape home as soon as the launcher is up, mixes the two and puts the window off the
+     * screen until the finger is lifted. Tell it that this home turns with the display, as on a tablet.
+     * Only the simulators of the swipe change; recents has its own orientation state and keeps it.
+     */
+    private fun followFinger(loader: ClassLoader, simulator: Class<*>) {
+        val profile = ModernReflect.findClass("com.android.launcher3.DeviceProfile", loader)
+        val endpoints = LauncherDexResolver.method(loader, "landscape-swipe-endpoints") { dex ->
+            dex.findMethod { matcher {
+                usingStrings("initTransitionEndpoints: scaleRangeDiff is 0")
+                returnType = "void"
+                paramTypes(profile.name)
+            } }.single()
+        }
+        // On phones the visible part is cut to the portrait size when the display is turned.
+        val uncut = LauncherDexResolver.field(loader, "landscape-swipe-uncut") { dex ->
+            val written = dex.findMethod { matcher { declaredClass = simulator.name; name = "<init>" } }.single().usingFields
+                .map { it.field.descriptor }.toSet()
+            dex.findMethod { matcher {
+                declaredClass = simulator.name
+                usingStrings("TVS apply err ThumbnailPosition is empty. new=")
+            } }.single().usingFields.map { it.field }.distinctBy { it.descriptor }.single {
+                it.typeName == "boolean" && it.className == simulator.superclass!!.name && it.descriptor in written
+            }
+        }.apply { isAccessible = true }
+        val orientation = fields(simulator).single {
+            SharedPreferences.OnSharedPreferenceChangeListener::class.java.isAssignableFrom(it.type)
+        }
+        val setFlag = orientation.type.declaredMethods.single {
+            !Modifier.isStatic(it.modifiers) && it.returnType == Boolean::class.javaPrimitiveType &&
+                it.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType))
+        }.apply { isAccessible = true }
+        val handles = fields(endpoints.declaringClass).single { field ->
+            field.type.isArray && fields(field.type.componentType!!).any { it.type == simulator }
+        }
+        val inHandle = fields(handles.type.componentType!!).single { it.type == simulator }
+        val handler = ModernReflect.findClass("com.android.launcher3.touch.PagedOrientationHandler", loader)
+        val portrait = handler.getField("PORTRAIT")
+        val distance = handler.getMethod("getDistanceToBottomOfRect", profile, Rect::class.java)
+        install("endpoints", endpoints) { chain ->
+            runCatching {
+                val home = chain.getArg(0)
+                // The distance from an empty rectangle at the top is the height of the home.
+                val height = distance.invoke(portrait.get(null), home, Rect()) as Int
+                val screen = Resources.getSystem().displayMetrics
+                val wide = LauncherLandscapeLayout.enabled() && wideHome(height, screen.widthPixels, screen.heightPixels)
+                for (handle in handles.get(chain.thisObject) as Array<*>) {
+                    val window = inHandle.get(handle) ?: continue
+                    // Leave windows alone that never had a landscape home.
+                    if (wide) changed[window] = true else if (changed.remove(window) == null) continue
+                    uncut.setBoolean(window, wide)
+                    setFlag.invoke(orientation.get(window), HOME_ROTATION_ALLOWED, wide)
+                }
+                if (wide) HookLog.i(TAG, "App window follows the finger in landscape: home height $height")
+            }.onFailure { HookLog.w(TAG, "Swipe keeps the portrait home", it) }
+            chain.proceed()
+        }
+        HookLog.i(TAG, "Landscape swipe ready: ${endpoints.declaringClass.name}.${endpoints.name}, ${uncut.name}")
+    }
+
+    /** Simulators whose settings were changed for a landscape home, to undo it when the home turns back. */
+    private val changed = Collections.synchronizedMap(WeakHashMap<Any, Boolean>())
+
+    /** RecentsOrientedState.FLAG_HOME_ROTATION_ALLOWED_IN_PREFS. */
+    private const val HOME_ROTATION_ALLOWED = 4
+
+    /** Whether a home of this height is a landscape one; the insets may take a little of either side. */
+    internal fun wideHome(height: Int, screenWidth: Int, screenHeight: Int): Boolean =
+        height > 0 && height < (screenWidth + screenHeight) / 2
+
+    private fun fields(type: Class<*>) = generateSequence(type) { it.superclass }.takeWhile { it != Any::class.java }
+        .flatMap { it.declaredFields.asSequence() }.filterNot { Modifier.isStatic(it.modifiers) }
+        .onEach { it.isAccessible = true }
 
     /** Whether the 3x3 matrix values contain a rotation. */
     internal fun turned(values: FloatArray): Boolean =

@@ -26,4 +26,13 @@ class LauncherLandscapeAppMotionTest {
         assertTrue(LauncherLandscapeAppMotion.turned(floatArrayOf(0f, 1f, 0f, -1f, 0f, 2772f, 0f, 0f, 1f)))
         assertTrue(LauncherLandscapeAppMotion.turned(floatArrayOf(0f, -1f, 1272f, 1f, 0f, 0f, 0f, 0f, 1f)))
     }
+
+    /** The swipe is set up twice: first with a portrait home, then with the real one once the launcher is up. */
+    @Test
+    fun theRealHomeDecidesWhetherTheSwipeIsTurned() {
+        assertTrue(LauncherLandscapeAppMotion.wideHome(1272, 2772, 1272))
+        assertFalse(LauncherLandscapeAppMotion.wideHome(2772, 2772, 1272))
+        assertFalse(LauncherLandscapeAppMotion.wideHome(2772, 1272, 2772))
+        assertFalse(LauncherLandscapeAppMotion.wideHome(0, 2772, 1272))
+    }
 }
