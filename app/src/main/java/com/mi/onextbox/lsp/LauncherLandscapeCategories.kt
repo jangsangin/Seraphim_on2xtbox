@@ -14,6 +14,7 @@ import java.util.WeakHashMap
  * 가로모드 순정 앱 보관함의 카테고리 탭 (런처 17.6.5 기준).
  * - 카테고리 폴더는 세로처럼 아이콘 4개(2×2)에 맞는 크기. 한 줄에 몇 개인지는 그 크기로 정해짐 (리노 폰은 4개).
  * - 추천 앱은 한 줄에 8개.
+ * - 탭과 목록 전체를 위로 올려, 탭 위 간격을 검색창 아래 간격과 같게 함 (모두 탭도 같이).
  * iOS 스타일 앱 보관함도 같은 클래스를 쓰므로, 그 페이지의 목록은 건드리지 않음.
  */
 internal object LauncherLandscapeCategories {
@@ -221,6 +222,31 @@ internal object LauncherLandscapeCategories {
         }
     }
 
+    /** 탭 위 간격이 검색창 아래 간격과 같아지도록 올릴 거리. */
+    fun raiseBy(tabTop: Int, tabRow: Int, tab: Int, searchBottom: Int, searchInset: Int): Int =
+        (tabTop + (tabRow - tab) / 2 - searchBottom - searchInset).coerceAtLeast(0)
+
+    /**
+     * 탭과 두 목록을 함께 담은 all_apps_content 의 위 여백만 음수로 줌. 아래 끝은 그대로라 목록이 그만큼 길어지고,
+     * 검색창은 이 안에 없으므로 움직이지 않음.
+     */
+    private fun raise(apps: View, landscape: Boolean) {
+        runCatching {
+            val resources = apps.resources
+            val owner = apps.context.packageName
+            fun size(name: String) = resources.getDimensionPixelSize(resources.getIdentifier(name, "dimen", owner))
+            val content = apps.findViewById<View>(resources.getIdentifier("all_apps_content", "id", owner)) ?: return
+            val params = content.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+            val distance = if (!landscape) 0 else raiseBy(size("all_apps_category_tab_margin_top"),
+                size("all_apps_category_tab_layout_height"), size("all_apps_category_tab_min_height"),
+                size("all_apps_category_search_container_padding_bottom_gesture"), size("all_apps_search_inline_padding"))
+            if (params.topMargin == -distance) return
+            params.topMargin = -distance
+            content.layoutParams = params
+            LauncherLandscapeLayout.logOnce("drawerRaise:$distance", "Landscape categories: drawer content raised by $distance")
+        }.onFailure { HookLog.w(TAG, "Landscape categories: drawer content not raised", it) }
+    }
+
     private fun sync() {
         val now = landscape()
         if (synced != now) {
@@ -230,6 +256,7 @@ internal object LauncherLandscapeCategories {
             // iOS 스타일 앱 보관함이 열려 있으면 닫힌 뒤에 확인함.
             if (!ownsAdapter(adapter)) return
             synced = now
+            raise(apps, now)
             list = WeakReference(recycler)
             val manager = ModernReflect.callMethod(recycler, "getLayoutManager") ?: return
             // 폴더 너비와 추천 수도 바뀌므로 순정이 회전할 때처럼 목록을 다시 그림.

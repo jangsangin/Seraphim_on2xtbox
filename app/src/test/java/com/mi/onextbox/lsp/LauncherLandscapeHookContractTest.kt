@@ -93,4 +93,14 @@ class LauncherLandscapeHookContractTest {
         assertTrue(opening.contains("arrange(folder, originalOf(folder))"))
         assertTrue(folders.substringAfter("fun arrangeLibraryFolders").substringBefore("\n    }\n").contains("originalOf(folder)"))
     }
+
+    /** 리노, 12-26: the space above the tabs equals the space below the search bar (84 px), so everything moves up 91 px. */
+    @Test fun drawerContentMovesUpToMatchTheSearchBar() {
+        val tabTop = 140 + (182 - 112) / 2
+        assertEquals(63 + 21, tabTop - LauncherLandscapeCategories.raiseBy(140, 182, 112, 63, 21))
+        assertEquals(0, LauncherLandscapeCategories.raiseBy(20, 112, 112, 63, 21))
+        // Only once the drawer in front is known to be the native one.
+        val sync = source("LauncherLandscapeCategories").substringAfter("private fun sync")
+        assertTrue(sync.indexOf("ownsAdapter(adapter)") < sync.indexOf("raise(apps, now)"))
+    }
 }
