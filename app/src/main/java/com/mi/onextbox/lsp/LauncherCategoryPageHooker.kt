@@ -696,14 +696,15 @@ internal object LauncherCategoryPageHooker {
                     it.parameterCount == 4 && it.parameterTypes[0] == start.parameterTypes[0] && it.parameterTypes[3] == config
                 }
                 val owner = content.declaredFields.single { Activity::class.java.isAssignableFrom(it.type) }.apply { isAccessible = true }
-                val libraryContent by lazy { libraryContentFlag(config) }
+                var libraryContent: Field? = null
                 for (method in starts) install(method) { chain ->
                     val session = sessions[owner.get(chain.thisObject)]
                     if (session?.retainsAppReturn == true) runCatching {
                         session.keepReturnState()
                         val settings = chain.getArg(method.parameterCount - 1)
-                        if (settings != null && !libraryContent.getBoolean(settings)) {
-                            libraryContent.setBoolean(settings, true)
+                        val flag = libraryContent ?: settings?.let(::libraryContentFlag)?.also { libraryContent = it }
+                        if (settings != null && flag != null && !flag.getBoolean(settings)) {
+                            flag.setBoolean(settings, true)
                             HookLog.i(TAG, "Library kept in front of the app animation: " +
                                 "entry=${method.parameterCount}, flag=${chain.getArg(method.parameterCount - 2)}")
                         }
@@ -864,14 +865,21 @@ internal object LauncherCategoryPageHooker {
         }
     }
 
-    /** Finds "isAllAppState" in the content animation settings; its real name is obfuscated. */
-    private fun libraryContentFlag(type: Class<*>): Field = type.declaredFields
+    /**
+     * Finds "isAllAppState" in the content animation settings; its real name is obfuscated and the class has no
+     * constructor left, so the settings of the running animation are tried and put back.
+     */
+    internal fun libraryContentFlag(settings: Any): Field = settings.javaClass.declaredFields
         .filter { it.type == Boolean::class.javaPrimitiveType && !Modifier.isStatic(it.modifiers) }
         .single { field ->
             field.isAccessible = true
-            val probe = type.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
-            field.setBoolean(probe, true)
-            probe.toString().contains("isAllAppState=true")
+            val value = field.getBoolean(settings)
+            try {
+                field.setBoolean(settings, true)
+                val on = settings.toString().contains("isAllAppState=true")
+                field.setBoolean(settings, false)
+                on && settings.toString().contains("isAllAppState=false")
+            } finally { field.setBoolean(settings, value) }
         }
 
     private class NativeApi(loader: ClassLoader) {
