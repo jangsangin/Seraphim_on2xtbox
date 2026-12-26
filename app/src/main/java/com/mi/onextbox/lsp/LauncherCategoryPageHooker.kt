@@ -29,6 +29,7 @@ import com.mi.onextbox.lsp.compat.HotReloadLifecycle
 import com.mi.onextbox.lsp.compat.ModernHookRuntime
 import com.mi.onextbox.lsp.compat.ModernReflect
 import io.github.libxposed.api.XposedInterface
+import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.WeakHashMap
@@ -273,6 +274,7 @@ internal object LauncherCategoryPageHooker {
                     val args = chain.args.toTypedArray()
                     args[0] = api.state("ALL_APPS")
                     HookLog.d(TAG, "Category app return target: ALL_APPS")
+                    session.keepReturnState()
                     return@install api.panelModeScope.withDrawer { chain.proceed(args) }
                 }
                 val horizontalExit = chain.getArg(1) == true && runCatching { session?.handleHomeDestination(
@@ -303,6 +305,7 @@ internal object LauncherCategoryPageHooker {
                     val args = chain.args.toTypedArray()
                     args[0] = api.state("ALL_APPS")
                     HookLog.d(TAG, "Category app return animation: ${method.name}")
+                    session.keepReturnState()
                     api.panelModeScope.withDrawer { chain.proceed(args) }
                 }
             }
@@ -673,6 +676,90 @@ internal object LauncherCategoryPageHooker {
                     if (landscapeSession(ModernReflect.getObjectField(holder, "itemView")) != null) 0 else chain.proceed()
                 }
             }
+            fun part(name: String, block: () -> Unit) {
+                runCatching(block).onFailure { HookLog.w(TAG, "Library $name unavailable", it) }
+            }
+            part("return content") {
+                // Native code picks the home page as the content of an app return; the library stays in front instead.
+                val content = generateSequence<Class<*>>(api.launcher) { it.superclass }
+                    .firstNotNullOf { type -> type.declaredMethods.firstOrNull { it.name == "getContentViewAnimManager" && !it.isBridge } }
+                    .returnType
+                val start = content.declaredMethods.single {
+                    it.parameterCount == 3 && it.returnType == Void.TYPE && !Modifier.isStatic(it.modifiers) &&
+                        !it.parameterTypes[0].isPrimitive && it.parameterTypes[1] == Boolean::class.javaPrimitiveType &&
+                        !it.parameterTypes[2].isPrimitive
+                }
+                val owner = content.declaredFields.single { Activity::class.java.isAssignableFrom(it.type) }.apply { isAccessible = true }
+                val libraryContent by lazy { libraryContentFlag(start.parameterTypes[2]) }
+                install(start) { chain ->
+                    val session = sessions[owner.get(chain.thisObject)]
+                    if (session?.retainsAppReturn == true) runCatching {
+                        session.keepReturnState()
+                        val config = chain.getArg(2)
+                        if (config != null && !libraryContent.getBoolean(config)) {
+                            libraryContent.setBoolean(config, true)
+                            HookLog.i(TAG, "Library kept in front of the app animation: opening=${chain.getArg(1)}")
+                        }
+                    }.onFailure { HookLog.w(TAG, "Library return content unavailable", it) }
+                    chain.proceed()
+                }
+            }
+            part("launch after landscape return") {
+                // The launcher holds app starts for up to 2.5 s until a landscape app has turned back to a portrait home.
+                // A launcher that is itself in landscape never turns back, so the first taps were lost.
+                val wait = LauncherDexResolver.method(loader, "landscape-launch-wait") { dex ->
+                    dex.findMethod { matcher {
+                        usingStrings("startActivitySafely: Wait for special scene exit.")
+                        returnType = "boolean"
+                        paramCount = 4
+                    } }.single()
+                }
+                val deadline = wait.declaringClass.declaredFields.single {
+                    it.type == Long::class.javaPrimitiveType && !Modifier.isStatic(it.modifiers)
+                }.apply { isAccessible = true }
+                install(wait) { chain ->
+                    val activity = chain.getArg(0) as? Activity
+                    if (activity != null && LauncherLandscapeLayout.landscape(activity)) {
+                        val left = deadline.getLong(chain.thisObject) - SystemClock.uptimeMillis()
+                        if (left > 0) {
+                            deadline.setLong(chain.thisObject, 0L)
+                            HookLog.i(TAG, "App start no longer waits for rotation: left=${left}ms")
+                        }
+                    }
+                    chain.proceed()
+                }
+            }
+            part("folder fade") {
+                // Icons flying back to a card near the top edge passed through the open folder's edge fade.
+                val list = ModernReflect.findClass("com.android.launcher3.allapps.categoryfolder.CategoryFolderRecyclerView", loader)
+                val fade = list.declaredMethods.single { it.name == "drawFadeLayer" }
+                val shader = fade.parameterTypes.indexOf(LinearGradient::class.java)
+                check(shader >= 0) { "Folder fade shader missing" }
+                val clear by lazy { LinearGradient(0f, 0f, 0f, 1f, Color.TRANSPARENT, Color.TRANSPARENT, Shader.TileMode.CLAMP) }
+                list.declaredMethods.filter { it.name == "draw" }.forEach { ModernHookRuntime.requireModule().deoptimize(it) }
+                install(fade) { chain ->
+                    val folder = generateSequence(chain.thisObject as View) { it.parent as? View }
+                        .firstOrNull { categoryFolder.isInstance(it) } as? ViewGroup
+                    if (folder == null || ModernReflect.getObjectField(folder, "mIsAnimatingClosed") != true ||
+                        sessions.values.none { it.isPanelFolder(folder) }
+                    ) return@install chain.proceed()
+                    val args = chain.args.toTypedArray()
+                    args[shader] = clear
+                    chain.proceed(args)
+                }
+            }
+            part("folder landing") {
+                val animations = ModernReflect.findClass("com.android.launcher3.allapps.categoryfolder.CategoryFolderManager", loader)
+                install(animations.declaredMethods.single { it.name == "showCategoryAnimation" && it.parameterCount == 2 }) { chain ->
+                    val animation = chain.thisObject!!
+                    val folder = ModernReflect.getObjectField(animation, "mFolder") as? ViewGroup
+                    val session = folder?.let { sessions.values.firstOrNull { session -> session.isPanelFolder(it) } }
+                        ?: return@install chain.proceed()
+                    // The second argument means that the whole drawer closes.
+                    val closing = ModernReflect.getObjectField(animation, "mIsOpening") == false && chain.getArg(1) == false
+                    session.animateFolder(folder, animation, closing) { chain.proceed() }
+                }
+            }
             val imeCallback = ModernReflect.findClass("com.android.launcher3.allapps.search.TranslateInsetsAnimationCallback", loader)
             fun isPanelIme(callback: Any?): Boolean = callback != null &&
                 isActivePanelView(ModernReflect.getObjectField(callback, "view"))
@@ -759,6 +846,16 @@ internal object LauncherCategoryPageHooker {
         }
     }
 
+    /** Finds "isAllAppState" in the content animation settings; its real name is obfuscated. */
+    private fun libraryContentFlag(type: Class<*>): Field = type.declaredFields
+        .filter { it.type == Boolean::class.javaPrimitiveType && !Modifier.isStatic(it.modifiers) }
+        .single { field ->
+            field.isAccessible = true
+            val probe = type.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+            field.setBoolean(probe, true)
+            probe.toString().contains("isAllAppState=true")
+        }
+
     private class NativeApi(loader: ClassLoader) {
         val creatingPanel = ThreadLocal<Boolean>()
         val panelModeScope = LauncherCategoryModeScope()
@@ -778,6 +875,7 @@ internal object LauncherCategoryPageHooker {
         val state = ModernReflect.findClass("com.android.launcher3.LauncherState", loader)
         val config = ModernReflect.findClass("com.android.launcher3.states.StateAnimationConfig", loader)
         val mode = LauncherModeApi(loader)
+        val overviewState = ModernReflect.findClassIfExists("com.android.launcher3.uioverrides.states.OverviewState", loader)
         private val floating = ModernReflect.findClass("com.android.launcher3.AbstractFloatingView", loader)
         private val activityContext = ModernReflect.findClass("com.android.launcher3.views.ActivityContext", loader)
         private val playback = ModernReflect.findClass("com.android.launcher3.anim.AnimatorPlaybackController", loader)
@@ -1184,7 +1282,7 @@ internal object LauncherCategoryPageHooker {
                 ModernReflect.callMethod(workspace, "snapToPageImmediately", entryPage)
                 if (panel == null) panel = LauncherCategoryPanel(
                     activity, manager, drawer, drawerController, api.creatingPanel,
-                    { api.panelStores[it] = true }, { api.panelStores.remove(it) }, api.panelModeScope,
+                    { api.panelStores[it] = true }, { api.panelStores.remove(it) }, api.panelModeScope, ::syncDesktop,
                 )
                 panel!!.activate()
                 panel!!.prepareHorizontalEntry()
@@ -1387,6 +1485,42 @@ internal object LauncherCategoryPageHooker {
             HookLog.d(TAG, "Category app return armed: folder=${returningFolder != null}")
         }
 
+        /** Overview states remember that they came from the library; native code clears that when the gesture ends. */
+        fun keepReturnState() {
+            if (!retainsAppReturn) return
+            val state = api.getState.invoke(manager) ?: return
+            if (api.overviewState?.isInstance(state) == true) ModernReflect.callMethod(state, "setIsLastStateAllApps", true)
+        }
+
+        private val editingStates by lazy {
+            listOf("SPRING_LOADED", "TOGGLE_BAR", "PAGE_PREVIEW").mapNotNull { runCatching { api.state(it) }.getOrNull() }
+        }
+        private var desktopHidden = false
+
+        /**
+         * Keeps the home page out of sight from an app start in the library until the app is back there. The separate
+         * transition alpha leaves the alpha values of the native animations untouched.
+         */
+        fun syncDesktop() {
+            val hide = retainsAppReturn && editingStates.none { it === api.getState.invoke(manager) } &&
+                ModernReflect.callMethod(ModernReflect.callMethod(activity, "getDragController"), "isDragging") != true
+            showDesktop(!hide)
+        }
+
+        private fun showDesktop(show: Boolean) {
+            if (show && !desktopHidden) return
+            val alpha = if (show) 1f else 0f
+            for (view in desktopExtras + workspace) if (view.transitionAlpha != alpha) view.transitionAlpha = alpha
+            if (desktopHidden == show) HookLog.i(TAG, "Home behind the library: visible=$show")
+            desktopHidden = !show
+        }
+
+        fun animateFolder(folder: ViewGroup, animation: Any, closing: Boolean, native: () -> Any?): Any? =
+            when (val library = panel) {
+                null -> native()
+                else -> library.animateFolder(folder, animation, closing, native)
+            }
+
         fun shouldReturnToPanel(state: Any?): Boolean = state === normal && retainsAppReturn
         fun shouldKeepExpandedFolder(folder: ViewGroup): Boolean =
             LauncherCategoryPageRules.retainExpandedFolder(retainsAppReturn, returningFolder === folder)
@@ -1522,6 +1656,7 @@ internal object LauncherCategoryPageHooker {
                 panel?.dispose()
                 panel = null
             } finally {
+                showDesktop(true)
                 if (landscape) restoreLandscapeCards()
             }
         }
