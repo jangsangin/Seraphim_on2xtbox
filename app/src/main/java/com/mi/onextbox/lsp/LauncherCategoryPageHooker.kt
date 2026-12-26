@@ -228,6 +228,7 @@ internal object LauncherCategoryPageHooker {
                         }
                         if (rotated) runCatching { reopenAfterRotation(activity) }
                             .onFailure { HookLog.w(TAG, "Category page rotation listener unavailable", it) }
+                        if (name == "onPause") sessions[activity]?.onPaused()
                         runCatching {
                             sessions[activity]?.abort(restoreState = name != "onDestroy", closeLibrary = name == "onConfigurationChanged")
                             if (name != "onPause") sessions[activity]?.dispose(restoreState = name != "onDestroy")
@@ -684,21 +685,27 @@ internal object LauncherCategoryPageHooker {
                 val content = generateSequence<Class<*>>(api.launcher) { it.superclass }
                     .firstNotNullOf { type -> type.declaredMethods.firstOrNull { it.name == "getContentViewAnimManager" && !it.isBridge } }
                     .returnType
-                val start = content.declaredMethods.single {
-                    it.parameterCount == 3 && it.returnType == Void.TYPE && !Modifier.isStatic(it.modifiers) &&
-                        !it.parameterTypes[0].isPrimitive && it.parameterTypes[1] == Boolean::class.javaPrimitiveType &&
-                        !it.parameterTypes[2].isPrimitive
+                val instance = content.declaredMethods.filter { it.returnType == Void.TYPE && !Modifier.isStatic(it.modifiers) }
+                val start = instance.single {
+                    it.parameterCount == 3 && !it.parameterTypes[0].isPrimitive &&
+                        it.parameterTypes[1] == Boolean::class.javaPrimitiveType && !it.parameterTypes[2].isPrimitive
+                }
+                val config = start.parameterTypes[2]
+                // A start that is swiped away early or shrinks into a capsule has its own entry with one more target.
+                val starts = listOf(start) + instance.filter {
+                    it.parameterCount == 4 && it.parameterTypes[0] == start.parameterTypes[0] && it.parameterTypes[3] == config
                 }
                 val owner = content.declaredFields.single { Activity::class.java.isAssignableFrom(it.type) }.apply { isAccessible = true }
-                val libraryContent by lazy { libraryContentFlag(start.parameterTypes[2]) }
-                install(start) { chain ->
+                val libraryContent by lazy { libraryContentFlag(config) }
+                for (method in starts) install(method) { chain ->
                     val session = sessions[owner.get(chain.thisObject)]
                     if (session?.retainsAppReturn == true) runCatching {
                         session.keepReturnState()
-                        val config = chain.getArg(2)
-                        if (config != null && !libraryContent.getBoolean(config)) {
-                            libraryContent.setBoolean(config, true)
-                            HookLog.i(TAG, "Library kept in front of the app animation: opening=${chain.getArg(1)}")
+                        val settings = chain.getArg(method.parameterCount - 1)
+                        if (settings != null && !libraryContent.getBoolean(settings)) {
+                            libraryContent.setBoolean(settings, true)
+                            HookLog.i(TAG, "Library kept in front of the app animation: " +
+                                "entry=${method.parameterCount}, flag=${chain.getArg(method.parameterCount - 2)}")
                         }
                     }.onFailure { HookLog.w(TAG, "Library return content unavailable", it) }
                     chain.proceed()
@@ -727,6 +734,17 @@ internal object LauncherCategoryPageHooker {
                         }
                     }
                     chain.proceed()
+                }
+            }
+            part("start result") {
+                val launcher = ModernReflect.findClass("com.android.launcher3.Launcher", loader)
+                install(launcher.declaredMethods.single {
+                    it.name == "startActivitySafely" && !it.isBridge && !Modifier.isStatic(it.modifiers) && it.parameterCount == 3
+                }) { chain ->
+                    val result = chain.proceed()
+                    val session = sessions[chain.thisObject]
+                    if (session?.hasActivePanel == true) runCatching { session.logStart(result) }
+                    result
                 }
             }
             part("folder fade") {
@@ -1046,6 +1064,7 @@ internal object LauncherCategoryPageHooker {
         private var categoryDragging = false
         private var launchedFromPanel = false
         private var launchedAt = 0L
+        private var pausedSinceLaunch = false
         private var returningFolder: ViewGroup? = null
         private var transitionApps: ViewGroup? = null
         private var transitionContent: View? = null
@@ -1102,12 +1121,21 @@ internal object LauncherCategoryPageHooker {
                     // App return gestures also dispatch desktop touches; do not clear the return target early.
                     if (launchedFromPanel && hasActivePanel && api.getState.invoke(manager) === allApps &&
                         // A second tap while the app is still opening must keep the way back.
-                        SystemClock.uptimeMillis() - launchedAt > 3000L &&
+                        (pausedSinceLaunch || SystemClock.uptimeMillis() - launchedAt > 3000L) &&
                         api.isPanelTouch(activity)
                     ) {
                         launchedFromPanel = false
                         returningFolder = null
                         HookLog.i(TAG, "Category app return released by panel touch")
+                        if (libraryFaded()) recoverLibrary()
+                    }
+                    if (launchedFromPanel && hasActivePanel) {
+                        // This touch belongs to the opening app or its return gesture. Taken as a swipe out of the
+                        // library it sent the app to the home page and kept the faded-out library afterwards.
+                        candidate = null
+                        releaseTracker()
+                        HookLog.i(TAG, "Library swipe ignored during app start or return")
+                        return false
                     }
                     releaseTracker()
                     startingFraction = 0f
@@ -1480,6 +1508,7 @@ internal object LauncherCategoryPageHooker {
         fun onStartingPanelActivity(view: View?) {
             launchedFromPanel = true
             launchedAt = SystemClock.uptimeMillis()
+            pausedSinceLaunch = false
             returningFolder = panelFolderFor(view)
             ModernReflect.callMethod(manager, "setRestState", allApps)
             HookLog.d(TAG, "Category app return armed: folder=${returningFolder != null}")
@@ -1505,6 +1534,7 @@ internal object LauncherCategoryPageHooker {
             val hide = retainsAppReturn && editingStates.none { it === api.getState.invoke(manager) } &&
                 ModernReflect.callMethod(ModernReflect.callMethod(activity, "getDragController"), "isDragging") != true
             showDesktop(!hide)
+            watchFadedLibrary()
         }
 
         private fun showDesktop(show: Boolean) {
@@ -1520,6 +1550,42 @@ internal object LauncherCategoryPageHooker {
                 null -> native()
                 else -> library.animateFolder(folder, animation, closing, native)
             }
+
+        fun onPaused() { pausedSinceLaunch = true }
+
+        /** The native app start fades the page inside the drawer; an interrupted return can leave it that way. */
+        private fun libraryFaded(): Boolean {
+            // An open folder fades only the inner page; an app start fades the outermost layer.
+            var view: View? = content.takeIf { it.parent === apps } ?: content.parent as? View
+            while (view != null && view !== apps) {
+                if (view.alpha < 1f) return true
+                view = view.parent as? View
+            }
+            return false
+        }
+
+        private var recoveryPending = false
+
+        /** Looks again after a moment, because a normal animation passes through the same values. */
+        private fun watchFadedLibrary(tries: Int = 10) {
+            if (recoveryPending || !isSettledPanel || !libraryFaded()) return
+            recoveryPending = true
+            apps.postDelayed({
+                recoveryPending = false
+                runCatching {
+                    if (!isSettledPanel || !libraryFaded()) return@runCatching
+                    if (api.isPanelTouch(activity)) recoverLibrary() else if (tries > 1) watchFadedLibrary(tries - 1)
+                }.onFailure { HookLog.w(TAG, "Library fade check unavailable", it) }
+            }, 300L)
+        }
+
+        private fun recoverLibrary() {
+            if (isSearching() || api.topView(activity) != null ||
+                ModernReflect.getObjectField(controller, "mAllAppsViewAnim") != null
+            ) return
+            ModernReflect.callMethod(apps, "resetAllAppsView")
+            HookLog.i(TAG, "Library shown again after an interrupted app return")
+        }
 
         fun shouldReturnToPanel(state: Any?): Boolean = state === normal && retainsAppReturn
         fun shouldKeepExpandedFolder(folder: ViewGroup): Boolean =
@@ -1555,6 +1621,14 @@ internal object LauncherCategoryPageHooker {
                 "switching=$switching, transition=$transition")
             if (switching && isSettledPanel) ModernReflect.setObjectField(workspace, "mIsSwitchingState", false)
         }
+        private var starts = 0
+
+        /** Numbered, so that the log keeps quick repeats: a tap without this line never reached the app start. */
+        fun logStart(result: Any?) {
+            HookLog.i(TAG, "Library app start ${++starts}: result=$result, state=${api.getState.invoke(manager)}, " +
+                "resumed=${ModernReflect.callMethod(activity, "isResumed")}")
+        }
+
         /** Records which view is under a finger in the open library and whether the touch reaches it. */
         fun traceTap(event: MotionEvent) {
             if (event.actionMasked != MotionEvent.ACTION_DOWN || !hasActivePanel) return

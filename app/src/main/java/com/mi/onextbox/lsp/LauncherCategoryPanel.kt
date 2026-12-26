@@ -242,6 +242,13 @@ internal class LauncherCategoryPanel(
         }
         verticalParents.forEach { it.alpha = 1f }
         val categories = ModernReflect.callMethod(apps, "getCategoryRecyclerView") as? ViewGroup
+        // The cleanup above stops the zoom of the cards behind the folder; finish it instead of leaving a size step.
+        val page = view("all_apps_content")
+        val cards = categories?.let { list -> (0 until list.childCount).count { list.getChildAt(it).scaleX != 1f } } ?: 0
+        if (page != null && (page.scaleX != 1f || page.scaleY != 1f)) {
+            HookLog.i("LauncherCategoryPage", "Folder closed during zoom: page=${page.scaleX}, cards=$cards, landscape=$landscape")
+            page.animate().scaleX(1f).scaleY(1f).setDuration(150L).start()
+        }
         if (categories != null) for (index in 0 until categories.childCount) {
             categories.getChildAt(index).apply { alpha = 1f; scaleX = 1f; scaleY = 1f }
         }
@@ -276,6 +283,7 @@ internal class LauncherCategoryPanel(
      */
     fun animateFolder(folder: ViewGroup, animation: Any, closing: Boolean, native: () -> Any?): Any? {
         stopLanding()
+        view("all_apps_content")?.animate()?.cancel()
         val icons = ModernReflect.getObjectField(folder, "mFolderIcon") as? ViewGroup
         val card = generateSequence(icons as? View) { it.parent as? View }.takeWhile { it !== apps }.firstOrNull(::isCard)
         val scale = card?.scaleX ?: 1f

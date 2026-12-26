@@ -34,6 +34,14 @@ class LauncherLibraryReturnContractTest {
     }
 
     @Test
+    fun returnGestureIsNotASwipeOutOfTheLibrary() {
+        val down = source("LauncherCategoryPageHooker.kt").substringAfter("MotionEvent.ACTION_DOWN -> {")
+            .substringBefore("MotionEvent.ACTION_POINTER_DOWN")
+        val ignored = down.indexOf("if (launchedFromPanel && hasActivePanel) {")
+        assertTrue(ignored >= 0 && ignored < down.indexOf("candidateAt(event)"))
+    }
+
+    @Test
     fun layoutIgnoresAnimationScale() {
         val top = source("LauncherCategoryPanel.kt").substringAfter("private fun windowTop(").substringBefore("private fun layoutTop(")
         assertFalse(top.contains("getLocationInWindow"))
