@@ -1,5 +1,6 @@
 package com.mi.onextbox.lsp
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,5 +46,17 @@ class LauncherLibraryReturnContractTest {
     fun layoutIgnoresAnimationScale() {
         val top = source("LauncherCategoryPanel.kt").substringAfter("private fun windowTop(").substringBefore("private fun layoutTop(")
         assertFalse(top.contains("getLocationInWindow"))
+    }
+
+    /** 리노's video of 12-26: the icon landed 9 px left of its place and 4 % too big, then jumped. */
+    @Test
+    fun closingAppLandsOnTheIconAsItIsDrawn() {
+        val scale = 0.964f
+        val left = LauncherCategoryPageRules.scaledEdge(45f, 290f, scale)
+        val right = LauncherCategoryPageRules.scaledEdge(241f, 290f, scale)
+        assertEquals(8.8f, left - 45f, 0.1f)
+        assertEquals(196f * scale, right - left, 0.01f)
+        val hook = source("LauncherCategoryPageHooker.kt").substringAfter("part(\"icon landing\")").substringBefore("part(\"launch after")
+        assertTrue(hook.contains("chain.getArg(2) == false"))
     }
 }

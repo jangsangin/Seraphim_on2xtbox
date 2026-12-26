@@ -3,6 +3,7 @@ package com.mi.onextbox.lsp
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Build
 import android.view.Gravity
 import android.view.View
@@ -674,6 +675,34 @@ internal class LauncherCategoryPanel(
         params.width = width
         params.rightMargin = gap
         view.layoutParams = params
+    }
+
+    /**
+     * Where the icon of a closing app lands. Native code leaves out every scale, because the page may still be zooming,
+     * but the scale of a landscape card stays: without it the icon landed too big and beside its place, then jumped.
+     */
+    fun fitLanding(view: View, target: RectF, icon: Rect) {
+        val cards = cards ?: return
+        if (!landscape || target.isEmpty || icon.isEmpty) return
+        val scale = LauncherCategoryPageRules.landscapeCardScale(cards, cardHeight)
+        if (scale == 1f) return
+        var x = target.left - icon.left
+        var y = target.top - icon.top
+        var card = view
+        while (!isCard(card)) {
+            val parent = card.parent as? View ?: return
+            if (parent === apps) return
+            x -= card.left - parent.scrollX
+            y -= card.top - parent.scrollY
+            card = parent
+        }
+        val pivotX = x + card.width / 2f
+        val before = target.toShortString()
+        target.set(LauncherCategoryPageRules.scaledEdge(target.left, pivotX, scale),
+            LauncherCategoryPageRules.scaledEdge(target.top, y, scale),
+            LauncherCategoryPageRules.scaledEdge(target.right, pivotX, scale),
+            LauncherCategoryPageRules.scaledEdge(target.bottom, y, scale))
+        HookLog.i("LauncherCategoryPage", "App icon lands at card size: scale=$scale, $before -> ${target.toShortString()}")
     }
 
     private fun scaleLandscapeCards() {

@@ -12,6 +12,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -721,6 +722,20 @@ internal object LauncherCategoryPageHooker {
                         }
                     }.onFailure { HookLog.w(TAG, "Library return content unavailable", it) }
                     chain.proceed()
+                }
+            }
+            part("icon landing") {
+                val floating = ModernReflect.findClass("com.android.launcher3.views.FloatingIconView", loader)
+                install(floating.declaredMethods.single { it.name == "getLocationBoundsForView" && Modifier.isStatic(it.modifiers) }) { chain ->
+                    val result = chain.proceed()
+                    val view = chain.getArg(1) as? View
+                    val target = chain.getArg(3) as? RectF
+                    val icon = chain.getArg(4) as? Rect
+                    // The third argument is true for opening; that one already includes every scale.
+                    if (chain.getArg(2) == false && view != null && target != null && icon != null && view.isAttachedToWindow) {
+                        sessions.values.firstOrNull { it.isPanelView(view) }?.fitLanding(view, target, icon)
+                    }
+                    result
                 }
             }
             part("launch after landscape return") {
@@ -1680,6 +1695,8 @@ internal object LauncherCategoryPageHooker {
         fun syncStore(source: Any) { panel?.syncStore(source) }
         val landscapePanel: Boolean get() = panel?.landscape == true
         fun ownsLayoutManager(manager: Any?): Boolean = panel?.ownsLayoutManager(manager) == true
+        fun fitLanding(view: View, target: RectF, icon: Rect) { panel?.fitLanding(view, target, icon) }
+
         fun landscapeCardTop(card: View, top: Int): Int? = panel?.landscapeCardTop(card, top)
         fun bindLandscapeCard(view: View) { panel?.bindLandscapeCard(view) }
         fun openLandscapeSearch() { panel?.openLandscapeSearch() }
