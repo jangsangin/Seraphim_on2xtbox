@@ -25,6 +25,8 @@ internal object LauncherLandscapeFolders {
     private const val PAGED_VIEW = "com.android.launcher3.folder.OplusFolderPagedView"
     private const val FOLDER = "com.android.launcher3.folder.OplusFolder"
     private const val SIZE_CONFIG = "com.android.launcher3.folder.big.SizeSpacingConfig"
+    private const val LIBRARY_FOLDER = "com.android.launcher3.allapps.categoryfolder.CategoryFolder"
+    private const val LIBRARY_ANIMATION = "com.android.launcher3.allapps.categoryfolder.CategoryFolderManager"
     private const val DEVICE_PROFILE = "com.android.launcher3.DeviceProfile"
 
     /** 폴더 아이콘 → 마지막으로 미리보기를 맞춘 프로필. 회전할 때 한 번씩만 다시 계산. */
@@ -90,6 +92,7 @@ internal object LauncherLandscapeFolders {
             }
             hook(FOLDER, "getContentAreaHeight", after = { call -> fitFolder(call) })
         }
+        hook(LIBRARY_ANIMATION, "showCategoryAnimation", before = { call -> arrangeBeforeOpening(call.thisObject) })
         HookLog.i(TAG, "Landscape folders: hooks ok ($count)")
         runCatching { LauncherLandscapeCategories.install(loader) }
             .onFailure { HookLog.w(TAG, "Landscape categories: unavailable", it) }
@@ -163,15 +166,34 @@ internal object LauncherLandscapeFolders {
     // ── 앱 보관함의 연 폴더: 홈 폴더처럼 가운데에 4열로 모음 ──
 
     private val watched = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
+    /** 연 폴더 → 되돌릴 값. 애니메이션 시작과 그리기 직전이 같은 값을 써야 함. */
+    private val originals = Collections.synchronizedMap(WeakHashMap<View, Original>())
+
+    private fun originalOf(folder: View) = originals.getOrPut(folder) { Original() }
+
+    /**
+     * 순정은 목록 배치가 끝나자마자(그리기 전) 아이콘마다 카드까지의 거리를 재서 여는 애니메이션을 시작함.
+     * 그때 아이콘이 아직 화면 폭 전체의 4열에 있으면, 그린 뒤 가운데로 모을 때 출발점이 어긋나 좌우가 뒤바뀌어 날아감.
+     * 닫히는 중에 다시 열면 이미 모아져 있어 멀쩡하므로 열 때마다 달라 보였음 → 재기 전에 먼저 모음.
+     */
+    private fun arrangeBeforeOpening(animation: Any?) {
+        if (animation == null || !landscape()) return
+        runCatching {
+            if (ModernReflect.getObjectField(animation, "mIsOpening") != true) return
+            val folder = ModernReflect.getObjectField(animation, "mFolder") as? ViewGroup ?: return
+            val moved = arrange(folder, originalOf(folder))
+            HookLog.i(TAG, "Landscape folders: library folder arranged before opening, moved=$moved")
+        }.onFailure { HookLog.w(TAG, "Landscape folders: library folder opens from the stock places", it) }
+    }
 
     fun arrangeLibraryFolders(dragLayer: ViewGroup) {
         LauncherLandscapeCategories.watch(dragLayer)
         watchCategories(dragLayer)
         for (index in 0 until dragLayer.childCount) {
             val folder = dragLayer.getChildAt(index) as? ViewGroup ?: continue
-            if (folder.javaClass.name != "com.android.launcher3.allapps.categoryfolder.CategoryFolder") continue
+            if (folder.javaClass.name != LIBRARY_FOLDER) continue
             if (watched.put(folder, true) != null) continue
-            val original = Original()
+            val original = originalOf(folder)
             folder.viewTreeObserver.addOnPreDrawListener {
                 if (folder.isAttachedToWindow) runCatching {
                     if (landscape()) arrange(folder, original) else restore(folder, original)
@@ -303,11 +325,11 @@ internal object LauncherLandscapeFolders {
         return x to y
     }
 
-    /** 열 간격은 홈 폴더와 같은 379 (1272px 폭 기준), 줄 간격은 보관함 그대로. */
-    private fun arrange(folder: ViewGroup, original: Original) {
-        val grid = iconGrid(folder) ?: return
+    /** 열 간격은 홈 폴더와 같은 379 (1272px 폭 기준), 줄 간격은 보관함 그대로. 옮긴 아이콘 수를 돌려줌. */
+    private fun arrange(folder: ViewGroup, original: Original): Int {
+        val grid = iconGrid(folder) ?: return 0
         val unit = minOf(folder.rootView.width, folder.rootView.height) / 1272f
-        if (unit <= 0f || grid.width <= 0 || folder.width <= 0) return
+        if (unit <= 0f || grid.width <= 0 || folder.width <= 0) return 0
 
         title(folder, grid)?.let { title ->
             val text = title.layout ?: return@let
@@ -326,7 +348,8 @@ internal object LauncherLandscapeFolders {
         val icons = (0 until grid.childCount).map(grid::getChildAt).filter(::isIcon)
         val pitch = (379 * unit).toInt()
         val start = (grid.width - 4 * pitch) / 2
-        if (start < 0) return
+        if (start < 0) return 0
+        var moved = 0
         for (icon in icons) {
             // 이미 옮긴 아이콘은 너비가 칸 간격과 같고 칸 자리에 있음.
             if (icon.width == pitch && (icon.left - start) % pitch == 0) continue
@@ -336,15 +359,16 @@ internal object LauncherLandscapeFolders {
             icon.measure(View.MeasureSpec.makeMeasureSpec(pitch, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(icon.height, View.MeasureSpec.EXACTLY))
             icon.layout(left, icon.top, left + pitch, icon.bottom)
+            moved++
         }
 
         var branch: View = grid
-        while (branch.parent !== folder) branch = branch.parent as? View ?: return
+        while (branch.parent !== folder) branch = branch.parent as? View ?: return moved
         // 줄 수와 상관없이 두 줄 폴더를 화면 위아래 가운데에 둔 자리를 씀: 이름 위치가 항상 같음.
-        val name = title(folder, grid) ?: return
+        val name = title(folder, grid) ?: return moved
         val key = "${name.text}:${grid.adapterCount()}"
         if (original.key != key) {
-            val first = icons.minByOrNull { it.top } ?: return
+            val first = icons.minByOrNull { it.top } ?: return moved
             val line = name.layout?.height ?: name.height
             val blockTop = offsetIn(name, folder).second + (name.height - line) / 2
             val blockBottom = offsetIn(first, folder).second + first.height + first.paddingTop + (260 * unit).toInt()
@@ -352,11 +376,12 @@ internal object LauncherLandscapeFolders {
             original.top = branch.top + wanted - (folder.top + blockTop)
             original.key = key
         }
-        val top = original.top ?: return
-        if (kotlin.math.abs(top - branch.top) < 4) return
+        val top = original.top ?: return moved
+        if (kotlin.math.abs(top - branch.top) < 4) return moved
         branch.offsetTopAndBottom(top - branch.top)
         LauncherLandscapeLayout.logOnce("library:${grid.javaClass.name}:$top",
             "Landscape folders: library folder ${grid.javaClass.name} pitch=$pitch top=$top")
+        return moved
     }
 
     // ── 연 폴더 ──

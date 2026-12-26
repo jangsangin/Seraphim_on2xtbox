@@ -77,4 +77,20 @@ class LauncherLandscapeHookContractTest {
         assertEquals(3, LauncherLandscapeCategories.columns(1080, 1920, 96))
         assertEquals(0, LauncherLandscapeCategories.cardMargin(0, 112, 580, 4))
     }
+
+    /**
+     * 리노, 12-26: an opening library folder looked different from time to time. The native animation measures the icons
+     * before the first frame, so they must be in their landscape places by then, not only before drawing.
+     */
+    @Test fun libraryFolderIsArrangedBeforeItsOpeningIsMeasured() {
+        val folders = source("LauncherLandscapeFolders")
+        assertTrue(folders.contains(
+            "hook(LIBRARY_ANIMATION, \"showCategoryAnimation\", before = { call -> arrangeBeforeOpening(call.thisObject) })"))
+        val opening = folders.substringAfter("private fun arrangeBeforeOpening").substringBefore("\n    }\n")
+        assertTrue(opening.contains("!landscape()"))
+        assertTrue(opening.contains("\"mIsOpening\""))
+        // Both passes share one record, or the second one would move the folder again while it opens.
+        assertTrue(opening.contains("arrange(folder, originalOf(folder))"))
+        assertTrue(folders.substringAfter("fun arrangeLibraryFolders").substringBefore("\n    }\n").contains("originalOf(folder)"))
+    }
 }
