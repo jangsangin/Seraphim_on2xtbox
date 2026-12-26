@@ -238,9 +238,11 @@ internal object LauncherRotationRules {
     const val CLOCK_REFRESH_MS = 450L
     /** 이보다 어두우면 배경이 아니라 비어 있는 그림. */
     const val CLOCK_BLACK_LUMA = 8f
-    /** 순정 시계가 유리로 그리는 배경 밝기와 그때 더하는 밝기 (12-26 영상의 세로: 밝기 약 80 에 62 를 더함, 가로: 108 이면 흰색). */
-    const val CLOCK_GLASS_LUMA = 70f
-    const val CLOCK_GLASS_LIFT = 62f
+    /** 가로 시계에 넘기는 배경의 밝기와 그때 순정이 더하는 밝기 (12-26 로그: 24 에 114). 리노가 폰에서 보고 괜찮다고 한 색이 나온 값. */
+    const val CLOCK_GLASS_LUMA = 24f
+    const val CLOCK_GLASS_LIFT = 114f
+    /** 세로에서 순정이 더하는 밝기 (12-26 로그). 돌릴 때마다 다시 잼. */
+    const val CLOCK_PORTRAIT_LIFT = 68f
     private const val CLOCK_SHOWN_LIFT = 80f
 
     /**
