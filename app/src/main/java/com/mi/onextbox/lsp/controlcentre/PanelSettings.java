@@ -24,6 +24,8 @@ public final class PanelSettings {
     public static final List<String> FOLDER_TILE_SIZES = List.of("1x1", "2x1", "2x2", "4x1");
     /** Show the stock tile names under the compact tiles (and under folder members); absent means on. */
     public static final String TILE_NAMES = "systemui_control_centre_grid_tile_names";
+    /** Portrait tiles and spacing in the stock control centre's size (seven rows a page); absent means off. */
+    public static final String STOCK_TILE_SIZE = "systemui_control_centre_grid_stock_tile_size";
     /** Tiles act on the lock screen (tap, long press, folders) without the unlock screen; absent means off. */
     public static final String LOCK_SCREEN_ACTIONS = "systemui_control_centre_grid_lock_screen_actions";
     /** Vertical page rail (heart and dots) at the right edge that jumps between grid pages; absent means off. */

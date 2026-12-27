@@ -2635,6 +2635,8 @@
     <string name="control_centre_grid_summary">Show the top area and the tile area as one grid. Tap the pencil, drag a tile to move it, and drag its lower-right handle to resize it. Applies after SystemUI restarts</string>
     <string name="control_centre_grid_tile_names_title">Control Centre tile names</string>
     <string name="control_centre_grid_tile_names_summary">Show the name under each compact tile, including tiles inside an open folder. Applies right away</string>
+    <string name="control_centre_grid_stock_size_title">Stock tile size</string>
+    <string name="control_centre_grid_stock_size_summary">Portrait tiles and spacing match the stock Control Centre. Seven rows fit on a page instead of eight; the rest move to the next page. Applies right away</string>
     <string name="control_centre_grid_wide_folders_title">Wide folders</string>
     <string name="control_centre_grid_wide_folders_summary">Open folders with wide tiles in two columns instead of compact ones. Applies the next time a folder opens</string>
     <string name="control_centre_grid_folder_tile_size_title">Folder tile size</string>

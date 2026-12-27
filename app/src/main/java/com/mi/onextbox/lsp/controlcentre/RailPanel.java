@@ -183,7 +183,8 @@ final class RailPanel extends FrameLayout {
     }
 
     void sync(PanelSettings.Appearance appearance, TileLayout.Span folderSpan, boolean tileNames, boolean locked,
-              boolean lockScreenActions, boolean editing, boolean listening, TileLayout profile) {
+              boolean lockScreenActions, boolean editing, boolean listening, TileLayout profile,
+              boolean stockTileSize) {
         grid.setAppearance(appearance);
         grid.setFolderSpan(folderSpan);
         grid.setTileNames(tileNames);
@@ -194,8 +195,9 @@ final class RailPanel extends FrameLayout {
         // Landscape uses the main grid's 6x4 layout, so an extra panel's tiles are laid out like the main panel's.
         if ((profile != null) != wideProfile) {
             wideProfile = profile != null;
-            grid.setProfile(wideProfile ? profile : new TileLayout(TileLayout.COLUMNS, TileLayout.ROWS_PER_PAGE));
+            grid.setProfile(wideProfile ? profile : TileLayout.portrait(stockTileSize));
         }
+        grid.setStockSize(stockTileSize);
         if (this.editing != editing) {
             this.editing = editing;
             if (!editing) hideSheet();

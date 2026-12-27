@@ -24,6 +24,7 @@ internal fun ControlCentreGridRow() {
     val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(ControlCentreGridSettings.enabled(context)) }
     var tileNames by remember { mutableStateOf(ControlCentreGridSettings.tileNames(context)) }
+    var stockTileSize by remember { mutableStateOf(ControlCentreGridSettings.stockTileSize(context)) }
     var folderTileSize by remember { mutableStateOf(ControlCentreGridSettings.folderTileSize(context)) }
     var lockScreenActions by remember { mutableStateOf(ControlCentreGridSettings.lockScreenActions(context)) }
     var pageRail by remember { mutableStateOf(ControlCentreGridSettings.pageRail(context)) }
@@ -47,6 +48,18 @@ internal fun ControlCentreGridRow() {
         onCheckedChange = { on ->
             tileNames = on
             scope.launch { withContext(Dispatchers.IO) { ControlCentreGridSettings.setTileNames(context, on) } }
+        },
+        hasDividerAbove = true,
+        hasDividerBelow = true,
+    )
+    SettingsDivider()
+    SettingsToggleRow(
+        title = stringResource(R.string.control_centre_grid_stock_size_title),
+        summary = stringResource(R.string.control_centre_grid_stock_size_summary),
+        checked = stockTileSize,
+        onCheckedChange = { on ->
+            stockTileSize = on
+            scope.launch { withContext(Dispatchers.IO) { ControlCentreGridSettings.setStockTileSize(context, on) } }
         },
         hasDividerAbove = true,
         hasDividerBelow = true,
