@@ -12,6 +12,7 @@ import com.mi.onextbox.lsp.LspConfig.LauncherFeature
 import com.mi.onextbox.lsp.compat.HookCall
 import com.mi.onextbox.lsp.compat.HookInterceptor
 import com.mi.onextbox.lsp.compat.ModernHookBridge
+import com.mi.onextbox.lsp.compat.ModernHotReloadSession
 import com.mi.onextbox.lsp.compat.ModernReflect
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
@@ -44,6 +45,7 @@ internal object LauncherLandscapeLayout {
     private const val DRAG_LAYER = "com.android.launcher3.views.BaseDragLayer"
     private const val FOLDER_ICON = "com.android.launcher3.folder.FlexibleFolderIcon"
     private const val LAUNCHER_STATE = "com.android.launcher3.LauncherState"
+    private const val PINCH_METHOD = "onControllerInterceptTouchEvent"
     private val AREA_WIDGETS = listOf(
         "com.android.launcher3.widget.NavigableAppWidgetHostView",
         "com.android.launcher3.card.LauncherCardView",
@@ -187,6 +189,8 @@ internal object LauncherLandscapeLayout {
                 .onFailure { HookLog.w(TAG, "Rotation clock: hooks failed; the clock may flicker while turning", it) }
             runCatching { count += LauncherLandscapeSwipe.install(loader) }
                 .onFailure { HookLog.w(TAG, "Landscape swipe: hooks failed; swipe up stays off in landscape", it) }
+            runCatching { restorePinch() }
+                .onFailure { HookLog.w(TAG, "Landscape layout: pinch block could not be carried over", it) }
             installedFor = loader
             HookLog.i(TAG, "Landscape layout: hooks ok ($count)")
             runCatching { LauncherLandscapeFolders.install(loader) }
@@ -553,15 +557,32 @@ internal object LauncherLandscapeLayout {
         val controllers = ModernReflect.getObjectField(dragLayer, "mControllers") as? Array<*> ?: return
         for (controller in controllers) {
             val type = controller?.javaClass ?: continue
-            if (type.interfaces.none { it.name == "com.android.launcher3.statemanager.StateManager\$StateListener" } ||
-                type.declaredFields.none { it.type.name == "com.android.launcher3.OplusWorkspace" }) continue
-            if (!pinchClasses.add(type.name)) continue
-            val handles = ModernHookBridge.hookAllMethods(type, "onControllerInterceptTouchEvent", HookInterceptor(before = { call ->
-                val event = call.argOrNull(0) as? android.view.MotionEvent
-                if (event != null && event.pointerCount >= 2 && launcherLandscape()) call.result = false
-            }))
-            HookLog.i(TAG, "Landscape layout: pinch blocked in landscape (${handles.size})")
+            if (isPinchController(type)) hookPinch(type)
         }
+    }
+
+    private fun isPinchController(type: Class<*>) =
+        type.interfaces.any { it.name == "com.android.launcher3.statemanager.StateManager\$StateListener" } &&
+            type.declaredFields.any { it.type.name == "com.android.launcher3.OplusWorkspace" }
+
+    /**
+     * 런처가 켜진 채 APK 를 설치하면 새 모듈은 이전 후킹을 빠짐없이 다시 걸어야 함. 하나라도 빠지면 런처 기능이 모두 꺼지고
+     * 가로 홈이 순정 배치로 나옴 (12-27 로그, Missing 1: c38.onControllerInterceptTouchEvent). [blockPinch] 는 런처가 화면을
+     * 만들 때만 불리므로 이전 모듈이 걸어 둔 클래스를 설치할 때 이어받음.
+     * 앱 보관함도 다른 클래스의 같은 이름 메서드를 후킹하므로 모양까지 확인함.
+     */
+    private fun restorePinch() {
+        ModernHotReloadSession.current?.matchingPreviousTargets { it.name == PINCH_METHOD }.orEmpty()
+            .map { it.declaringClass }.distinct().filter(::isPinchController).forEach(::hookPinch)
+    }
+
+    private fun hookPinch(type: Class<*>) {
+        if (!pinchClasses.add(type.name)) return
+        val handles = ModernHookBridge.hookAllMethods(type, PINCH_METHOD, HookInterceptor(before = { call ->
+            val event = call.argOrNull(0) as? android.view.MotionEvent
+            if (event != null && event.pointerCount >= 2 && launcherLandscape()) call.result = false
+        }))
+        HookLog.i(TAG, "Landscape layout: pinch blocked in landscape (${handles.size})")
     }
 
     private fun iconSize(view: View): Int? = runCatching {

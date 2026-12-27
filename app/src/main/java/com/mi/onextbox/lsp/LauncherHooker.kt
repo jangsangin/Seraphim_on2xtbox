@@ -43,6 +43,7 @@ object LauncherHooker {
     private val titleOwnerClasses = ConcurrentHashMap<Class<*>, Boolean>()
 
     fun hook(classLoader: ClassLoader?) {
+        LauncherSearchEntryGuard.restore(classLoader)
         if (classLoader != null) {
             runCatching { LauncherIndicatorTap.install(classLoader) }
                 .onFailure { HookLog.w(TAG, "Page indicator tap target unavailable", it) }
