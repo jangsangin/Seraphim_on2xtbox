@@ -182,6 +182,7 @@ internal object SettingsAddonPages {
     private const val NAV_GEOMETRY = "nav.geometry."
     private const val CC_ENABLED = "cc.enabled"
     private const val CC_TILE_NAMES = "cc.tile_names"
+    private const val CC_STOCK_SIZE = "cc.stock_size"
     private const val CC_FOLDER_SIZE = "cc.folder_size"
     private const val CC_LOCK_ACTIONS = "cc.lock_actions"
     private const val CC_RAIL = "cc.rail"
@@ -1684,6 +1685,8 @@ internal object SettingsAddonPages {
                 context.getString(R.string.control_centre_grid_summary), ControlCentreGridSettings.enabled(context)),
             SettingsAddonRow.Switch(CC_TILE_NAMES, context.getString(R.string.control_centre_grid_tile_names_title),
                 context.getString(R.string.control_centre_grid_tile_names_summary), ControlCentreGridSettings.tileNames(context)),
+            SettingsAddonRow.Switch(CC_STOCK_SIZE, context.getString(R.string.control_centre_grid_stock_size_title),
+                context.getString(R.string.control_centre_grid_stock_size_summary), ControlCentreGridSettings.stockTileSize(context)),
             SettingsAddonRow.Choice(CC_SHADE_THEME, context.getString(R.string.control_centre_grid_shade_theme_title),
                 context.getString(R.string.control_centre_grid_shade_theme_summary),
                 ControlCentreGridSettings.SHADE_THEMES.map { context.getString(shadeThemeLabel(it)) },
@@ -2232,6 +2235,7 @@ internal object SettingsAddonPages {
         return when {
             key == CC_ENABLED -> ok(refresh = true) { ControlCentreGridSettings.set(context, value as Boolean) }
             key == CC_TILE_NAMES -> ok { ControlCentreGridSettings.setTileNames(context, value as Boolean) }
+            key == CC_STOCK_SIZE -> ok { ControlCentreGridSettings.setStockTileSize(context, value as Boolean) }
             key == CC_FOLDER_SIZE -> ok { ControlCentreGridSettings.setFolderTileSize(context, value as String) }
             key == CC_SHADE_THEME -> ok { ControlCentreGridSettings.setShadeTheme(context, value as String) }
             key == CC_LOCK_ACTIONS -> ok { ControlCentreGridSettings.setLockScreenActions(context, value as Boolean) }

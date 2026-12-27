@@ -9,6 +9,8 @@ internal object ControlCentreGridSettings {
     const val KEY = PanelSettings.ENABLED
     /** Stock tile names under compact tiles; read live by the grid in SystemUI. */
     const val TILE_NAMES_KEY = PanelSettings.TILE_NAMES
+    /** Tiles and spacing in the stock size; read live by the grid in SystemUI. */
+    const val STOCK_TILE_SIZE_KEY = PanelSettings.STOCK_TILE_SIZE
     /** Folders open with wide two-column tiles; read live by the grid in SystemUI. */
     const val WIDE_FOLDERS_KEY = PanelSettings.WIDE_FOLDERS
     /** Tile size inside an open folder (1x1, 2x1, 2x2 or 4x1); read live by the grid in SystemUI. */
@@ -30,6 +32,9 @@ internal object ControlCentreGridSettings {
 
     fun tileNames(context: Context) = LspPreferenceStore.prefs(context).getBoolean(TILE_NAMES_KEY, true)
     fun setTileNames(context: Context, enabled: Boolean) = put(context, TILE_NAMES_KEY, enabled)
+
+    fun stockTileSize(context: Context) = LspPreferenceStore.prefs(context).getBoolean(STOCK_TILE_SIZE_KEY, false)
+    fun setStockTileSize(context: Context, enabled: Boolean) = put(context, STOCK_TILE_SIZE_KEY, enabled)
 
     fun wideFolders(context: Context) = LspPreferenceStore.prefs(context).getBoolean(WIDE_FOLDERS_KEY, false)
     fun setWideFolders(context: Context, enabled: Boolean) = put(context, WIDE_FOLDERS_KEY, enabled)

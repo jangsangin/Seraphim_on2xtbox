@@ -2607,6 +2607,8 @@
     <string name="control_centre_grid_summary">将上方区域和磁贴区域合并为一个网格。点按铅笔后拖动磁贴可移动，拖动右下角手柄可调整大小。重启 SystemUI 后生效</string>
     <string name="control_centre_grid_tile_names_title">控制中心磁贴名称</string>
     <string name="control_centre_grid_tile_names_summary">在紧凑磁贴下方显示名称，展开文件夹内的磁贴同样适用。立即生效</string>
+    <string name="control_centre_grid_stock_size_title">原生磁贴大小</string>
+    <string name="control_centre_grid_stock_size_summary">竖屏下磁贴大小和间距与原生控制中心一致。每页由八行变为七行，其余移至下一页。立即生效</string>
     <string name="control_centre_grid_wide_folders_title">宽文件夹</string>
     <string name="control_centre_grid_wide_folders_summary">展开文件夹时以两列宽磁贴代替紧凑磁贴。下次展开文件夹时生效</string>
     <string name="control_centre_grid_folder_tile_size_title">文件夹内磁贴大小</string>

@@ -86,7 +86,11 @@ final class TileGrid extends ViewGroup {
     private final RenderEffect[] dragBlur = new RenderEffect[9];
     private final Set<TileLayout.Cell> manuallyPlaced = new HashSet<>();
     private final boolean[] joinedRows = new boolean[TileLayout.MAX_SAVED_ROWS];
-    private final int gap;
+    private int gap;
+    /** Stock size only: top of every row from the top of its page (rows with names are taller). */
+    private int[] rowTops = new int[0];
+    private final int stockTile, stockCell, stockNamedCell;
+    private String lastStockSize;
     private final int resizeOvertravel;
     private final int touchSlop;
     private final RectF resizeStart = new RectF();
@@ -261,6 +265,9 @@ final class TileGrid extends ViewGroup {
         this.reflow = reflow;
         this.itemAnimator = itemAnimator;
         gap = dp(12);
+        stockTile = stockPixels(stockLoader, StockRowMetrics.TILE_DP);
+        stockCell = stockPixels(stockLoader, StockRowMetrics.CELL_DP);
+        stockNamedCell = stockPixels(stockLoader, StockRowMetrics.NAMED_CELL_DP);
         stockTileLabelLayout = stockResource("oplus_separate_qs_tile_label", "layout");
         stockTileLabelId = stockResource("tile_label_text", "id");
         stockLabelApi = StockLabelApi.resolve(stockLoader);
@@ -359,11 +366,21 @@ final class TileGrid extends ViewGroup {
         requestLayout();
     }
 
+    /** Portrait tiles in the stock size or in the compact eight-row grid; does nothing when already so. */
+    void setStockSize(boolean stockSize) {
+        if (layout.columns == TileLayout.COLUMNS && layout.stockSize != stockSize) {
+            setProfile(TileLayout.portrait(stockSize));
+        }
+    }
+
     void setProfile(TileLayout layout) {
         closeFolder();
         cancelGesture();
         lastFullWidthResize = null;
         this.layout = layout;
+        rowTops = new int[0];
+        // The stock grid starts right at the top of its area.
+        setPadding(dp(8), layout.stockSize ? 0 : dp(6), dp(8), dp(12));
         if (layout.columns > TileLayout.COLUMNS) {
             applyLayout(reflowLandscape());
             return;
@@ -484,7 +501,7 @@ final class TileGrid extends ViewGroup {
         if (unit <= 0) return pageContentBounds(page, out);
         int left = pageOffset(page) + gridLeft;
         int top = getPaddingTop();
-        out.set(left, top, left + spanPixels(layout.columns), top + spanPixels(layout.rowsPerPage));
+        out.set(left, top, left + spanPixels(layout.columns), top + pageHeight(page));
         return true;
     }
 
@@ -640,11 +657,16 @@ final class TileGrid extends ViewGroup {
         int pageGap = (int) Math.ceil(Pager.maximumPageLag(width)) + Math.max(0, panelWidth - width) + dp(4);
         pageStep = Math.max(1, width + pageGap);
         int sideSpace = layout.columns > TileLayout.COLUMNS ? dp(64) : 0;
+        if (!layout.stockSize) gap = dp(12);
         int across = (width - sideSpace - getPaddingLeft() - getPaddingRight()
                 - gap * (layout.columns - 1)) / layout.columns;
         int available = viewport - getPaddingTop() - getPaddingBottom() - Pager.indicatorSpace(this);
-        int down = (available - gap * (layout.rowsPerPage - 1)) / layout.rowsPerPage;
-        unit = Math.max(1, Math.min(across, down));
+        if (layout.stockSize) {
+            measureStockRows(width, available);
+        } else {
+            int down = (available - gap * (layout.rowsPerPage - 1)) / layout.rowsPerPage;
+            unit = Math.max(1, Math.min(across, down));
+        }
         gridLeft = (width - spanPixels(layout.columns)) / 2;
         int rows = 0;
         Arrays.fill(joinedRows, false);
@@ -703,9 +725,64 @@ final class TileGrid extends ViewGroup {
     }
 
     private int pitch() { return unit + gap; }
+
+    /** Stock tile size and row tops. The rows stay put during a drag or resize, and settle after it. */
+    private void measureStockRows(int width, int height) {
+        int label = tileNames ? tileNameTop + tileNameLineHeight : 0;
+        // Two dp stay clear between a name and the row below it.
+        StockRowMetrics metrics = StockRowMetrics.fit(stockTile, stockCell, stockNamedCell, dp(4),
+                label == 0 ? 0 : label + dp(2), layout.columns, layout.rowsPerPage, width, height);
+        unit = metrics.unit();
+        gap = metrics.gap();
+        if (gesture != null && rowTops.length > 0) return;
+        int rows = 0;
+        for (TileView view : views) rows = Math.max(rows, view.cell.row() + 1);
+        int pages = Math.max(1, (rows + layout.rowsPerPage - 1) / layout.rowsPerPage);
+        // One page more than the tiles use: editing shows an empty row, possibly on a new page.
+        boolean[] named = new boolean[(pages + 1) * layout.rowsPerPage];
+        for (TileView view : views) if (showsTileName(view, view.cell.span())) named[view.cell.row()] = true;
+        int extra = metrics.nameExtra(named, layout.rowsPerPage, label, height);
+        rowTops = metrics.rowTops(named, layout.rowsPerPage, extra);
+        String size = "tile " + unit + " gap " + gap + " name row +" + extra + ", area " + width + "x" + height
+                + ", stock " + stockTile + "/" + stockCell + "/" + stockNamedCell;
+        if (!size.equals(lastStockSize)) {
+            lastStockSize = size;
+            moduleLog(android.util.Log.INFO, "Grid stock size: " + size);
+        }
+    }
+
+    /** SystemUI's own dp conversion for its grid (it ignores the display size setting), or ours. */
+    private int stockPixels(ClassLoader loader, float value) {
+        try {
+            Object pixels = loader.loadClass("com.oplus.systemui.plugins.qs.CellCalculatorManager")
+                    .getMethod("dpToPxWithInitialDensity", float.class, Context.class).invoke(null, value, getContext());
+            if (pixels instanceof Integer size && size > 0) return size;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            moduleLog(android.util.Log.WARN, "Grid stock size: SystemUI cell sizes unavailable, using dp", unavailable);
+        }
+        return dp(value);
+    }
+
+    /** Top of a row from the top of its page. */
+    private int rowTop(int row) {
+        return layout.stockSize && row < rowTops.length ? rowTops[row] : row % layout.rowsPerPage * pitch();
+    }
+
+    private int pageHeight(int page) { return rowTop((page + 1) * layout.rowsPerPage - 1) + unit; }
+
+    /** The row of {@code page}, with its fraction, at {@code y} from the page's top (outside it: whole rows on). */
+    private float rowAt(int page, float y) {
+        if (y < 0) return y / pitch();
+        int first = page * layout.rowsPerPage, last = layout.rowsPerPage - 1;
+        for (int row = 0; row < last; row++) {
+            int top = rowTop(first + row), next = rowTop(first + row + 1);
+            if (y < next) return row + (y - top) / (next - top);
+        }
+        return last + (y - rowTop(first + last)) / pitch();
+    }
     private int pageOffset(int page) { return page * pageStep; }
     private int cellLeft(TileLayout.Cell cell) { return pageOffset(layout.page(cell)) + gridLeft + cell.column() * pitch(); }
-    private int cellTop(TileLayout.Cell cell) { return getPaddingTop() + layout.pageRow(cell) * pitch(); }
+    private int cellTop(TileLayout.Cell cell) { return getPaddingTop() + rowTop(cell.row()); }
     private int spanPixels(int span) { return span * pitch() - gap; }
     private int dp(float value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     private int stockResource(String name, String type) {
@@ -746,6 +823,7 @@ final class TileGrid extends ViewGroup {
     }
 
     private int compactLabelInset() {
+        if (layout.stockSize) return 0; // The row below makes the room instead.
         return Math.min(unit / 4, Math.max(0, tileNameTop + tileNameLineHeight + dp(2) - gap));
     }
 
@@ -915,7 +993,7 @@ final class TileGrid extends ViewGroup {
             if (layout.page(view.cell) == page && (bottom == null || view.getBottom() > bottom.getBottom())) bottom = view;
         }
         if (bottom == null) {
-            return new IndicatorPose(getPaddingTop() + spanPixels(layout.rowsPerPage), 1, 0);
+            return new IndicatorPose(getPaddingTop() + pageHeight(page), 1, 0);
         }
         View row = bottom.verticalContent;
         float edge = bottom.getBottom() + bottom.getTranslationY() + row.getTranslationY()
@@ -1198,7 +1276,7 @@ final class TileGrid extends ViewGroup {
     private TileLayout.Cell findDrop(TileView view, float dx, float dy) {
         int page = getParent() instanceof Pager pager ? pager.currentPage() : layout.page(view.cell);
         float x = (dragStart.left + dx - pageOffset(page) - gridLeft) / pitch();
-        float y = (dragStart.top + dy - getPaddingTop()) / pitch();
+        float y = rowAt(page, dragStart.top + dy - getPaddingTop());
         int lastColumn = layout.columns - view.cell.span().columns();
         int lastRow = layout.rowsPerPage - view.cell.span().rows();
         if (x < -.85f || x > lastColumn + .85f || y < -.75f || y > lastRow + .75f) return null;
@@ -2462,7 +2540,7 @@ final class TileGrid extends ViewGroup {
             TileGrid.this.getLocationOnScreen(location);
             int page = pager.currentPage();
             int column = (int) ((x - location[0] - pageOffset(page) - gridLeft + gap / 2f) / pitch());
-            int row = (int) ((y - location[1] - TileGrid.this.getPaddingTop() + gap / 2f) / pitch());
+            int row = (int) rowAt(page, y - location[1] - TileGrid.this.getPaddingTop() + gap / 2f);
             if (column < 0 || column >= layout.columns || row < 0 || row >= layout.rowsPerPage) return null;
             TileLayout.Cell under = new TileLayout.Cell(
                     new TileLayout.Position(column, page * layout.rowsPerPage + row), TileLayout.Span.SMALL);
@@ -3163,7 +3241,7 @@ final class TileGrid extends ViewGroup {
                 if (candidate != null) pose = candidate;
             }
             PanelAnimation.RowPose rowPose = pose.withCascade(firstPose, cascade);
-            float bandTop = getPaddingTop() + pageRow * pitch();
+            float bandTop = getPaddingTop() + rowTop(first);
             float pivot = clampedProgress(rowPose.pivot()) * unit;
             float proposedTop = bandTop + rowPose.offset() + pivot * (1 - rowPose.scale());
             // A tile spanning two rows makes both rows share a single native motion target.
@@ -3177,7 +3255,7 @@ final class TileGrid extends ViewGroup {
                     }
                 }
             }
-            previousBottom = proposedTop + clearance + (spanPixels(end - first) + labelOverhang) * rowPose.scale();
+            previousBottom = proposedTop + clearance + (rowTop(end - 1) + unit - rowTop(first) + labelOverhang) * rowPose.scale();
             first = end;
         }
     }
@@ -5059,11 +5137,52 @@ final class TileGrid extends ViewGroup {
                 drawFolderCaptions(canvas, w, h, left, maxWidth, alpha, status, visible);
                 return;
             }
+            NativeTile.WideCaptions stock = layout.stockSize && !inFolderPanel ? stockCaptions() : null;
+            if (stock != null) {
+                drawStockCaptions(canvas, stock, w, h, tall, baseline, alpha, status, visible);
+                return;
+            }
             drawText(canvas, state.label(), left, baseline, maxWidth, sp(14),
                     alpha | 0xf5f5f5, LABEL_FONT);
             drawText(canvas, status, left, baseline + dp(17), maxWidth, sp(12),
                     (Math.round(255 * visible * .8f) << 24) | 0xe9edf2,
                     Typeface.DEFAULT);
+        }
+
+        /** Text layout of the stock one-row view behind this tile, or null when there is none. */
+        private NativeTile.WideCaptions stockCaptions() {
+            if (!(source instanceof NativeTile tile)) return null;
+            View renderer = renderers[TileLayout.SIZES.indexOf(TileLayout.Span.WIDE)];
+            if (renderer == null) renderer = renderers[TileLayout.SIZES.indexOf(TileLayout.Span.FULL_WIDE)];
+            return tile.wideCaptions(renderer);
+        }
+
+        /**
+         * Name and status in the stock 2x1 size, start and font, centred together on the tile. Towards a two-row
+         * tile ({@code tall} 1, at {@code tallBaseline}) they move to that tile's own text layout.
+         */
+        private void drawStockCaptions(Canvas canvas, NativeTile.WideCaptions stock, float w, float h, float tall,
+                                       float tallBaseline, int alpha, CharSequence status, float visible) {
+            NativeTile.CaptionStyle name = stock.name(), detail = stock.status();
+            float start = Math.min(stock.left(), w * .46f);
+            float left = start + (dp(14) - start) * tall;
+            float maxWidth = w - left - dp(12);
+            float top = (h - name.lineHeight() - (TextUtils.isEmpty(status) ? 0 : detail.lineHeight())) / 2;
+            float first = top + baselineInLine(name);
+            float second = top + name.lineHeight() + baselineInLine(detail);
+            first += (tallBaseline - first) * tall;
+            second += (tallBaseline + dp(17) - second) * tall;
+            drawText(canvas, state.label(), left, first, maxWidth, name.size() + (sp(14) - name.size()) * tall,
+                    alpha | 0xf5f5f5, name.font());
+            drawText(canvas, status, left, second, maxWidth, detail.size() + (sp(12) - detail.size()) * tall,
+                    (Math.round(255 * visible * .8f) << 24) | 0xe9edf2, detail.font());
+        }
+
+        private float baselineInLine(NativeTile.CaptionStyle style) {
+            text.setTextSize(style.size());
+            text.setTypeface(style.font());
+            Paint.FontMetrics metrics = text.getFontMetrics();
+            return (style.lineHeight() - metrics.ascent - metrics.descent) / 2;
         }
 
         /**

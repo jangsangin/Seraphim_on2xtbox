@@ -14,13 +14,26 @@ final class TileLayout {
     static final int LANDSCAPE_COLUMNS = 8;
     static final int LANDSCAPE_ROWS_PER_PAGE = 4;
 
+    /** Rows per page at the stock tile size: a row with tile names is taller, so one row fewer fits. */
+    static final int STOCK_SIZE_ROWS_PER_PAGE = 7;
+
+    /** Portrait grid; {@code stockSize} gives tiles and spacing the stock control centre's sizes. */
+    static TileLayout portrait(boolean stockSize) {
+        return new TileLayout(COLUMNS, stockSize ? STOCK_SIZE_ROWS_PER_PAGE : ROWS_PER_PAGE, stockSize);
+    }
+
     static TileLayout landscape() { return new TileLayout(LANDSCAPE_COLUMNS, LANDSCAPE_ROWS_PER_PAGE); }
     final int columns;
     final int rowsPerPage;
+    /** Tiles keep the stock size and rows with names are spaced wider, instead of shrinking tiles for the name. */
+    final boolean stockSize;
 
-    TileLayout(int columns, int rowsPerPage) {
+    TileLayout(int columns, int rowsPerPage) { this(columns, rowsPerPage, false); }
+
+    private TileLayout(int columns, int rowsPerPage, boolean stockSize) {
         this.columns = columns;
         this.rowsPerPage = rowsPerPage;
+        this.stockSize = stockSize;
     }
 
     int page(Cell cell) { return cell.row() / rowsPerPage; }

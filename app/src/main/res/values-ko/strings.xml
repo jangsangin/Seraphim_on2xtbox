@@ -2558,6 +2558,8 @@
     <string name="control_centre_grid_summary">위쪽 영역과 타일 영역을 하나의 격자로 합칩니다. 연필을 누른 뒤 타일을 끌어 옮기고, 오른쪽 아래 손잡이를 끌어 크기를 바꿉니다. 시스템UI를 다시 시작하거나 재부팅하면 적용됩니다</string>
     <string name="control_centre_grid_tile_names_title">제어 센터 타일 제목 표시</string>
     <string name="control_centre_grid_tile_names_summary">작은 타일 아래에 이름을 표시합니다. 펼친 폴더 안 타일도 같습니다. 바로 적용됩니다</string>
+    <string name="control_centre_grid_stock_size_title">순정 타일 크기</string>
+    <string name="control_centre_grid_stock_size_summary">세로 화면의 타일 크기와 간격을 순정 제어 센터와 같게 합니다. 한 페이지가 8줄에서 7줄로 줄고 나머지는 다음 페이지로 넘어갑니다. 바로 적용됩니다</string>
     <string name="control_centre_grid_wide_folders_title">와이드 폴더</string>
     <string name="control_centre_grid_wide_folders_summary">폴더를 펼칠 때 타일을 컴팩트 대신 2열 와이드 모양으로 보여 줍니다. 다음에 폴더를 열 때부터 적용됩니다</string>
     <string name="control_centre_grid_folder_tile_size_title">폴더 타일 크기</string>

@@ -170,6 +170,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private boolean active;
     // The ONextBox "tile names" switch (the stock ColorOS name setting no longer decides).
     private boolean tileNames = true;
+    private boolean stockTileSize;
     private boolean stockEditing;
     private boolean closed;
     private boolean landscape;
@@ -240,7 +241,8 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                     || PanelSettings.APPEARANCE.equals(key) || PanelSettings.WIDE_FOLDERS.equals(key)
                     || PanelSettings.FOLDER_TILE_SIZE.equals(key)
                     || PanelSettings.LOCK_SCREEN_ACTIONS.equals(key)
-                    || PanelSettings.TILE_NAMES.equals(key) || PanelSettings.PAGE_RAIL.equals(key)
+                    || PanelSettings.TILE_NAMES.equals(key) || PanelSettings.STOCK_TILE_SIZE.equals(key)
+                    || PanelSettings.PAGE_RAIL.equals(key)
                     || PanelSettings.PAGE_RAIL_ICONS.equals(key) || PanelSettings.isStockCornerKey(key)
                     || PanelSettings.SHADE_THEME.equals(key)) {
                 root.post(applySettings);
@@ -276,6 +278,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             grid.setAppearance(appearance);
             grid.setFolderSpan(folderSpan);
             tileNames = settings.getBoolean(PanelSettings.TILE_NAMES, true);
+            stockTileSize = settings.getBoolean(PanelSettings.STOCK_TILE_SIZE, false);
             railEnabled = settings.getBoolean(PanelSettings.PAGE_RAIL, false);
             rail.setIcons(PanelSettings.readRailIcons(settings));
         } catch (RuntimeException error) {
@@ -329,10 +332,10 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 deactivate();
                 normalTop = 0;
                 landscape = landscapeNow;
-                grid.setProfile(landscape ? TileLayout.landscape()
-                        : new TileLayout(TileLayout.COLUMNS, TileLayout.ROWS_PER_PAGE));
+                grid.setProfile(landscape ? TileLayout.landscape() : TileLayout.portrait(stockTileSize));
                 scroll.resetPosition();
             }
+            grid.setStockSize(stockTileSize);
             Object state = api.normalState.invoke(model);
             if (state != lastState) {
                 readTiles(state);
@@ -1461,7 +1464,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         for (RailPanel panel : railPanels) {
             panel.setViewportHeight(scroll.viewportHeight());
             panel.sync(appearance, folderSpan, tileNames, locked, lockScreenActions, editing, listening,
-                    landscape ? TileLayout.landscape() : null);
+                    landscape ? TileLayout.landscape() : null, stockTileSize);
         }
         if (!railMounted) {
             railParams.leftMargin = left;
