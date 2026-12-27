@@ -4,6 +4,7 @@ import com.mi.onextbox.lsp.compat.HookInterceptor
 import com.mi.onextbox.lsp.compat.HookCall
 import android.content.Context
 import com.mi.onextbox.lsp.compat.ModernHookBridge
+import com.mi.onextbox.lsp.compat.ModernHotReloadSession
 import com.mi.onextbox.lsp.compat.ModernReflect
 import java.util.Collections
 import java.util.WeakHashMap
@@ -29,6 +30,17 @@ internal object LauncherSearchEntryGuard {
         install(loader ?: entry.javaClass.classLoader)
         runCatching { ModernReflect.callMethod(entry, "setEnabled", true) }
         runCatching { ModernReflect.callMethod(entry, "setSelectable", true) }
+    }
+
+    /**
+     * The guard is hooked only once the launcher settings were opened. A module update must install it
+     * again up front: one missing hook rejects the hot reload and switches every launcher feature off.
+     */
+    fun restore(loader: ClassLoader?) {
+        val guarded = ModernHotReloadSession.current?.matchingPreviousTargets {
+            it.name == "setEnabled" && it.declaringClass.name == PREFERENCE
+        }.orEmpty()
+        if (guarded.isNotEmpty()) install(loader)
     }
 
     @Synchronized

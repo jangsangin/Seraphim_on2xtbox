@@ -33,6 +33,22 @@ class LauncherLandscapeHookContractTest {
         assertTrue(source("LauncherLandscapeLayout").contains("launcherLandscape() && call.argOrNull(0)?.let(::isEditState)"))
     }
 
+    /**
+     * 12-27: an APK installed while the launcher ran was rejected ("Missing 1: c38.onControllerInterceptTouchEvent"),
+     * all launcher features went off and the landscape home fell back to the stock layout. Hooks added after the
+     * installation must be taken over from the previous module while installing.
+     */
+    @Test fun hooksAddedLaterSurviveAModuleUpdate() {
+        val layout = source("LauncherLandscapeLayout")
+        val install = layout.substringAfter("fun install(loader").substringBefore("\n    }\n")
+        assertTrue(install.contains("restorePinch()"))
+        val restore = layout.substringAfter("private fun restorePinch").substringBefore("\n    }\n")
+        assertTrue(restore.contains("matchingPreviousTargets { it.name == PINCH_METHOD }"))
+        assertTrue(restore.contains("filter(::isPinchController).forEach(::hookPinch)"))
+        assertTrue(source("LauncherHooker").substringAfter("fun hook(classLoader").substringBefore("\n    }\n")
+            .contains("LauncherSearchEntryGuard.restore(classLoader)"))
+    }
+
     /** 리노, 12-23: icons inside folders are laid out exactly like in portrait, on the home screen and in the library. */
     @Test fun folderContentsAreNeverRearranged() {
         for (name in listOf("LauncherLandscapeFolders", "LauncherCategoryPanel", "LauncherCategoryPageHooker", "LauncherRotationRules")) {
