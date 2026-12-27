@@ -68,6 +68,18 @@ internal object LauncherLandscapeAppMotion {
             .onEach { it.isAccessible = true }
         install("convert", convert) { chain ->
             val matrix = chain.getArg(0) as? Matrix
+            val turn = sideways[chain.thisObject]
+            if (matrix != null && turn != null) {
+                val before = Matrix(matrix)
+                val result = chain.proceed()
+                // The dragged window stays the way the app is shown; only the way to the icon needs the real turn.
+                if (turned(FloatArray(9).also(matrix::getValues))) matrix.set(before)
+                if (animation.get() == true && own.none { it.get(chain.thisObject) === matrix }) {
+                    matrix.postConcat(Matrix().apply { setValues(turn) })
+                    HookLog.i(TAG, "Portrait app turns to its icon in landscape")
+                }
+                return@install result
+            }
             if (animation.get() != true || matrix == null || !LauncherLandscapeLayout.launcherLandscape() ||
                 own.any { it.get(chain.thisObject) === matrix }) return@install chain.proceed()
             val before = Matrix(matrix)
@@ -88,6 +100,10 @@ internal object LauncherLandscapeAppMotion {
      * It gets the real, landscape home as soon as the launcher is up, mixes the two and puts the window off the
      * screen until the finger is lifted. Tell it that this home turns with the display, as on a tablet.
      * Only the simulators of the swipe change; recents has its own orientation state and keeps it.
+     *
+     * An app that only knows portrait keeps the display in portrait until the home is back. Its window lies sideways
+     * in front of the landscape home, so the drag has to work like on a portrait home (stock settings and profile) and
+     * the turn to the home belongs to the animation to the icon.
      */
     private fun followFinger(loader: ClassLoader, simulator: Class<*>) {
         val profile = ModernReflect.findClass("com.android.launcher3.DeviceProfile", loader)
@@ -116,6 +132,13 @@ internal object LauncherLandscapeAppMotion {
             !Modifier.isStatic(it.modifiers) && it.returnType == Boolean::class.javaPrimitiveType &&
                 it.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType))
         }.apply { isAccessible = true }
+        // The rotation of the display the swipe started on, and the profile that fits these settings.
+        val rotation = orientation.type.declaredMethods.single {
+            !Modifier.isStatic(it.modifiers) && it.returnType == Int::class.javaPrimitiveType && it.parameterCount == 0
+        }.apply { isAccessible = true }
+        val fitting = orientation.type.declaredMethods.single {
+            !Modifier.isStatic(it.modifiers) && it.returnType == profile && it.parameterCount == 0
+        }.apply { isAccessible = true }
         val handles = fields(endpoints.declaringClass).single { field ->
             field.type.isArray && fields(field.type.componentType!!).any { it.type == simulator }
         }
@@ -123,15 +146,35 @@ internal object LauncherLandscapeAppMotion {
         val handler = ModernReflect.findClass("com.android.launcher3.touch.PagedOrientationHandler", loader)
         val portrait = handler.getField("PORTRAIT")
         val distance = handler.getMethod("getDistanceToBottomOfRect", profile, Rect::class.java)
+        // The distance from an empty rectangle at the top is the height of the home.
+        fun height(home: Any?) = distance.invoke(portrait.get(null), home, Rect()) as Int
         install("endpoints", endpoints) { chain ->
+            var upright: Any? = null
             runCatching {
                 val home = chain.getArg(0)
-                // The distance from an empty rectangle at the top is the height of the home.
-                val height = distance.invoke(portrait.get(null), home, Rect()) as Int
+                val height = height(home)
                 val screen = Resources.getSystem().displayMetrics
                 val wide = LauncherLandscapeLayout.enabled() && wideHome(height, screen.widthPixels, screen.heightPixels)
-                for (handle in handles.get(chain.thisObject) as Array<*>) {
-                    val window = inHandle.get(handle) ?: continue
+                val windows = (handles.get(chain.thisObject) as Array<*>).mapNotNull(inHandle::get)
+                val display = windows.firstOrNull()?.let { rotation.invoke(orientation.get(it)) as Int } ?: 0
+                val turn = if (wide) LauncherLandscapeLayout.homeRotation().let { turnToDisplay(display, it, screen()) } else null
+                windows.forEach(sideways::remove)
+                if (turn != null) {
+                    for (window in windows) if (changed.remove(window) != null) {
+                        uncut.setBoolean(window, false)
+                        setFlag.invoke(orientation.get(window), HOME_ROTATION_ALLOWED, false)
+                    }
+                    val stock = fitting.invoke(orientation.get(windows.first()))
+                    if (!wideHome(height(stock), screen.widthPixels, screen.heightPixels)) {
+                        upright = stock
+                        windows.forEach { sideways[it] = turn }
+                        HookLog.i(TAG, "Portrait app follows the finger in landscape: display $display, " +
+                            "home ${LauncherLandscapeLayout.homeRotation()}, profile height ${height(stock)}")
+                        return@runCatching
+                    }
+                    HookLog.w(TAG, "No portrait profile for a portrait app")
+                }
+                for (window in windows) {
                     // Leave windows alone that never had a landscape home.
                     if (wide) changed[window] = true else if (changed.remove(window) == null) continue
                     uncut.setBoolean(window, wide)
@@ -139,7 +182,8 @@ internal object LauncherLandscapeAppMotion {
                 }
                 if (wide) HookLog.i(TAG, "App window follows the finger in landscape: home height $height")
             }.onFailure { HookLog.w(TAG, "Swipe keeps the portrait home", it) }
-            chain.proceed()
+            val replaced = upright
+            if (replaced == null) chain.proceed() else chain.proceed(arrayOf(replaced))
         }
         HookLog.i(TAG, "Landscape swipe ready: ${endpoints.declaringClass.name}.${endpoints.name}, ${uncut.name}")
     }
@@ -147,12 +191,30 @@ internal object LauncherLandscapeAppMotion {
     /** Simulators whose settings were changed for a landscape home, to undo it when the home turns back. */
     private val changed = Collections.synchronizedMap(WeakHashMap<Any, Boolean>())
 
+    /** Simulators of a portrait app in front of a landscape home, with the turn from the home to the display. */
+    private val sideways = Collections.synchronizedMap(WeakHashMap<Any, FloatArray>())
+
     /** RecentsOrientedState.FLAG_HOME_ROTATION_ALLOWED_IN_PREFS. */
     private const val HOME_ROTATION_ALLOWED = 4
 
     /** Whether a home of this height is a landscape one; the insets may take a little of either side. */
     internal fun wideHome(height: Int, screenWidth: Int, screenHeight: Int): Boolean =
         height > 0 && height < (screenWidth + screenHeight) / 2
+
+    private fun screen(): Pair<Int, Int> = LauncherLandscapeLayout.screenSides()
+
+    /**
+     * 3x3 matrix from a landscape home to a display that is still in portrait, or null when both lie the same way.
+     * [screen] is the short and the long side. Rotations are the ones of android.view.Surface.
+     */
+    internal fun turnToDisplay(display: Int, home: Int, screen: Pair<Int, Int>): FloatArray? {
+        val (short, long) = screen
+        return when ((display - home + 4) % 4) {
+            1 -> floatArrayOf(0f, 1f, 0f, -1f, 0f, long.toFloat(), 0f, 0f, 1f)
+            3 -> floatArrayOf(0f, -1f, short.toFloat(), 1f, 0f, 0f, 0f, 0f, 1f)
+            else -> null
+        }.takeIf { display % 2 == 0 && short > 0 }
+    }
 
     private fun fields(type: Class<*>) = generateSequence(type) { it.superclass }.takeWhile { it != Any::class.java }
         .flatMap { it.declaredFields.asSequence() }.filterNot { Modifier.isStatic(it.modifiers) }
