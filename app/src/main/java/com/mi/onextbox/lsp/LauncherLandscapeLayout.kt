@@ -276,6 +276,23 @@ internal object LauncherLandscapeLayout {
         else @Suppress("DEPRECATION") launcher.windowManager.defaultDisplay.rotation
     }
 
+    /**
+     * 가로 홈의 방향 (1 또는 3). 세로 전용 앱이 앞에 있으면 화면은 세로인데 런처만 가로라서 런처 창의 값을 먼저 봄.
+     */
+    fun homeRotation(): Int {
+        val window = runCatching {
+            val configuration = launcherRef?.get()?.resources?.configuration
+            val field = Configuration::class.java.getDeclaredField("windowConfiguration").apply { isAccessible = true }
+            field.get(configuration).let { it.javaClass.getMethod("getRotation").invoke(it) as Int }
+        }.onFailure { HookLog.w(TAG, "Landscape layout: no window rotation", it) }.getOrNull()
+        return listOfNotNull(window, rotation()).firstOrNull { it == 1 || it == 3 } ?: 1
+    }
+
+    fun launcherContext(): Context? = launcherRef?.get()
+
+    /** 화면 전체의 (짧은 변, 긴 변). 런처가 없으면 (0, 0). */
+    fun screenSides(): Pair<Int, Int> = launcherRef?.get()?.let(::screen) ?: (0 to 0)
+
     /** 가로 창이 화면 전체인지. */
     fun isWholeScreen(width: Int, height: Int): Boolean {
         val (short, long) = screen(launcherRef?.get() ?: return false)
