@@ -3,6 +3,7 @@ package com.mi.onextbox.lsp
 import android.content.SharedPreferences
 import android.content.res.Resources
 import android.graphics.Matrix
+import android.graphics.Point
 import android.graphics.Rect
 import com.mi.onextbox.lsp.LspConfig.LauncherFeature
 import com.mi.onextbox.lsp.compat.ModernHookRegistry
@@ -132,7 +133,7 @@ internal object LauncherLandscapeAppMotion {
             !Modifier.isStatic(it.modifiers) && it.returnType == Boolean::class.javaPrimitiveType &&
                 it.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType))
         }.apply { isAccessible = true }
-        // The rotation of the display the swipe started on, and the profile that fits these settings.
+        // The rotation of the display the swipe started on.
         val rotation = orientation.type.declaredMethods.single {
             !Modifier.isStatic(it.modifiers) && it.returnType == Int::class.javaPrimitiveType && it.parameterCount == 0
         }.apply { isAccessible = true }
@@ -143,9 +144,6 @@ internal object LauncherLandscapeAppMotion {
         // Quarter turns between the display and the home, as the simulator itself applies them to its window.
         val quarters = simulator.declaredMethods.single {
             !Modifier.isStatic(it.modifiers) && it.returnType == Int::class.javaPrimitiveType && it.parameterCount == 0
-        }.apply { isAccessible = true }
-        val fitting = orientation.type.declaredMethods.single {
-            !Modifier.isStatic(it.modifiers) && it.returnType == profile && it.parameterCount == 0
         }.apply { isAccessible = true }
         val handles = fields(endpoints.declaringClass).single { field ->
             field.type.isArray && fields(field.type.componentType!!).any { it.type == simulator }
@@ -190,7 +188,12 @@ internal object LauncherLandscapeAppMotion {
                     setRotation.invoke(orientation.get(window), 0, 0)
                     sideways[window] = turn
                 }
-                val stock = fitting.invoke(orientation.get(first))
+                // While the launcher lies in landscape it only has profiles for landscape.
+                val stock = uprights[home] ?: uprightProfile(home, homeRotation).also {
+                    // Profiles hold on to each other, so old ones would never leave by themselves.
+                    if (uprights.size >= 2) uprights.clear()
+                    uprights[home] = it
+                }
                 val stockHeight = height(stock)
                 if (wideHome(stockHeight, screen.widthPixels, screen.heightPixels)) {
                     HookLog.w(TAG, "No portrait profile for a portrait app: $seen, profile height $stockHeight")
@@ -200,8 +203,62 @@ internal object LauncherLandscapeAppMotion {
             val replaced = upright
             if (replaced == null) chain.proceed() else chain.proceed(arrayOf(replaced))
         }
+        runCatching { separateTaskSizes(loader, profile) }
+            .onFailure { HookLog.w(TAG, "Task size of the swipe may be the one of recents", it) }
         HookLog.i(TAG, "Landscape swipe ready: ${endpoints.declaringClass.name}.${endpoints.name}, ${uncut.name}")
     }
+
+    /**
+     * The launcher reuses the last task size for 16 ms, whatever profile it is asked for. Recents lays itself out in
+     * landscape at the moment the swipe needs the portrait size, so neither may get the size of the other.
+     */
+    private fun separateTaskSizes(loader: ClassLoader, profile: Class<*>) {
+        val calculate = LauncherDexResolver.method(loader, "landscape-swipe-task-size") { dex ->
+            dex.findMethod { matcher {
+                usingStrings("OplusBaseActivityInterface#calculateTaskSize")
+                returnType = "void"
+                paramTypes("android.content.Context", profile.name, Rect::class.java.name)
+            } }.single()
+        }
+        val last = calculate.declaringClass.declaredFields
+            .single { it.type == Rect::class.java && !Modifier.isStatic(it.modifiers) }.apply { isAccessible = true }
+        val lastUpright = Collections.synchronizedMap(WeakHashMap<Any, Boolean>())
+        install("task-size", calculate) { chain ->
+            val asked = chain.getArg(1)
+            val upright = asked != null && synchronized(uprights) { uprights.values.any { it === asked } }
+            val owner = chain.thisObject
+            if ((lastUpright.put(owner, upright) ?: false) != upright) (last.get(owner) as Rect).setEmpty()
+            chain.proceed()
+        }
+    }
+
+    /** The profile of the same launcher on a portrait screen, made the way the launcher copies its profiles. */
+    private fun uprightProfile(home: Any, homeRotation: Int): Any {
+        val context = checkNotNull(LauncherLandscapeLayout.launcherContext()) { "No launcher" }
+        val builder = checkNotNull(ModernReflect.callMethod(home, "toBuilder", context))
+        // A fresh copy of the bounds: screen and insets, usable size, rotation.
+        val bounds = checkNotNull(ModernReflect.getObjectField(builder, "mWindowBounds"))
+        val parts = fields(bounds.javaClass).toList()
+        val (first, second) = parts.filter { it.type == Rect::class.java }.map { it.get(bounds) as Rect }
+        val (whole, insets) = if (first.width() >= second.width()) first to second else second to first
+        val turned = uprightInsets(insets.left, insets.top, insets.right, insets.bottom, homeRotation)
+        val (width, height) = whole.height() to whole.width()
+        check(width < height) { "Not a landscape profile: $whole" }
+        whole.set(0, 0, width, height)
+        insets.set(turned[0], turned[1], turned[2], turned[3])
+        (parts.single { it.type == Point::class.java }.get(bounds) as Point)
+            .set(width - insets.left - insets.right, height - insets.top - insets.bottom)
+        parts.single { it.type == Int::class.javaPrimitiveType }.setInt(bounds, 0)
+        ModernReflect.callMethod(builder, "setTransposeLayoutWithOrientation")
+        return checkNotNull(ModernReflect.callMethod(builder, "build"))
+    }
+
+    /** Insets (left, top, right, bottom) of a landscape home as they lie on the portrait display. */
+    internal fun uprightInsets(left: Int, top: Int, right: Int, bottom: Int, homeRotation: Int): IntArray =
+        if (homeRotation == 3) intArrayOf(top, right, bottom, left) else intArrayOf(bottom, left, top, right)
+
+    /** Portrait profiles by the landscape profile they were made from. */
+    private val uprights = Collections.synchronizedMap(WeakHashMap<Any, Any>())
 
     /** Simulators whose settings were changed for a landscape home, to undo it when the home turns back. */
     private val changed = Collections.synchronizedMap(WeakHashMap<Any, Boolean>())

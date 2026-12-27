@@ -61,4 +61,12 @@ class LauncherLandscapeAppMotionTest {
             assertNull(LauncherLandscapeAppMotion.turnToDisplay(display, home, screen))
         assertNull(LauncherLandscapeAppMotion.turnToDisplay(0, 1, 0 to 0))
     }
+
+    /** Without a portrait profile the swipe of a portrait app fell back to the landscape one (log of 12-27 15:52). */
+    @Test
+    fun insetsKeepTheirPhysicalSideOnThePortraitDisplay() {
+        // Phone turned left: the left of the home is the top of the phone (camera), its right the bottom.
+        assertEquals(listOf(4, 1, 2, 3), LauncherLandscapeAppMotion.uprightInsets(1, 2, 3, 4, homeRotation = 1).toList())
+        assertEquals(listOf(2, 3, 4, 1), LauncherLandscapeAppMotion.uprightInsets(1, 2, 3, 4, homeRotation = 3).toList())
+    }
 }

@@ -288,6 +288,8 @@ internal object LauncherLandscapeLayout {
         return listOfNotNull(window, rotation()).firstOrNull { it == 1 || it == 3 } ?: 1
     }
 
+    fun launcherContext(): Context? = launcherRef?.get()
+
     /** 화면 전체의 (짧은 변, 긴 변). 런처가 없으면 (0, 0). */
     fun screenSides(): Pair<Int, Int> = launcherRef?.get()?.let(::screen) ?: (0 to 0)
 
