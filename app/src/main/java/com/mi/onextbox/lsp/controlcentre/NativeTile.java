@@ -20,6 +20,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.WeakHashMap;
@@ -527,6 +528,42 @@ final class NativeTile implements TileSource {
         } catch (ReflectiveOperationException | RuntimeException unavailable) {
             Log.d(ControlCentreModule.TAG, "Unable to refresh compact tile material", unavailable);
         }
+    }
+
+    /** One line of the stock 2x1 text: its size, line height and font. */
+    record CaptionStyle(float size, int lineHeight, android.graphics.Typeface font) {}
+
+    /** The stock 2x1 name and status text; {@code left} is where they start in the renderer. */
+    record WideCaptions(int left, CaptionStyle name, CaptionStyle status) {}
+
+    /** Text layout of a stock 2x1 (or 4x1) tile view, or null before its layout and on other views. */
+    WideCaptions wideCaptions(View renderer) {
+        if (!(renderer instanceof android.view.ViewGroup root)
+                || !api.wideLabels.getDeclaringClass().isInstance(renderer) || renderer.getWidth() == 0) return null;
+        try {
+            List<android.widget.TextView> lines = new ArrayList<>();
+            collectSwitchers((View) api.wideLabels.get(renderer), lines);
+            if (lines.size() < 2 || lines.get(0).getWidth() == 0) return null;
+            android.widget.TextView name = lines.get(0);
+            Rect bounds = new Rect();
+            root.offsetDescendantRectToMyCoords(name, bounds);
+            return new WideCaptions(bounds.left + name.getTotalPaddingLeft(), style(name), style(lines.get(1)));
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(ControlCentreModule.TAG, "Unable to read the stock 2x1 text layout", error);
+            return null;
+        }
+    }
+
+    private static void collectSwitchers(View view, List<android.widget.TextView> out) {
+        if (view instanceof android.widget.TextSwitcher switcher) {
+            if (switcher.getCurrentView() instanceof android.widget.TextView text) out.add(text);
+        } else if (view instanceof android.view.ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) collectSwitchers(group.getChildAt(i), out);
+        }
+    }
+
+    private static CaptionStyle style(android.widget.TextView text) {
+        return new CaptionStyle(text.getTextSize(), text.getLineHeight(), text.getPaint().getTypeface());
     }
 
     View resizeBadge(View renderer) {

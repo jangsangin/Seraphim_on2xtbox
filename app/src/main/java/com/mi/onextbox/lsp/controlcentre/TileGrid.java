@@ -5137,11 +5137,52 @@ final class TileGrid extends ViewGroup {
                 drawFolderCaptions(canvas, w, h, left, maxWidth, alpha, status, visible);
                 return;
             }
+            NativeTile.WideCaptions stock = layout.stockSize && !inFolderPanel ? stockCaptions() : null;
+            if (stock != null) {
+                drawStockCaptions(canvas, stock, w, h, tall, baseline, alpha, status, visible);
+                return;
+            }
             drawText(canvas, state.label(), left, baseline, maxWidth, sp(14),
                     alpha | 0xf5f5f5, LABEL_FONT);
             drawText(canvas, status, left, baseline + dp(17), maxWidth, sp(12),
                     (Math.round(255 * visible * .8f) << 24) | 0xe9edf2,
                     Typeface.DEFAULT);
+        }
+
+        /** Text layout of the stock one-row view behind this tile, or null when there is none. */
+        private NativeTile.WideCaptions stockCaptions() {
+            if (!(source instanceof NativeTile tile)) return null;
+            View renderer = renderers[TileLayout.SIZES.indexOf(TileLayout.Span.WIDE)];
+            if (renderer == null) renderer = renderers[TileLayout.SIZES.indexOf(TileLayout.Span.FULL_WIDE)];
+            return tile.wideCaptions(renderer);
+        }
+
+        /**
+         * Name and status in the stock 2x1 size, start and font, centred together on the tile. Towards a two-row
+         * tile ({@code tall} 1, at {@code tallBaseline}) they move to that tile's own text layout.
+         */
+        private void drawStockCaptions(Canvas canvas, NativeTile.WideCaptions stock, float w, float h, float tall,
+                                       float tallBaseline, int alpha, CharSequence status, float visible) {
+            NativeTile.CaptionStyle name = stock.name(), detail = stock.status();
+            float start = Math.min(stock.left(), w * .46f);
+            float left = start + (dp(14) - start) * tall;
+            float maxWidth = w - left - dp(12);
+            float top = (h - name.lineHeight() - (TextUtils.isEmpty(status) ? 0 : detail.lineHeight())) / 2;
+            float first = top + baselineInLine(name);
+            float second = top + name.lineHeight() + baselineInLine(detail);
+            first += (tallBaseline - first) * tall;
+            second += (tallBaseline + dp(17) - second) * tall;
+            drawText(canvas, state.label(), left, first, maxWidth, name.size() + (sp(14) - name.size()) * tall,
+                    alpha | 0xf5f5f5, name.font());
+            drawText(canvas, status, left, second, maxWidth, detail.size() + (sp(12) - detail.size()) * tall,
+                    (Math.round(255 * visible * .8f) << 24) | 0xe9edf2, detail.font());
+        }
+
+        private float baselineInLine(NativeTile.CaptionStyle style) {
+            text.setTextSize(style.size());
+            text.setTypeface(style.font());
+            Paint.FontMetrics metrics = text.getFontMetrics();
+            return (style.lineHeight() - metrics.ascent - metrics.descent) / 2;
         }
 
         /**
