@@ -51,6 +51,11 @@ class LauncherLandscapeAppMotionTest {
         assertEquals(0f to 2772f, right.at(0f, 0f))
         assertEquals(1272f to 0f, right.at(2772f, 1272f))
         assertTrue(LauncherLandscapeAppMotion.turned(left) && LauncherLandscapeAppMotion.turned(right))
+        // The swipe may be told the rotation of the home; what the simulator applies then counts.
+        assertEquals(0, LauncherLandscapeAppMotion.displayRotation(told = 1, applied = 3, home = 1))
+        assertEquals(0, LauncherLandscapeAppMotion.displayRotation(told = 3, applied = 1, home = 3))
+        assertEquals(0, LauncherLandscapeAppMotion.displayRotation(told = 0, applied = 0, home = 1))
+        assertEquals(1, LauncherLandscapeAppMotion.displayRotation(told = 1, applied = 0, home = 1))
         // Apps that are in landscape themselves keep the path 리노 found natural.
         for (home in listOf(1, 3)) for (display in listOf(1, 3))
             assertNull(LauncherLandscapeAppMotion.turnToDisplay(display, home, screen))

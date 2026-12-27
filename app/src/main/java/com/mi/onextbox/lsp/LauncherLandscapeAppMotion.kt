@@ -136,6 +136,14 @@ internal object LauncherLandscapeAppMotion {
         val rotation = orientation.type.declaredMethods.single {
             !Modifier.isStatic(it.modifiers) && it.returnType == Int::class.javaPrimitiveType && it.parameterCount == 0
         }.apply { isAccessible = true }
+        val setRotation = orientation.type.declaredMethods.single {
+            !Modifier.isStatic(it.modifiers) && it.returnType == Boolean::class.javaPrimitiveType &&
+                it.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType))
+        }.apply { isAccessible = true }
+        // Quarter turns between the display and the home, as the simulator itself applies them to its window.
+        val quarters = simulator.declaredMethods.single {
+            !Modifier.isStatic(it.modifiers) && it.returnType == Int::class.javaPrimitiveType && it.parameterCount == 0
+        }.apply { isAccessible = true }
         val fitting = orientation.type.declaredMethods.single {
             !Modifier.isStatic(it.modifiers) && it.returnType == profile && it.parameterCount == 0
         }.apply { isAccessible = true }
@@ -156,31 +164,38 @@ internal object LauncherLandscapeAppMotion {
                 val screen = Resources.getSystem().displayMetrics
                 val wide = LauncherLandscapeLayout.enabled() && wideHome(height, screen.widthPixels, screen.heightPixels)
                 val windows = (handles.get(chain.thisObject) as Array<*>).mapNotNull(inHandle::get)
-                val display = windows.firstOrNull()?.let { rotation.invoke(orientation.get(it)) as Int } ?: 0
-                val turn = if (wide) LauncherLandscapeLayout.homeRotation().let { turnToDisplay(display, it, screen()) } else null
                 windows.forEach(sideways::remove)
-                if (turn != null) {
-                    for (window in windows) if (changed.remove(window) != null) {
-                        uncut.setBoolean(window, false)
-                        setFlag.invoke(orientation.get(window), HOME_ROTATION_ALLOWED, false)
-                    }
-                    val stock = fitting.invoke(orientation.get(windows.first()))
-                    if (!wideHome(height(stock), screen.widthPixels, screen.heightPixels)) {
-                        upright = stock
-                        windows.forEach { sideways[it] = turn }
-                        HookLog.i(TAG, "Portrait app follows the finger in landscape: display $display, " +
-                            "home ${LauncherLandscapeLayout.homeRotation()}, profile height ${height(stock)}")
-                        return@runCatching
-                    }
-                    HookLog.w(TAG, "No portrait profile for a portrait app")
-                }
                 for (window in windows) {
                     // Leave windows alone that never had a landscape home.
                     if (wide) changed[window] = true else if (changed.remove(window) == null) continue
                     uncut.setBoolean(window, wide)
                     setFlag.invoke(orientation.get(window), HOME_ROTATION_ALLOWED, wide)
                 }
-                if (wide) HookLog.i(TAG, "App window follows the finger in landscape: home height $height")
+                val first = windows.firstOrNull()
+                if (!wide || first == null) return@runCatching
+                // The rotation the swipe was told can be the one of the home, so ask the simulator first.
+                val told = rotation.invoke(orientation.get(first)) as Int
+                val applied = quarters.invoke(first) as Int
+                val homeRotation = LauncherLandscapeLayout.homeRotation()
+                val turn = turnToDisplay(displayRotation(told, applied, homeRotation), homeRotation, LauncherLandscapeLayout.screenSides())
+                val seen = "home height $height, home rotation $homeRotation, swipe rotation $told, turned by $applied"
+                if (turn == null) {
+                    HookLog.i(TAG, "App window follows the finger in landscape: $seen")
+                    return@runCatching
+                }
+                for (window in windows) {
+                    changed.remove(window)
+                    uncut.setBoolean(window, false)
+                    setFlag.invoke(orientation.get(window), HOME_ROTATION_ALLOWED, false)
+                    setRotation.invoke(orientation.get(window), 0, 0)
+                    sideways[window] = turn
+                }
+                val stock = fitting.invoke(orientation.get(first))
+                val stockHeight = height(stock)
+                if (wideHome(stockHeight, screen.widthPixels, screen.heightPixels)) {
+                    HookLog.w(TAG, "No portrait profile for a portrait app: $seen, profile height $stockHeight")
+                } else upright = stock
+                HookLog.i(TAG, "Portrait app follows the finger in landscape: $seen, profile height $stockHeight")
             }.onFailure { HookLog.w(TAG, "Swipe keeps the portrait home", it) }
             val replaced = upright
             if (replaced == null) chain.proceed() else chain.proceed(arrayOf(replaced))
@@ -201,7 +216,12 @@ internal object LauncherLandscapeAppMotion {
     internal fun wideHome(height: Int, screenWidth: Int, screenHeight: Int): Boolean =
         height > 0 && height < (screenWidth + screenHeight) / 2
 
-    private fun screen(): Pair<Int, Int> = LauncherLandscapeLayout.screenSides()
+    /**
+     * Rotation of the display under the app. [applied] quarter turns are what the simulator really puts between the
+     * display and the home; when it sees none, the rotation the swipe was [told] counts.
+     */
+    internal fun displayRotation(told: Int, applied: Int, home: Int): Int =
+        if (applied % 2 != 0) (home + applied) % 4 else told
 
     /**
      * 3x3 matrix from a landscape home to a display that is still in portrait, or null when both lie the same way.
