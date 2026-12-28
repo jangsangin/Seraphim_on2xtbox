@@ -459,7 +459,15 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
 
     View dialogAnchor(View stock, String spec) {
         if (!active || !enabled || !root.isShown() || stock.getRootView() != root.getRootView()) return null;
-        return grid.dialogAnchor(spec);
+        // An extra rail panel is drawn in place of the main grid, whose views still count as shown. A tile that is on
+        // both has to open from, and close to, the one the user sees: with the main grid's tile the window shrank to
+        // an empty spot, and that tile stayed blank on the main grid afterwards.
+        View shownPanel = railMounted && scroll.showsPanelView() ? scroll.viewOfPanel(scroll.currentPanel()) : null;
+        View anchor = shownPanel instanceof RailPanel panel ? panel.dialogAnchor(spec)
+                : shownPanel != null ? null : grid.dialogAnchor(spec);
+        catalogLog("Tile detail: " + spec + " anchored to " + (shownPanel instanceof RailPanel ? "the extra panel"
+                : shownPanel != null ? "the media panel" : "the main grid") + (anchor == null ? " (no tile found)" : ""));
+        return anchor;
     }
 
     Object controller() { return controller; }
