@@ -148,20 +148,15 @@ final class RailPanel extends FrameLayout {
     void refresh(Map<String, NativeTile> stock) {
         available = stock;
         List<TileSource> shown = new ArrayList<>();
-        java.util.Set<String> keep = new java.util.HashSet<>(ids);
         for (String id : ids) {
-            List<String> special = specialKeys(id);
-            if (special != null) {
-                // The stock-only cards (media, brightness and volume, My Devices) are views of their own.
-                for (String key : special) {
-                    keep.add(key);
-                    TileSource source = sources.get(key);
-                    if (source == null && mediaFactory != null) {
-                        source = mediaFactory.apply(key);
-                        if (source != null) sources.put(key, source);
-                    }
-                    if (source != null) shown.add(source);
+            if (isCard(id)) {
+                // Media, brightness, volume and My Devices are views of their own.
+                TileSource source = sources.get(id);
+                if (source == null && mediaFactory != null) {
+                    source = mediaFactory.apply(id);
+                    if (source != null) sources.put(id, source);
                 }
+                if (source != null) shown.add(source);
                 continue;
             }
             NativeTile main = stock.get(id);
@@ -174,16 +169,27 @@ final class RailPanel extends FrameLayout {
             }
             shown.add(own);
         }
-        sources.keySet().retainAll(keep);
+        sources.keySet().retainAll(ids);
         grid.submit(shown);
         emptyHint.setVisibility(shown.isEmpty() && !editing ? VISIBLE : GONE);
     }
 
-    /** The source keys of a stock-only card, or null for an ordinary tile. */
-    static List<String> specialKeys(String id) {
-        // Brightness and volume are one card on an extra panel (NativeWidgets.SliderCard), as in the stock catalog.
-        if (SystemControls.MEDIA_SPEC.equals(id) || SystemControls.SLIDER_SPEC.equals(id) || NativePluginTile.DEVICE_SPEC.equals(id)) return List.of(id);
-        return null;
+    /** Whether the tile is a stock-only card (a view of its own) and not a stock quick tile. */
+    static boolean isCard(String id) {
+        return SystemControls.MEDIA_SPEC.equals(id) || SystemControls.SLIDER_IDS.contains(id)
+                || NativePluginTile.DEVICE_SPEC.equals(id);
+    }
+
+    /** The tiles a stock catalog entry stands for: brightness and volume are two, as on the main panel. */
+    static List<String> tileIds(String spec) {
+        return SystemControls.SLIDER_SPEC.equals(spec) ? SystemControls.SLIDER_IDS : List.of(spec);
+    }
+
+    /** The catalog entries this panel already has in full; with one slider missing its entry can still be tapped. */
+    java.util.Set<String> catalogSpecs() {
+        java.util.Set<String> specs = new java.util.HashSet<>(ids);
+        if (ids.containsAll(SystemControls.SLIDER_IDS)) specs.add(SystemControls.SLIDER_SPEC);
+        return specs;
     }
 
     void sync(PanelSettings.Appearance appearance, TileLayout.Span folderSpan, boolean tileNames, boolean locked,
@@ -254,13 +260,11 @@ final class RailPanel extends FrameLayout {
     }
 
     void addTile(String id, Map<String, NativeTile> stock) {
-        if (!ids.contains(id)) ids.add(id);
+        for (String tile : tileIds(id)) if (!ids.contains(tile)) ids.add(tile);
         refresh(stock);
     }
 
     private void remove(String id) {
-        // Either slider removes the brightness and volume card it belongs to.
-        if (id.startsWith(SystemControls.SLIDER_SPEC + "/")) id = SystemControls.SLIDER_SPEC;
         trace("Rail panel: remove " + id + " from " + ids);
         if (!ids.remove(id)) return;
         save.accept(ids());

@@ -582,7 +582,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
             Map<String, NativeTile> stock = railTiles();
             for (RailPanel panel : railPanels) panel.refresh(stock);
         }
-        if (catalogPanel < railPanels.size()) panelSpecs.addAll(railPanels.get(catalogPanel).ids());
+        if (catalogPanel < railPanels.size()) panelSpecs.addAll(railPanels.get(catalogPanel).catalogSpecs());
         catalogLog("Rail catalog: panel " + catalogPanel + " has " + panelSpecs + ", main has " + mainSpecs);
         for (var entry : stockTiles().entrySet()) {
             for (CharSequence label : entry.getValue().catalogLabels()) mainByLabel.putIfAbsent(label.toString(), entry.getKey());
@@ -1085,12 +1085,12 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
                 }
             }
         }
-        if (!ids.contains(spec)) ids.add(spec);
+        for (String id : RailPanel.tileIds(spec)) if (!ids.contains(id)) ids.add(id);
         panels.set(catalogPanel, ids);
         gridPreferences.saveRailPanels(panels);
         if (catalogPanel < railPanels.size()) railPanels.get(catalogPanel).addTile(spec, railTiles());
         catalogLog("Rail catalog: added " + spec + " to extra panel " + catalogPanel
-                + (railTiles().containsKey(spec) || RailPanel.specialKeys(spec) != null ? "" : " (no tile could be made for it)"));
+                + (railTiles().containsKey(spec) || RailPanel.isCard(RailPanel.tileIds(spec).get(0)) ? "" : " (no tile could be made for it)"));
         // The stock catalog's own add is taken over here, and with it the stock feedback: give it back.
         catalogHaptic(root);
         NativeTile added = railTiles().get(spec);
@@ -1636,7 +1636,7 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         // A tile a rail panel picked from the catalog may be in no stock list (an app's own tile): make it by spec.
         for (List<String> ids : gridPreferences.railPanels()) {
             for (String id : ids) {
-                if (tiles.containsKey(id) || RailPanel.specialKeys(id) != null) continue;
+                if (tiles.containsKey(id) || RailPanel.isCard(id)) continue;
                 NativeTile tile = railTilePool.tile(id, main);
                 if (tile != null) tiles.put(id, tile);
             }
@@ -1739,6 +1739,9 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     }
 
     private RailPanel createRailPanel(int index, List<String> ids) {
+        if (GridPreferences.splitSliderCard(railLayout(index))) {
+            catalogLog("Rail catalog: panel " + index + " brightness and volume card split into two tiles");
+        }
         RailPanel panel = new RailPanel(root.getContext(), railLayout(index), ids, saved -> saveRailPanels(),
                 railCards(railLayout(index)),
                 api.resize, this::isLockScreenShowing, this::requestUnlock, api.controller.getClassLoader(), root);
@@ -1754,14 +1757,10 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
         return key -> {
             Context context = other.getContext();
             if (SystemControls.MEDIA_SPEC.equals(key)) return new NativeWidgets.Media(api.widgets, api.tileApi, stub, context);
-            if (SystemControls.SLIDER_SPEC.equals(key)) {
-                // One brightness and volume card, added, moved and removed as a whole.
+            if (SystemControls.SLIDER_IDS.contains(key)) {
+                // Two tiles, as on the main panel, but each can also be taken out of this panel.
                 if (pair[0] == null) pair[0] = NativeWidgets.SliderPair.create(api.widgets, context, model);
-                catalogLog("Rail catalog: brightness and volume as one card");
-                return new NativeWidgets.SliderCard(api.widgets, context, model, pair[0]);
-            }
-            if (key.startsWith(SystemControls.SLIDER_SPEC + "/")) {
-                if (pair[0] == null) pair[0] = NativeWidgets.SliderPair.create(api.widgets, context, model);
+                catalogLog("Rail catalog: " + key + " as a tile of its own");
                 return new NativeWidgets.Slider(api.widgets, context, model, key.endsWith("/brightness"), pair[0])
                         .removableCard();
             }
