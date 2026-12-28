@@ -29,7 +29,7 @@ final class PageRail extends View {
 
     /** What the rail asks of the panel session. */
     interface Host {
-        /** True while fewer than {@link #MAX_EXTRA_PANELS} extra panels exist. */
+        /** True in the edit mode while fewer than {@link #MAX_EXTRA_PANELS} extra panels exist: the rail then shows "+". */
         boolean canAddPanel();
         /** Adds an empty independent panel after the last one; returns its panel index, or -1. */
         int addPanel();

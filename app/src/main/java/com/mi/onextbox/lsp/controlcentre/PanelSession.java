@@ -1594,7 +1594,10 @@ final class PanelSession implements ViewTreeObserver.OnPreDrawListener {
     private final class RailHost implements PageRail.Host {
         @Override public void onScrub(boolean active) { fadeHeader(active); }
 
-        @Override public boolean canAddPanel() { return railPanels.size() < PageRail.MAX_EXTRA_PANELS; }
+        /** Panels are added only in the stock edit mode; the rail shows no "+" outside it. */
+        @Override public boolean canAddPanel() {
+            return stockEditingNow && railPanels.size() < PageRail.MAX_EXTRA_PANELS;
+        }
 
         @Override public int addPanel() {
             if (!active || closed || !canAddPanel()) return -1;
