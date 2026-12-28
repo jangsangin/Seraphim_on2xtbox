@@ -320,20 +320,20 @@ final class NativeWidgets {
                 Class<?> mirror = loader.loadClass(
                         "com.oplus.systemui.statusbar.policy.OplusQsBrightnessSliderMirrorController");
                 Method show = mirror.getMethod("showMirror", View.class);
-                Field container = inheritedField(mirror, "mBrightnessMirror");
+                // While brightness is dragged SystemUI hides the panel, so the home screen shows, and draws a copy of
+                // the slider over it. Our sliders keep the panel on screen instead (리노 12-28).
                 hooks.add(module.hook(show).intercept(chain -> {
-                    if (horizontalSlider(chain.getArg(0))) return null;
-                    float ratio = sliderContourRatio(chain.getArg(0));
-                    Object result = chain.proceed();
-                    if (container.get(chain.getThisObject()) instanceof View root) {
-                        applySliderContour(findSliderLayout(root), ratio, false);
+                    if (!gridSlider(chain.getArg(0))) return chain.proceed();
+                    if (!mirrorSkipLogged) {
+                        mirrorSkipLogged = true;
+                        com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
+                                "Brightness mirror: skipped, the panel stays while brightness is dragged", null);
                     }
-                    return result;
+                    return null;
                 }));
             } catch (ReflectiveOperationException | LinkageError unavailable) {
                 Log.w(ControlCentreModule.TAG, "Brightness mirror adapter unavailable", unavailable);
             }
-            installMirrorPressFix(module, hooks, loader);
             Method draw = optionalMethod(sliderSeekBar.getReturnType(), "onDraw", Canvas.class);
             if (draw != null) {
                 hooks.add(module.hook(draw).intercept(chain -> {
@@ -373,67 +373,6 @@ final class NativeWidgets {
             }
         }
 
-        /**
-         * While brightness is dragged SystemUI hides the panel and shows a copy of the slider (the mirror) over the
-         * slider's place. It takes the press shrink out of that place only when the slider view itself is scaled; our
-         * press scales the tile around it, so the full-size copy landed on the shrunken tile's top left corner, a few
-         * pixels low and to the right (리노 12-28). This moves the copy back to where the slider rests.
-         */
-        private void installMirrorPressFix(ControlCentreModule module, List<HookHandle> hooks, ClassLoader loader) {
-            try {
-                Class<?> mirror = loader.loadClass(
-                        "com.oplus.systemui.statusbar.policy.OplusQsBrightnessSliderMirrorController");
-                Method place = mirror.getDeclaredMethod("setMirrorTranslationAndSize");
-                Method origin = mirror.getMethod("getOriginView");
-                Field container = inheritedField(mirror, "mBrightnessMirror");
-                hooks.add(module.hook(place).intercept(chain -> {
-                    Object result = chain.proceed();
-                    if (container.get(chain.getThisObject()) instanceof View root
-                            && origin.invoke(chain.getThisObject()) instanceof View slider) {
-                        float[] shift = TileGrid.pressShift(slider);
-                        if (shift != null) {
-                            root.setTranslationX(root.getTranslationX() - shift[0]);
-                            root.setTranslationY(root.getTranslationY() - shift[1]);
-                            if (!mirrorShiftLogged) {
-                                mirrorShiftLogged = true;
-                                com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
-                                        "Brightness mirror: took the press shrink out of its place, "
-                                                + Math.round(shift[0]) + "," + Math.round(shift[1]) + " px", null);
-                            }
-                        }
-                    }
-                    return result;
-                }));
-            } catch (ReflectiveOperationException | LinkageError unavailable) {
-                com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.WARN, ControlCentreModule.TAG,
-                        "Brightness mirror: press shrink fix unavailable", unavailable);
-            }
-        }
-
-        private boolean mirrorShiftLogged;
-
-        private static Field inheritedField(Class<?> type, String name) throws NoSuchFieldException {
-            for (Class<?> owner = type; owner != null; owner = owner.getSuperclass()) {
-                try {
-                    return ControlCentreModule.field(owner, name);
-                } catch (NoSuchFieldException absent) {
-                    // The mirror container belongs to a base controller on some builds.
-                }
-            }
-            throw new NoSuchFieldException(name);
-        }
-
-        private View findSliderLayout(View root) {
-            if (sliderSeekBar.getDeclaringClass().isInstance(root)) return root;
-            if (root instanceof ViewGroup group) {
-                for (int i = 0; i < group.getChildCount(); i++) {
-                    View slider = findSliderLayout(group.getChildAt(i));
-                    if (slider != null) return slider;
-                }
-            }
-            return null;
-        }
-
         private static float sliderContourRatio(Object candidate) {
             if (candidate instanceof View slider && slider.getParent() instanceof SliderFrame frame
                     && !frame.horizontal && frame.squircle) {
@@ -468,6 +407,17 @@ final class NativeWidgets {
             } catch (ReflectiveOperationException | RuntimeException unavailable) {
                 Log.d(ControlCentreModule.TAG, "Transient slider contour unavailable", unavailable);
             }
+        }
+
+        private boolean mirrorSkipLogged;
+
+        /** Whether {@code candidate} is, or sits in, a slider of our grid. */
+        private static boolean gridSlider(Object candidate) {
+            if (!(candidate instanceof View slider)) return false;
+            for (android.view.ViewParent parent = slider.getParent(); parent != null; parent = parent.getParent()) {
+                if (parent instanceof SliderFrame) return true;
+            }
+            return false;
         }
 
         private static boolean horizontalSlider(Object candidate) {
