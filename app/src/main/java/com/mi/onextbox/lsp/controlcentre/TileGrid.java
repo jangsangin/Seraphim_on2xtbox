@@ -188,6 +188,24 @@ final class TileGrid extends ViewGroup {
         com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(priority, ControlCentreModule.TAG, message, error);
     }
 
+    /**
+     * How far the press shrink of the grid tile around {@code inner} moves inner's top left corner from its resting
+     * place, as {x, y} px, or null when inner is in no grid tile or its tile is not shrunk.
+     */
+    static float[] pressShift(View inner) {
+        for (android.view.ViewParent parent = inner.getParent(); parent instanceof View view; parent = view.getParent()) {
+            if (!(view instanceof TileView tile)) continue;
+            View scaled = tile.material;
+            float scaleX = scaled.getScaleX(), scaleY = scaled.getScaleY();
+            if (scaleX == 1 && scaleY == 1) return null;
+            android.graphics.Rect corner = new android.graphics.Rect();
+            tile.material.offsetDescendantRectToMyCoords(inner, corner);
+            return new float[]{(scaled.getPivotX() - corner.left) * (1 - scaleX),
+                    (scaled.getPivotY() - corner.top) * (1 - scaleY)};
+        }
+        return null;
+    }
+
     /** A new stock QsTilePressFeedback (a View.OnTouchListener) scaling {@code target}, or null. */
     private View.OnTouchListener stockPress(View target) {
         if (!stockPressTried) {

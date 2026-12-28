@@ -333,6 +333,7 @@ final class NativeWidgets {
             } catch (ReflectiveOperationException | LinkageError unavailable) {
                 Log.w(ControlCentreModule.TAG, "Brightness mirror adapter unavailable", unavailable);
             }
+            installMirrorPressFix(module, hooks, loader);
             Method draw = optionalMethod(sliderSeekBar.getReturnType(), "onDraw", Canvas.class);
             if (draw != null) {
                 hooks.add(module.hook(draw).intercept(chain -> {
@@ -371,6 +372,45 @@ final class NativeWidgets {
                 Log.w(ControlCentreModule.TAG, "Horizontal slider detail adapter unavailable", unavailable);
             }
         }
+
+        /**
+         * While brightness is dragged SystemUI hides the panel and shows a copy of the slider (the mirror) over the
+         * slider's place. It takes the press shrink out of that place only when the slider view itself is scaled; our
+         * press scales the tile around it, so the full-size copy landed on the shrunken tile's top left corner, a few
+         * pixels low and to the right (리노 12-28). This moves the copy back to where the slider rests.
+         */
+        private void installMirrorPressFix(ControlCentreModule module, List<HookHandle> hooks, ClassLoader loader) {
+            try {
+                Class<?> mirror = loader.loadClass(
+                        "com.oplus.systemui.statusbar.policy.OplusQsBrightnessSliderMirrorController");
+                Method place = mirror.getDeclaredMethod("setMirrorTranslationAndSize");
+                Method origin = mirror.getMethod("getOriginView");
+                Field container = inheritedField(mirror, "mBrightnessMirror");
+                hooks.add(module.hook(place).intercept(chain -> {
+                    Object result = chain.proceed();
+                    if (container.get(chain.getThisObject()) instanceof View root
+                            && origin.invoke(chain.getThisObject()) instanceof View slider) {
+                        float[] shift = TileGrid.pressShift(slider);
+                        if (shift != null) {
+                            root.setTranslationX(root.getTranslationX() - shift[0]);
+                            root.setTranslationY(root.getTranslationY() - shift[1]);
+                            if (!mirrorShiftLogged) {
+                                mirrorShiftLogged = true;
+                                com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.INFO, ControlCentreModule.TAG,
+                                        "Brightness mirror: took the press shrink out of its place, "
+                                                + Math.round(shift[0]) + "," + Math.round(shift[1]) + " px", null);
+                            }
+                        }
+                    }
+                    return result;
+                }));
+            } catch (ReflectiveOperationException | LinkageError unavailable) {
+                com.mi.onextbox.lsp.compat.ModernHookRuntime.INSTANCE.log(Log.WARN, ControlCentreModule.TAG,
+                        "Brightness mirror: press shrink fix unavailable", unavailable);
+            }
+        }
+
+        private boolean mirrorShiftLogged;
 
         private static Field inheritedField(Class<?> type, String name) throws NoSuchFieldException {
             for (Class<?> owner = type; owner != null; owner = owner.getSuperclass()) {
