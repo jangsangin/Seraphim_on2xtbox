@@ -17,6 +17,8 @@ import java.util.function.Consumer;
 final class SystemControls {
     static final String MEDIA_SPEC = "innerFake_media";
     static final String SLIDER_SPEC = "innerFake_brightness_volume";
+    /** The stock "brightness and volume" entry is two tiles in the grid, each with its own id. */
+    static final List<String> SLIDER_IDS = List.of(SLIDER_SPEC + "/brightness", SLIDER_SPEC + "/volume");
 
     static class Media implements TileSource {
         private static final List<TileLayout.Span> SIZES = List.of(

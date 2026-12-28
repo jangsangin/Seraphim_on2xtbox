@@ -82,7 +82,9 @@ final class GridPreferences {
                 List<String> ids = new ArrayList<>();
                 for (int j = 0; specs != null && j < specs.length(); j++) {
                     String id = specs.optString(j);
-                    if (!id.isEmpty() && !ids.contains(id)) ids.add(id);
+                    if (id.isEmpty()) continue;
+                    // A list saved while brightness and volume were one card opens as the two tiles.
+                    for (String tile : RailPanel.tileIds(id)) if (!ids.contains(tile)) ids.add(tile);
                 }
                 result.add(ids);
             }
@@ -90,6 +92,39 @@ final class GridPreferences {
             // A damaged list starts the rail without extra panels.
         }
         return result;
+    }
+
+    /**
+     * Puts the brightness and volume tiles where a panel had them as one 2x2 card: side by side in its place.
+     * Returns whether there was such a card; its own entry is gone afterwards, so this happens once.
+     */
+    static boolean splitSliderCard(SharedPreferences preferences) {
+        try {
+            JSONObject saved = new JSONObject(preferences.getString("layout", "{}"));
+            JSONObject positions = saved.optJSONObject("positions"), sizes = saved.optJSONObject("sizes");
+            JSONArray card = positions == null ? null : positions.optJSONArray(SystemControls.SLIDER_SPEC);
+            if (card == null) return false;
+            if (sizes == null) saved.put("sizes", sizes = new JSONObject());
+            JSONArray manual = saved.optJSONArray("manuallyPlaced");
+            Set<String> placed = new HashSet<>();
+            for (int i = 0; manual != null && i < manual.length(); i++) placed.add(manual.getString(i));
+            boolean cardPlaced = placed.remove(SystemControls.SLIDER_SPEC);
+            for (int i = 0; i < SystemControls.SLIDER_IDS.size(); i++) {
+                String id = SystemControls.SLIDER_IDS.get(i);
+                positions.put(id, new JSONArray().put(card.optInt(0) + i).put(card.optInt(1)));
+                sizes.put(id, new JSONArray().put(TileLayout.Span.TALL.columns()).put(TileLayout.Span.TALL.rows()));
+                if (cardPlaced) placed.add(id);
+                else placed.remove(id);
+            }
+            positions.remove(SystemControls.SLIDER_SPEC);
+            sizes.remove(SystemControls.SLIDER_SPEC);
+            saved.put("manuallyPlaced", new JSONArray(placed));
+            preferences.edit().putString("layout", saved.toString()).apply();
+            return true;
+        } catch (JSONException damaged) {
+            // The tiles then take the first free places.
+            return false;
+        }
     }
 
     void saveRailPanels(List<List<String>> panels) {
