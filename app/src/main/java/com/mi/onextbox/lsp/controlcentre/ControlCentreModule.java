@@ -143,6 +143,7 @@ public final class ControlCentreModule {
             log(Log.INFO, TAG, api.shadeTheme != null ? "Control centre theme ready"
                     : "Control centre theme unavailable on this firmware");
             installTileDialogAnchors(loader, hooks);
+            keepSwitchOnOpen(loader, hooks);
             stage = "registering page gesture hooks";
             installGridPaging(loader, hooks);
             stage = "registering editor and panel lifecycle hooks";
@@ -258,6 +259,30 @@ public final class ControlCentreModule {
             }));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             log(Log.DEBUG, TAG, "Native detail animation anchor is unavailable", unavailable);
+        }
+    }
+
+    /**
+     * Stock turns an off tile on as soon as its detail window opens (Wi-Fi and Bluetooth ask for it through
+     * turnOnSwitchWhenAttach). 리노 wants a long press to open the window only, so the switch keeps its state.
+     */
+    private void keepSwitchOnOpen(ClassLoader loader, List<HookHandle> hooks) {
+        String detail = "com.oplus.systemui.qs.detail.";
+        try {
+            Method turnOn = loader.loadClass(detail + "viewmodel.QSDetailHeaderViewModel")
+                    .getMethod("turnOnSwitchWhenAttach");
+            hooks.add(hook(turnOn).intercept(chain -> {
+                if (!Boolean.TRUE.equals(chain.proceed())) return false;
+                log(Log.INFO, TAG, "Tile detail: opened without switching the tile on");
+                return false;
+            }));
+            // The only caller is compiled ahead of time and may carry the short method inside it.
+            for (Method caller : loader.loadClass(detail + "binder.QSDetailHeaderBinder$collectSwitchState$5")
+                    .getDeclaredMethods()) {
+                if (caller.getName().equals("emit")) ModernHookRuntime.INSTANCE.requireModule().deoptimize(caller);
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            log(Log.WARN, TAG, "Tile detail: the stock switch-on at opening could not be stopped", unavailable);
         }
     }
 
