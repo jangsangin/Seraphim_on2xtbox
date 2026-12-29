@@ -22,8 +22,8 @@ import com.mi.onextbox.lsp.LauncherHyperMotionSettings as Settings
 /**
  * Shows a widget stack as a fanned pile of cards while it is swiped.
  *
- * The stock stack is a vertical list clipped to one card. Scrolling, snapping and touch stay stock; right before
- * each frame is drawn the cards are only moved, tilted, scaled and blurred.
+ * The stock stack is a vertical list clipped to one card. Scrolling, snapping and touch stay stock. Right before each
+ * frame is drawn, the scroll position is read and every card is placed where it belongs while the pile is shuffled.
  */
 internal object LauncherHyperStackMotion {
     private const val TAG = "LauncherHyperStack"
@@ -31,9 +31,10 @@ internal object LauncherHyperStackMotion {
     /** The stock plate fades out after three seconds; keep ours hidden longer. */
     private const val PLATE_MS = 4500L
     private const val CLIP_LEVELS = 4
+    private const val BLEND_MS = 140f
 
     private class Targets(val group: Class<*>, val list: Class<*>, val scrollState: Method, val editing: Method,
-        val plate: Method?, val info: Field?)
+        val plate: Method?, val info: Field?, val position: Method, val adapter: Method, val count: Method)
 
     /** Main thread only. */
     private val decks = WeakHashMap<View, Deck>()
@@ -46,7 +47,10 @@ internal object LauncherHyperStackMotion {
             scrollState = list.getMethod("getScrollState"),
             editing = group.getDeclaredMethod("getIsStackEditViewOpen"),
             plate = runCatching { list.getMethod("getBlurBackground") }.getOrNull(),
-            info = runCatching { group.getDeclaredField("mInfo").apply { isAccessible = true } }.getOrNull())
+            info = runCatching { group.getDeclaredField("mInfo").apply { isAccessible = true } }.getOrNull(),
+            position = list.getMethod("getChildAdapterPosition", View::class.java),
+            adapter = list.getMethod("getAdapter"),
+            count = list.getMethod("getAdapter").returnType.getMethod("getItemCount"))
         val hide = loader.loadClass("com.android.launcher3.stack.utils.StackCacheManager\$Companion").declaredMethods.single {
             val params = it.parameterTypes
             it.name == "hideOtherItemView" && Modifier.isStatic(it.modifiers) && params.size == 5 &&
@@ -71,8 +75,8 @@ internal object LauncherHyperStackMotion {
                 // Right after a swipe the pile is still open. The deck hides these cards once it has closed.
                 val deck = decks[card.parent as? View]
                 if (deck?.active == true && neighbor(index, current, count)) null else chain.proceed()
-            } else if (index == (current + 2) % count && Settings.active(Settings.STACK)) {
-                // Stock only shows the direct neighbours. The pile has a third card.
+            } else if ((index == (current + 2) % count || index == (current - 2).mod(count)) && Settings.active(Settings.STACK)) {
+                // Stock only shows the direct neighbours. The pile has a third card, in either direction.
                 card.visibility = View.VISIBLE
                 null
             } else chain.proceed()
@@ -90,7 +94,7 @@ internal object LauncherHyperStackMotion {
     }
 
     private fun neighbor(index: Int, current: Int, count: Int) =
-        index == (current + 1) % count || index == (current + 2) % count || index == (current - 1 + count) % count
+        listOf(1, 2, -1, -2).any { index == (current + it).mod(count) }
 
     private fun attach(list: ViewGroup, targets: Targets) {
         if (list in decks || !list.isAttachedToWindow) return
@@ -101,6 +105,7 @@ internal object LauncherHyperStackMotion {
     private class Deck(private val list: ViewGroup, private val group: ViewGroup, private val targets: Targets) :
         ViewTreeObserver.OnPreDrawListener {
         private val density = list.resources.displayMetrics.density
+        private val screenHeight get() = list.resources.displayMetrics.heightPixels
         private val spring = Profile.Spring(.85, 2 * PI / sqrt(450.0))
         /** Every card we changed, with its blur radius in half pixels. */
         private val touched = WeakHashMap<View, Int>()
@@ -116,6 +121,11 @@ internal object LauncherHyperStackMotion {
         private var lastFrame = 0L
         private var idleSince = 0L
         private var layout = Profile.stackLayout(0, 0)
+        private val shuffle = Profile.Shuffle()
+        /** Poses of the last frame by card, to pass smoothly into a pile that is shuffled the other way. */
+        private val poses = mutableMapOf<Int, Profile.Pose>()
+        private var blendFrom = emptyMap<Int, Profile.Pose>()
+        private var blendStart = 0L
 
         // Restored when the pile closes.
         private var clipOutline = false
@@ -175,7 +185,7 @@ internal object LauncherHyperStackMotion {
                 speed = 0f
                 if (target == 0f) return finish(hideOthers = true)
             } else list.postInvalidateOnAnimation()
-            apply()
+            apply(now)
         }
 
         private fun begin(now: Long) {
@@ -185,6 +195,9 @@ internal object LauncherHyperStackMotion {
             lastFrame = now
             idleSince = 0L
             layout = readLayout()
+            poses.clear()
+            blendFrom = emptyMap()
+            shuffle.reset(nearest()?.first ?: 0)
             clipOutline = list.clipToOutline
             clipPadding = list.clipToPadding
             groupZ = group.translationZ
@@ -215,25 +228,57 @@ internal object LauncherHyperStackMotion {
             return if (best > 0f) best else list.height.coerceAtLeast(1).toFloat()
         }
 
-        private fun apply() {
+        /** Adapter position of the card closest to its resting place, and how far it is away. */
+        private fun nearest(): Pair<Int, Float>? {
+            var card = -1
+            var offset = Float.MAX_VALUE
+            for (index in 0 until list.childCount) {
+                val view = list.getChildAt(index)
+                val distance = (view.top - list.paddingTop).toFloat()
+                if (abs(distance) >= abs(offset)) continue
+                val position = targets.position.invoke(list, view) as Int
+                if (position >= 0) { card = position; offset = distance }
+            }
+            return if (card < 0) null else card to offset
+        }
+
+        private fun apply(now: Long) {
+            val count = targets.adapter.invoke(list)?.let { targets.count.invoke(it) as Int } ?: return
+            val (card, distance) = nearest() ?: return
+            if (count <= 0) return
             val step = step()
-            val amount = Settings.value(Settings.stackAmount) / 100f
+            val direction = shuffle.direction
+            shuffle.follow(card - distance / step, count)
+            if (shuffle.direction != direction && poses.isNotEmpty()) {
+                // Another card now lies behind the front one. Do not let the pile jump.
+                blendFrom = poses.toMap()
+                blendStart = now
+            }
+            val blend = ((now - blendStart) / BLEND_MS).coerceIn(0f, 1f)
+            if (blend >= 1f) blendFrom = emptyMap() else list.postInvalidateOnAnimation()
+            val size = Profile.StackSize(group.width / density, step / density, screenHeight / density,
+                Settings.value(Settings.stackAmount) / 100f)
             val blur = Settings.active(Settings.STACK_BLUR)
             for (index in 0 until list.childCount) {
-                val card = list.getChildAt(index)
-                val offset = (card.top - list.paddingTop).toFloat()
-                val depth = (offset / step).let { if (abs(it) < .002f) 0f else it }
-                val pose = Profile.stackPose(layout, depth, spread, amount)
-                card.translationX = pose.x * density
-                // Cards behind leave their place in the list and sit behind the front card.
-                card.translationY = if (depth > 0f) pose.y * density - offset else 0f
-                card.rotation = pose.tilt
-                card.scaleX = pose.scale
-                card.scaleY = pose.scale
-                card.alpha = pose.alpha
+                val view = list.getChildAt(index)
+                val position = targets.position.invoke(list, view) as Int
+                // The list can hold an emptied box for a card which it shows elsewhere.
+                val empty = position < 0 || (view as? ViewGroup)?.childCount == 0
+                val placed = if (empty) Profile.PlacedPose(Profile.Pose(alpha = 0f), count)
+                    else Profile.stackPose(layout, size, shuffle, position, count, spread)
+                val pose = blendFrom[position]?.takeUnless { empty }?.toward(placed.pose, blend) ?: placed.pose
+                if (!empty) poses[position] = pose
+                touched.putIfAbsent(view, 0)
+                view.translationX = pose.x * density
+                // Every card leaves its place in the list; the pile stays where the front card rests.
+                view.translationY = pose.y * density - (view.top - list.paddingTop)
+                view.rotation = pose.tilt
+                view.scaleX = pose.scale
+                view.scaleY = pose.scale
+                view.alpha = pose.alpha
                 // Only sets the drawing order; far too small for a shadow.
-                card.translationZ = (4f - depth).coerceAtLeast(0f) * .01f
-                blur(card, if (blur && pose.alpha > 0f) pose.blur else 0f)
+                view.translationZ = (count + 1 - placed.rank) * .01f
+                blur(view, if (blur && pose.alpha > 0f) pose.blur else 0f)
             }
         }
 

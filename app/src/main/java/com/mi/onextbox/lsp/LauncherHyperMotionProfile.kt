@@ -2,10 +2,12 @@ package com.mi.onextbox.lsp
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tan
 
 /**
  * Numbers and formulas ported from OpenMiuiHome (https://github.com/NEORUAA/OpenMiuiHome),
@@ -95,7 +97,16 @@ internal object LauncherHyperMotionProfile {
 
     /** One card of the widget stack. Offsets are in dp, tilt in degrees. */
     data class Pose(val x: Float = 0f, val y: Float = 0f, val tilt: Float = 0f, val scale: Float = 1f,
-        val blur: Float = 0f, val alpha: Float = 1f)
+        val blur: Float = 0f, val alpha: Float = 1f) {
+        fun toward(end: Pose, t: Float) = Pose(mix(x, end.x, t), mix(y, end.y, t), mix(tilt, end.tilt, t),
+            mix(scale, end.scale, t), mix(blur, end.blur, t), mix(alpha, end.alpha, t))
+    }
+
+    /** Sizes in dp. [amount] is the strength of tilt and distance, 1 = original. */
+    data class StackSize(val width: Float, val height: Float, val screenHeight: Float, val amount: Float = 1f)
+
+    /** A card, and its place in the pile for the drawing order (0 = front). */
+    data class PlacedPose(val pose: Pose, val rank: Int)
 
     /** Second and third card for each widget size. */
     private val front = Pose()
@@ -118,35 +129,93 @@ internal object LauncherHyperMotionProfile {
         else -> otherSize
     }
 
+    /** Follows the stock scroll position and tells which card lies in front. */
+    class Shuffle {
+        var front = 0
+            private set
+        /** How far the front card has been swiped: 0 = resting, 1 = next card, -1 = previous card. */
+        var shift = 0f
+            private set
+        /** 1 = the next card lies right behind the front card, -1 = the previous one does. */
+        var direction = 1
+            private set
+
+        fun reset(card: Int) { front = card; shift = 0f }
+
+        /** @param position stock scroll position in cards; it wraps around at [count] */
+        fun follow(position: Float, count: Int) {
+            var step = (position - front - shift) % count
+            if (step > count / 2f) step -= count
+            if (step < -count / 2f) step += count
+            shift += step
+            while (abs(shift) >= 1f) {
+                direction = if (shift > 0f) 1 else -1
+                front = (front + direction).mod(count)
+                shift -= direction
+            }
+            if (abs(shift) < .002f) shift = 0f
+            if (shift != 0f) direction = if (shift > 0f) 1 else -1
+        }
+    }
+
     /**
-     * @param depth 0 = front card, 1 = the card right behind it, negative = being pushed away
-     * @param spread 0 = collapsed (cards behind are hidden), 1 = fanned out
-     * @param amount strength of tilt and distance, 1 = original
+     * The pile while it is shuffled. First the front card and the one behind it move apart, then they trade places:
+     * the card from behind comes down to the front and the old front card goes to the back of the pile.
      */
-    fun stackPose(layout: List<Pose>, depth: Float, spread: Float, amount: Float): Pose {
-        // A card that is swiped away fades out once it is half way.
-        if (depth <= 0f) return Pose(alpha = 1f - smooth(.45f, .95f, -depth))
-        val index = if (depth <= 1f) 0 else 1
-        val from = layout[index]
-        val to = layout[index + 1]
-        val t = (depth - index).coerceAtMost(1f)
+    fun stackPose(layout: List<Pose>, size: StackSize, state: Shuffle, card: Int, count: Int, spread: Float): PlacedPose {
+        val before = ((card - state.front) * state.direction).mod(count)
+        val progress = abs(state.shift)
+        val apart = -state.direction * size.height * .9f
         val shown = spread.coerceIn(0f, 1f)
-        var alpha = mix(from.alpha, to.alpha, t) * mix(1f, shown, depth.coerceAtMost(1f))
-        if (depth > 2f) alpha *= (3f - depth).coerceAtLeast(0f)
+        fun visible(pose: Pose, rank: Int) = if (rank == 0) pose else pose.copy(alpha = pose.alpha * shown)
+        if (progress <= LIFT) {
+            val pose = restingPose(layout, size, before, apart * progress / LIFT, spread)
+            return PlacedPose(visible(pose, before), before)
+        }
+        val trade = (progress - LIFT) / (1f - LIFT)
+        val after = (before - 1).mod(count)
+        val offset = apart * (1f - trade)
+        val pose = visible(restingPose(layout, size, before, offset, spread), before)
+            .toward(visible(restingPose(layout, size, after, offset, spread), after), trade)
+        return PlacedPose(pose, after)
+    }
+
+    /** Part of a swipe in which the two cards move apart. */
+    private const val LIFT = .45f
+
+    /** @param offset how far the front card is pulled, negative = up */
+    private fun restingPose(layout: List<Pose>, size: StackSize, rank: Int, offset: Float, spread: Float): Pose {
+        if (rank > 2) return Pose(scale = .82f, alpha = 0f)
+        val pull = friction(offset, size.screenHeight)
+        if (rank == 0) {
+            // Up, the front card follows. Down, it only gives way a little while the card behind is drawn out.
+            val upward = (.5f - offset / 10f).coerceIn(0f, 1f)
+            return Pose(y = pull * (.2f + .8f * upward) + 0f) // + 0f turns -0 into 0
+        }
+        val style = layout[rank]
+        val drawn = when {
+            rank == 1 && pull > 0f -> -pull * .8f
+            rank == 1 -> pull * .1f
+            else -> pull * .01f
+        }
+        val arm = minOf(size.width, size.height).coerceAtLeast(1f)
+        val progress = (abs(pull) / size.height.coerceAtLeast(1f)).coerceAtMost(1.2f)
+        val tilt = Math.toDegrees(atan2(arm * tan(Math.toRadians(style.tilt.toDouble())), arm * (1.0 - .095 * progress))).toFloat()
         return Pose(
-            x = mix(from.x, to.x, t) * spread * amount,
-            y = mix(from.y, to.y, t) * spread * amount,
-            tilt = mix(from.tilt, to.tilt, t) * spread * amount,
-            scale = 1f - (1f - mix(from.scale, to.scale, t)) * spread,
-            blur = mix(from.blur, to.blur, t) * shown,
-            alpha = alpha,
+            x = style.x * spread * size.amount,
+            y = style.y * spread * size.amount + drawn,
+            tilt = tilt * spread * size.amount,
+            scale = 1f - (1f - style.scale) * spread,
+            blur = (style.blur - abs(pull) / if (rank == 1) 2000f else 1000f).coerceAtLeast(0f) * spread.coerceIn(0f, 1f),
+            alpha = style.alpha,
         )
     }
 
-    private fun mix(from: Float, to: Float, t: Float) = from + (to - from) * t
-
-    private fun smooth(from: Float, to: Float, value: Float): Float {
-        val t = ((value - from) / (to - from)).coerceIn(0f, 1f)
-        return t * t * (3f - 2f * t)
+    private fun friction(distance: Float, extent: Float): Float {
+        val limit = extent.coerceAtLeast(1f)
+        val part = (distance / limit).coerceIn(-1f, 1f)
+        return limit * part * (1f - abs(part) + part * part / 3f)
     }
+
+    private fun mix(from: Float, to: Float, t: Float) = from + (to - from) * t
 }
