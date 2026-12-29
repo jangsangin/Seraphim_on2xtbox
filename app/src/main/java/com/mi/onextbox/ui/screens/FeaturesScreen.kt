@@ -130,6 +130,7 @@ enum class FeaturePageMode(val isNestedPage: Boolean = false) {
     DesktopHiddenApps(true),
     DesktopPages(true),
     DesktopIosMotion(true),
+    DesktopHyperMotion(true),
     SystemUi,
     SystemUiNative(true),
     SystemUiBackGesture(true),
@@ -576,6 +577,7 @@ internal fun featurePageTitleRes(mode: FeaturePageMode): Int = when (mode) {
     FeaturePageMode.DesktopHiddenApps -> R.string.hide_recent_apps_title
     FeaturePageMode.DesktopPages -> R.string.desktop_category_pages
     FeaturePageMode.DesktopIosMotion -> R.string.launcher_ios_motion_title
+    FeaturePageMode.DesktopHyperMotion -> R.string.launcher_hyper_motion_title
     FeaturePageMode.SystemUi -> R.string.section_lsp
     FeaturePageMode.SystemUiNative -> R.string.feature_group_native
     FeaturePageMode.SystemUiBackGesture -> R.string.back_gesture_title
@@ -678,7 +680,8 @@ internal fun featureRestartPackages(mode: FeaturePageMode): List<String> = when 
     FeaturePageMode.DesktopRecent,
     FeaturePageMode.DesktopHiddenApps,
     FeaturePageMode.DesktopPages,
-    FeaturePageMode.DesktopIosMotion -> listOf(
+    FeaturePageMode.DesktopIosMotion,
+    FeaturePageMode.DesktopHyperMotion -> listOf(
         "com.android.launcher",
     )
     // All-apps number badges also hook the notification manager, which must restart to pick them up.
@@ -1671,6 +1674,7 @@ private fun FeatureSubPage(
             onOpenSubPage = onOpenSubPage,
         )
         FeaturePageMode.DesktopIosMotion -> LauncherIosMotionPage()
+        FeaturePageMode.DesktopHyperMotion -> LauncherHyperMotionPage()
         FeaturePageMode.NotificationRemoval -> NotificationRemovalPage()
         FeaturePageMode.SystemUi -> SystemUiCategoriesPage(onOpenSubPage)
         FeaturePageMode.SystemUiIconOrder -> StatusBarIconOrderPage()

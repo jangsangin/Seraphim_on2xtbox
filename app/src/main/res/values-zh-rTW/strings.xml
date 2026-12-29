@@ -2065,6 +2065,22 @@
     <string name="launcher_ios_bounce_strength">回彈力道</string>
     <string name="launcher_ios_timing_group">播放倍率</string>
     <string name="launcher_ios_slow_motion">轉場時長倍率</string>
+    <string name="launcher_hyper_motion_title">HyperOS 風格動效</string>
+    <string name="launcher_hyper_motion_enable">啟用 HyperOS 風格動效</string>
+    <string name="launcher_hyper_motion_summary">將小工具堆疊外觀、桌面景深和應用程式視窗動效改為 HyperOS 風格</string>
+    <string name="launcher_hyper_stack_group">小工具堆疊</string>
+    <string name="launcher_hyper_stack">層疊卡片</string>
+    <string name="launcher_hyper_stack_summary">滑動堆疊小工具時，後方卡片會傾斜展開</string>
+    <string name="launcher_hyper_stack_blur">模糊後方卡片</string>
+    <string name="launcher_hyper_stack_blur_summary">滑動不順時請關閉</string>
+    <string name="launcher_hyper_stack_amount">層疊強度</string>
+    <string name="launcher_hyper_app_group">開啟與關閉應用程式</string>
+    <string name="launcher_hyper_depth">桌面景深</string>
+    <string name="launcher_hyper_depth_summary">開啟應用程式時桌面會縮小並變模糊</string>
+    <string name="launcher_hyper_depth_scale">應用程式後方的桌面大小</string>
+    <string name="launcher_hyper_window">視窗彈簧</string>
+    <string name="launcher_hyper_window_summary">變更應用程式視窗從圖示展開和返回圖示的動效。啟用 iOS 風格應用程式轉場時不會生效</string>
+    <string name="launcher_hyper_speed">速度</string>
 
 
     <string name="device_missing_data">裝置 / 韌體未提供</string>

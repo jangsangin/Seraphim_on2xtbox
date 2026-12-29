@@ -2152,6 +2152,22 @@
     <string name="launcher_ios_bounce_strength">回弹力度</string>
     <string name="launcher_ios_timing_group">播放倍率</string>
     <string name="launcher_ios_slow_motion">转场时长倍率</string>
+    <string name="launcher_hyper_motion_title">HyperOS 风格动效</string>
+    <string name="launcher_hyper_motion_enable">启用 HyperOS 风格动效</string>
+    <string name="launcher_hyper_motion_summary">将小组件叠放外观、桌面景深和应用窗口动效改为 HyperOS 风格</string>
+    <string name="launcher_hyper_stack_group">小组件叠放</string>
+    <string name="launcher_hyper_stack">层叠卡片</string>
+    <string name="launcher_hyper_stack_summary">滑动叠放小组件时，后方卡片会倾斜展开</string>
+    <string name="launcher_hyper_stack_blur">模糊后方卡片</string>
+    <string name="launcher_hyper_stack_blur_summary">滑动卡顿时请关闭</string>
+    <string name="launcher_hyper_stack_amount">层叠强度</string>
+    <string name="launcher_hyper_app_group">打开与关闭应用</string>
+    <string name="launcher_hyper_depth">桌面景深</string>
+    <string name="launcher_hyper_depth_summary">打开应用时桌面会缩小并变模糊</string>
+    <string name="launcher_hyper_depth_scale">应用后方的桌面大小</string>
+    <string name="launcher_hyper_window">窗口弹簧</string>
+    <string name="launcher_hyper_window_summary">更改应用窗口从图标展开和返回图标的动效。启用 iOS 风格应用转场时不生效</string>
+    <string name="launcher_hyper_speed">速度</string>
 
 
     <string name="device_missing_data">设备 / 固件未提供</string>

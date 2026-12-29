@@ -99,6 +99,7 @@ internal class EnabledFeatureActions {
         SharedFeatureDefinitions.galleryAiRetouch.action(),
         *com.mi.onextbox.lsp.SystemCustomizationSettings.Feature.entries.map { systemCustomizationDefinition(it).action() }.toTypedArray(),
         AdditionalFeatureDefinitions.launcherIosMotion.action(),
+        AdditionalFeatureDefinitions.launcherHyperMotion.action(),
         AdditionalFeatureDefinitions.keyboardMaterial.action(),
         AdditionalFeatureDefinitions.keyboardBottomLift.action(),
         AdditionalFeatureDefinitions.keyboardHideDismiss.action(),

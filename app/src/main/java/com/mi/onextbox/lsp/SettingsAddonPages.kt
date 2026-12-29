@@ -36,6 +36,7 @@ import com.mi.onextbox.ui.screens.shadeThemeLabel
 import com.mi.onextbox.ui.screens.railIconLabel
 import com.mi.onextbox.ui.screens.systemCustomizationDefinition
 import com.mi.onextbox.lsp.SystemCustomizationSettings as Custom
+import com.mi.onextbox.lsp.LauncherHyperMotionSettings as HyperMotion
 import com.mi.onextbox.lsp.LauncherIosMotionSettings as Motion
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -116,6 +117,7 @@ internal object SettingsAddonPages {
     private const val POWER = "power."
     private const val CUSTOM_NUMBER = "custom."
     private const val IOS = "iosmotion."
+    private const val HYPER = "hypermotion."
     private const val KP = "kp."
     private const val LFEAT = "lfeat."
     private const val APPEARANCE = "appearance."
@@ -1612,6 +1614,7 @@ internal object SettingsAddonPages {
             FeaturePageMode.Aod -> pageOptions(context, mode) + aodBrightness(context)
             FeaturePageMode.SystemUiBackGesture -> backGesture(context)
             FeaturePageMode.DesktopIosMotion -> iosMotion(context)
+            FeaturePageMode.DesktopHyperMotion -> hyperMotion(context)
             FeaturePageMode.Keyboard -> pageOptions(context, mode) +
                 if (true)
                     keyboardPictorial(context, KeyboardPictorialSettings.keyboard) else emptyList()
@@ -1947,6 +1950,31 @@ internal object SettingsAddonPages {
             switch(Motion.BOUNCE, R.string.launcher_ios_bounce, R.string.launcher_ios_bounce_summary))
         if (enabled && state.enabled(Motion.BOUNCE)) rows += slider(Motion.bounce, R.string.launcher_ios_bounce_strength)
         rows += listOf(SettingsAddonRow.Category(s(R.string.launcher_ios_timing_group)), slider(Motion.slow, R.string.launcher_ios_slow_motion))
+        return rows
+    }
+
+    /** LauncherHyperMotionPage: every switch and slider, shown and enabled under the same conditions. */
+    private fun hyperMotion(context: Context): List<SettingsAddonRow> {
+        val state = HyperMotion.state(context)
+        val enabled = state.enabled(HyperMotion.ENABLED)
+        fun s(id: Int) = context.getString(id)
+        fun switch(key: String, title: Int, summary: Int) = SettingsAddonRow.Switch(HYPER + key, s(title), s(summary),
+            state.enabled(key), key == HyperMotion.ENABLED || enabled)
+        fun slider(number: HyperMotion.Number, title: Int) = SettingsAddonRow.Slider(HYPER + number.key, s(title), "", number.min, number.max,
+            state.value(number), "%", number.default, enabled = enabled)
+        val depth = enabled && state.enabled(HyperMotion.DEPTH)
+        val rows = mutableListOf<SettingsAddonRow>(
+            switch(HyperMotion.ENABLED, R.string.launcher_hyper_motion_enable, R.string.launcher_hyper_motion_summary),
+            SettingsAddonRow.Category(s(R.string.launcher_hyper_stack_group)),
+            switch(HyperMotion.STACK, R.string.launcher_hyper_stack, R.string.launcher_hyper_stack_summary))
+        if (enabled && state.enabled(HyperMotion.STACK)) rows += listOf(
+            switch(HyperMotion.STACK_BLUR, R.string.launcher_hyper_stack_blur, R.string.launcher_hyper_stack_blur_summary),
+            slider(HyperMotion.stackAmount, R.string.launcher_hyper_stack_amount))
+        rows += listOf(SettingsAddonRow.Category(s(R.string.launcher_hyper_app_group)),
+            switch(HyperMotion.DEPTH, R.string.launcher_hyper_depth, R.string.launcher_hyper_depth_summary))
+        if (depth) rows += slider(HyperMotion.depthScale, R.string.launcher_hyper_depth_scale)
+        rows += switch(HyperMotion.WINDOW, R.string.launcher_hyper_window, R.string.launcher_hyper_window_summary)
+        if (depth || (enabled && state.enabled(HyperMotion.WINDOW))) rows += slider(HyperMotion.speed, R.string.launcher_hyper_speed)
         return rows
     }
 
@@ -2409,6 +2437,15 @@ internal object SettingsAddonPages {
                 when (value) {
                     is Boolean -> ok(refresh = true) { Motion.set(context, name, value) }
                     is Int -> Motion.numbers.firstOrNull { it.key == name }?.let { number -> ok { Motion.set(context, number, value) } }
+                        ?: SettingsAddonResult(false)
+                    else -> SettingsAddonResult(false)
+                }
+            }
+            key.startsWith(HYPER) -> {
+                val name = key.removePrefix(HYPER)
+                when (value) {
+                    is Boolean -> ok(refresh = true) { HyperMotion.set(context, name, value) }
+                    is Int -> HyperMotion.numbers.firstOrNull { it.key == name }?.let { number -> ok { HyperMotion.set(context, number, value) } }
                         ?: SettingsAddonResult(false)
                     else -> SettingsAddonResult(false)
                 }
