@@ -1,6 +1,6 @@
 ColorGlass (https://github.com/jangsangin/Op15-c2s), commit 3302334
-Later commits a527e6d (relief) and 67c9936 (gloss) on white fills are left out on purpose. Of d4773c3 only the
-brightening of white fills is taken, with the same strength in the rim as in the middle.
+Later commits a527e6d (relief), d4773c3 (brighter white) and 67c9936 (gloss) on white fills are left out on
+purpose: screenshots of the wanted look match 3302334.
 Licence: GPL-3.0, the same as this repository.
 
 app/src/main/java/dev/glass/soundbar holds its hook engine. Changes made for ONextBox:
