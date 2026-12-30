@@ -18,3 +18,5 @@ app/src/main/java/dev/glass/soundbar holds its hook engine. Changes made for ONe
   shows as a jagged dark line.
 - In SystemUI and the volume panel the glass takes the radius and the superellipse exponent of the stock corner
   (stockCorner in NativeLiquidGlass.kt, cornerAt in MochiGlassShaders.kt). Upstream uses a rounder corner of its own.
+- In the shade, surfaces outside the window are not drawn (skipsOffScreen in NativeSystemUiGlass.kt), and the checks
+  of ColorOS's own material run only before a surface's own blur is drawn (prepareOwnBlur in NativeLiquidGlass.kt).

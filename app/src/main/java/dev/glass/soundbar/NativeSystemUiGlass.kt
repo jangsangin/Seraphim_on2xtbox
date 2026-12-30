@@ -567,6 +567,8 @@ internal object NativeSystemUiGlass {
         }
         return false
     }
+    private const val OFF_SCREEN_MARGIN_DP = 96f
+
     // BlurConfig is a mutable data class: always key by identity.
     private val scrimStates = IdentityHashMap<Any, ScrimState>()
     private val drawingNotification = ThreadLocal<Boolean>()
@@ -608,6 +610,8 @@ internal object NativeSystemUiGlass {
         var lastTy: Float = Float.NaN,
         var lastSx: Float = Float.NaN,
         var lastSy: Float = Float.NaN,
+        /** Went off screen without being drawn, so it has to be drawn again as soon as it comes back. */
+        var skipped: Boolean = false,
     ) : ViewTreeObserver.OnPreDrawListener {
         override fun onPreDraw(): Boolean {
             val host = hostRef.get() ?: return true
@@ -615,7 +619,8 @@ internal object NativeSystemUiGlass {
             if (notificationMap[drawable]?.isHeadsUp == true) NativeLiquidGlass.refreshBannerLabel(drawable, host)
             val behindActive = scrimBackdropReady && scrimBlurAmount > 0.001f
             val frontActive = frontScrimBackdropReady && frontScrimBlurAmount > 0.001f
-            if (!behindActive && !frontActive) return true
+            val active = behindActive || frontActive
+            if (!active && !skipped) return true
             if (!host.isAttachedToWindow || !host.isShown || !NativeLiquidGlass.isAttached(drawable)) return true
             trackerMatrix.reset()
             host.transformMatrixToGlobal(trackerMatrix)
@@ -624,7 +629,13 @@ internal object NativeSystemUiGlass {
             val ty = trackerValues[Matrix.MTRANS_Y]
             val sx = trackerValues[Matrix.MSCALE_X]
             val sy = trackerValues[Matrix.MSCALE_Y]
-            if (tx != lastTx || ty != lastTy || sx != lastSx || sy != lastSy) {
+            if (skipped || tx != lastTx || ty != lastTy || sx != lastSx || sy != lastSy) {
+                // A page that slid out of the window moves along with the visible one. Nobody sees its glass.
+                skipped = active && isOffScreen(host)
+                if (skipped) {
+                    logFirstSkip(host)
+                    return true
+                }
                 lastTx = tx
                 lastTy = ty
                 lastSx = sx
@@ -637,6 +648,50 @@ internal object NativeSystemUiGlass {
     }
 
     private val motionTrackers = WeakHashMap<Drawable, MotionTracker>()
+    private val screenMatrix = Matrix()
+    private val hostArea = android.graphics.RectF()
+    private val windowArea = android.graphics.RectF()
+
+    /**
+     * Whether [host] lies outside its window, with room to spare for a view that moves after the check. The whole
+     * view counts, not one drawable: a grid slider's track and fill must be drawn or skipped together.
+     */
+    private fun isOffScreen(host: View): Boolean {
+        val root = host.rootView ?: return false
+        if (root === host || root.width <= 0 || root.height <= 0) return false
+        screenMatrix.reset()
+        host.transformMatrixToGlobal(screenMatrix)
+        hostArea.set(0f, 0f, host.width.toFloat(), host.height.toFloat())
+        screenMatrix.mapRect(hostArea)
+        screenMatrix.reset()
+        root.transformMatrixToGlobal(screenMatrix)
+        windowArea.set(0f, 0f, root.width.toFloat(), root.height.toFloat())
+        screenMatrix.mapRect(windowArea)
+        val margin = OFF_SCREEN_MARGIN_DP * host.resources.displayMetrics.density
+        return hostArea.right < windowArea.left - margin || hostArea.left > windowArea.right + margin ||
+            hostArea.bottom < windowArea.top - margin || hostArea.top > windowArea.bottom + margin
+    }
+
+    private var skipLogged = false
+
+    private fun logFirstSkip(host: View) {
+        if (skipLogged) return
+        skipLogged = true
+        ModuleDebugLog.i("GlassSoundbar", "Off-screen glass is not drawn: first ${host.width}x${host.height} ${host.javaClass.simpleName}")
+    }
+
+    /**
+     * True when a shade surface needs no drawing because it is off screen. Only for surfaces with a live motion
+     * tracker, which draws them again when they come back.
+     */
+    fun skipsOffScreen(drawable: Drawable, host: View): Boolean {
+        if (!isShadeBackdropShown()) return false
+        val tracker = motionTrackers[drawable] ?: return false
+        if (tracker.hostRef.get() !== host || !tracker.vto.isAlive || !isOffScreen(host)) return false
+        tracker.skipped = true
+        logFirstSkip(host)
+        return true
+    }
 
     private fun ensureMotionTracker(host: View, drawable: Drawable) {
         val existing = motionTrackers[drawable]
@@ -2654,21 +2709,23 @@ internal object NativeSystemUiGlass {
         return AutoBlurEntry(AutoBlurKind.CONTROL_CENTER, WeakReference(host), proxy, config, role)
     }
 
+    /** Asked for every surface in every frame, so the answer is kept for each class. */
+    private val dialogClasses = java.util.Collections.synchronizedMap(WeakHashMap<Class<*>, Boolean>())
+
+    private fun isDialogClass(name: String): Boolean =
+        name.contains("ViewDialog") ||
+            name.contains("QSDetail") ||
+            name.contains("QsDetail") ||
+            name.contains("DetailDialog") ||
+            name.contains("SystemUiDialog") ||
+            name.startsWith("com.oplus.systemui.viewdialog.") ||
+            name.startsWith("com.oplus.systemui.common.dialog.")
+
     internal fun isSecondaryDialogHost(host: View): Boolean {
         var cur: Any? = host
         var depth = 0
         while (cur is View && depth < 8) {
-            val name = cur.javaClass.name
-            if (name.contains("ViewDialog") ||
-                name.contains("QSDetail") ||
-                name.contains("QsDetail") ||
-                name.contains("DetailDialog") ||
-                name.contains("SystemUiDialog") ||
-                name.startsWith("com.oplus.systemui.viewdialog.") ||
-                name.startsWith("com.oplus.systemui.common.dialog.")
-            ) {
-                return true
-            }
+            if (dialogClasses.getOrPut(cur.javaClass) { isDialogClass(cur.javaClass.name) }) return true
             cur = cur.parent
             depth++
         }

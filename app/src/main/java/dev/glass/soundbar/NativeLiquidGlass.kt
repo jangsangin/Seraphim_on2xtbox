@@ -7,6 +7,7 @@ import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import android.os.SystemClock
 import android.view.View
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
@@ -235,7 +236,11 @@ internal object NativeLiquidGlass {
         var opacityScale: Float = 1f,
         var scope: LiquidGlassScope = LiquidGlassScope.VOLUME,
         var opticalParams: GlassOpticalParams = GlassOpticalParams.DEFAULT,
+        /** When the surface's own blur was last checked for materials that ColorOS put back. */
+        var preparedAt: Long = 0L,
     )
+
+    private const val PREPARE_INTERVAL_MS = 250L
 
     private val renderers = WeakHashMap<Drawable, Renderer>()
     private val savedConfigs = IdentityHashMap<Any, SavedConfig>()
@@ -607,18 +612,34 @@ internal object NativeLiquidGlass {
         if (!canvas.isHardwareAccelerated || bounds.width() <= 1 || bounds.height() <= 1) {
             return false
         }
+        val inShade = target.scope == LiquidGlassScope.CONTROL_CENTER || target.scope == LiquidGlassScope.NOTIFICATION
+        // Which part of a slider this is shows only in the order of drawing, so ask before anything is skipped.
+        if (inShade) NativeSystemUiGlass.isGridSliderFill(host, drawable)
+        if (inShade && NativeSystemUiGlass.skipsOffScreen(drawable, host)) return true
+        val checked: SurfaceTarget = target
         val targetProxy = target.proxy
         val targetConfig = target.config
-        if (target.manageConfig && targetConfig != null && targetProxy != null) {
-            savedConfigs[targetConfig]?.let { saved ->
-                if (applyLiquidConfig(saved)) {
-                    runCatching { Reflect.call(targetProxy, "applyBlurConfig") }
+        // ColorOS may have put its own material back. That only shows in the surface's own blur, so a surface that
+        // looks into the shared backdrop does not need the check in every frame that moves.
+        var prepared = false
+        fun prepareOwnBlur() {
+            if (prepared) return
+            prepared = true
+            checked.preparedAt = SystemClock.uptimeMillis()
+            if (checked.manageConfig && targetConfig != null && targetProxy != null) {
+                savedConfigs[targetConfig]?.let { saved ->
+                    if (applyLiquidConfig(saved)) {
+                        runCatching { Reflect.call(targetProxy, "applyBlurConfig") }
+                    }
                 }
             }
+            if (targetProxy != null) {
+                clearProxyPlatformShader(targetProxy)
+            }
         }
-        if (targetProxy != null) {
-            clearProxyPlatformShader(targetProxy)
-        }
+        if (!inShade || !NativeSystemUiGlass.isShadeBackdropShown() ||
+            SystemClock.uptimeMillis() - target.preparedAt >= PREPARE_INTERVAL_MS
+        ) prepareOwnBlur()
         val rawAmount = if (targetProxy != null) readBlurAmount(targetProxy) else host.alpha.coerceIn(0f, 1f)
         if (rawAmount <= 0.001f && target.role == LiquidGlassSurfaceRole.PANEL && target.scope == LiquidGlassScope.VOLUME) return true
         val amount = if (rawAmount <= 0.001f) 1f else rawAmount
@@ -644,13 +665,6 @@ internal object NativeLiquidGlass {
                 else targetConfig?.let { sampleNativeOverlayArgb(it) }?.takeIf { it ushr 24 != 0 }
                 ?: directTint(host, drawable)
         }
-        val rimColorArgb = if (
-            target.scope != LiquidGlassScope.VOLUME &&
-            target.scope != LiquidGlassScope.LOCKSCREEN &&
-            target.scope != LiquidGlassScope.RECENTS && target.scope != LiquidGlassScope.LAUNCHER
-        ) {
-            NativeSystemUiGlass.resolveMediaRimColor(host)
-        } else 0
         if (target.opticalParams.mochiEngine) {
             val night = host.resources.configuration.isNightModeActive
             // ColorOS keeps these labels white in light mode as well, so one material serves both modes.
@@ -661,7 +675,6 @@ internal object NativeLiquidGlass {
             // the glass. This includes the round buttons under the bar.
             val glassNight = night || lightLabels || volume
             val volumeFill = volume && target.role == LiquidGlassSurfaceRole.SLIDER_PROGRESS
-            val inShade = target.scope == LiquidGlassScope.CONTROL_CENTER || target.scope == LiquidGlassScope.NOTIFICATION
             // The volume panel's own tint sliders pass their opacity separately, as part of the tint.
             val veilLevel = if (volume && target.tintEnabled) 1f else MochiLook.veilLevel(
                 target.opticalParams, target.opacityScale,
@@ -698,6 +711,7 @@ internal object NativeLiquidGlass {
                 materialize = target.opticalParams.mochiMaterialize && inShade,
             )
             val drawn = MochiGlassEngine.draw(drawable, canvas, host, bounds, target.scope, surface) { own ->
+                prepareOwnBlur()
                 val previousDrawing = drawing.get()
                 drawing.set(true)
                 try {
@@ -708,6 +722,15 @@ internal object NativeLiquidGlass {
             }
             if (drawn) return true
         }
+        prepareOwnBlur()
+        // Only this engine colours the rim.
+        val rimColorArgb = if (
+            target.scope != LiquidGlassScope.VOLUME &&
+            target.scope != LiquidGlassScope.LOCKSCREEN &&
+            target.scope != LiquidGlassScope.RECENTS && target.scope != LiquidGlassScope.LAUNCHER
+        ) {
+            NativeSystemUiGlass.resolveMediaRimColor(host)
+        } else 0
         return runCatching {
             val night = host.resources.configuration.isNightModeActive
             val node = renderer.node
@@ -1053,8 +1076,8 @@ internal object NativeLiquidGlass {
      */
     internal fun clearPlatformShader(actual: Any): Boolean = runCatching {
         val renderer = Reflect.call(actual, "getBlurDrawable") ?: return@runCatching false
-        runCatching { Reflect.call(renderer, "setGradientStrokeLineParams", null) }
-        runCatching { Reflect.call(renderer, "setInnerShadowParams", null) }
+        runCatching { Reflect.callOrNull(renderer, "setGradientStrokeLineParams", null) }
+        runCatching { Reflect.callOrNull(renderer, "setInnerShadowParams", null) }
         if (Reflect.call(renderer, "getEnableShader") != true) return@runCatching false
         runCatching { Reflect.call(renderer, "setShaderBlendParams", ArrayList<Any>()) }
         Reflect.call(renderer, "setEnableBlurShader", false)
@@ -1151,9 +1174,9 @@ internal object NativeLiquidGlass {
             NativeSystemUiGlass.isNotificationCard(drawable) -> LiquidGlassParams.DEFAULT_CORNER_WEIGHT
             slider -> sliderCornerWeight(host, target.role)?.also { source = "slider" }
             else -> {
-                val path = stockPath(drawable) ?: config?.let { runCatching { Reflect.call(it, "getPathProvider") }.getOrNull() }
+                val path = stockPath(drawable) ?: config?.let { runCatching { Reflect.callOrNull(it, "getPathProvider") }.getOrNull() }
                 val pathRadius = path?.let {
-                    runCatching { (Reflect.call(it, "getCornerRadius", drawable) as? Number)?.toFloat() }.getOrNull()
+                    runCatching { (Reflect.callOrNull(it, "getCornerRadius", drawable) as? Number)?.toFloat() }.getOrNull()
                 }?.takeIf { it > 0f && it.isFinite() }
                 if (pathRadius != null) {
                     source = "path"
@@ -1161,19 +1184,21 @@ internal object NativeLiquidGlass {
                 } else if (target.scope == LiquidGlassScope.CONTROL_CENTER) {
                     own = (LiquidGlassParams.STOCK_CONTROL_CENTER_RADIUS_DP * density).coerceAtMost(capsule)
                 }
-                path?.let { runCatching { (Reflect.call(it, "getCornerWeight", drawable) as? Number)?.toFloat() }.getOrNull() }
+                path?.let { runCatching { (Reflect.callOrNull(it, "getCornerWeight", drawable) as? Number)?.toFloat() }.getOrNull() }
                     ?.takeIf { it > 0f && it.isFinite() }
             }
         }
         val exponent = LiquidGlassParams.stockCornerExponent(weight, own, width, height)
-        val report = "${target.scope} ${target.role} $source weight=$weight exponent=$exponent " +
-            "radius=${own.toInt()} (glass ${radius.toInt()}) ${width.toInt()}x${height.toInt()}"
-        if (reportedCorners.size < 40 && reportedCorners.add(report)) ModuleDebugLog.i("GlassSoundbar", "Stock corner: $report")
+        if (reportedCorners.size < 40) {
+            val report = "${target.scope} ${target.role} $source weight=$weight exponent=$exponent " +
+                "radius=${own.toInt()} (glass ${radius.toInt()}) ${width.toInt()}x${height.toInt()}"
+            if (reportedCorners.add(report)) ModuleDebugLog.i("GlassSoundbar", "Stock corner: $report")
+        }
         return StockCorner(own, exponent)
     }
 
     private fun stockPath(drawable: Drawable): Any? =
-        runCatching { Reflect.call(drawable, "getPathProvider") }.getOrNull()
+        runCatching { Reflect.callOrNull(drawable, "getPathProvider") }.getOrNull()
 
     /** The seek bar draws plain arcs unless its smooth corners are switched on. */
     private fun sliderCornerWeight(host: View, role: LiquidGlassSurfaceRole): Float? = runCatching {

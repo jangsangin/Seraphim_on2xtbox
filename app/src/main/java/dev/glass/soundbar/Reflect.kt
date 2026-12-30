@@ -70,12 +70,23 @@ internal object Reflect {
         return result
     }
     fun call(target: Any, name: String, vararg args: Any?): Any? {
+        val cached = find(target, name, args) ?: error("${target.javaClass.name}.$name missing")
+        return cached.method.invoke(target, *args)
+    }
+
+    /**
+     * Like [call], but a method that this ROM does not have gives null instead of an exception. Filling in a stack
+     * trace for every surface in every frame is slow.
+     */
+    fun callOrNull(target: Any, name: String, vararg args: Any?): Any? =
+        find(target, name, args)?.method?.invoke(target, *args)
+
+    private fun find(target: Any, name: String, args: Array<out Any?>): CachedMethod? {
         val named = methods.computeIfAbsent(target.javaClass) { type ->
             type.methods.groupBy { it.name }.mapValues { (_, overloads) -> overloads.map(::CachedMethod) }
         }[name]
-        val cached = named?.firstOrNull { it.accepts(args) }
-            ?: error("${target.javaClass.name}.$name missing")
+        val cached = named?.firstOrNull { it.accepts(args) } ?: return null
         if (!cached.method.isAccessible) cached.method.isAccessible = true
-        return cached.method.invoke(target, *args)
+        return cached
     }
 }
