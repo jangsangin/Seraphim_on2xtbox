@@ -165,6 +165,7 @@ internal class OosLspModuleEntry(private val module: XposedModule) : XposedModul
         com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("GmsRegionRestrictionHooker.hook") { GmsRegionRestrictionHooker.hook(classLoader = loader) }
         com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("AthenaPolicyHooker.hook") { AthenaPolicyHooker.hook(classLoader = loader) }
         com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("OkGoogleHotwordCompatibilityHooker.hookSystemServer") { OkGoogleHotwordCompatibilityHooker.hookSystemServer(classLoader = loader) }
+        com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("SoundbarModule.install") { dev.glass.soundbar.SoundbarModule.installSystemServer(loader) }
     }
 
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
@@ -252,8 +253,6 @@ internal class OosLspModuleEntry(private val module: XposedModule) : XposedModul
             return
         }
         CouiDividerHooker.hook(packageName, classLoader, target.sourceDir, systemUi = hostProcess == PACKAGE_SYSTEM_UI)
-        runCatching { SoftLightGlassHooker.hook(packageName, processName, classLoader, target.sourceDir) }
-            .onFailure { HookLog.w("ONextBox-SoftLight", "Material hooks unavailable in $packageName", it) }
         if (hostProcess != PACKAGE_SYSTEM_UI) ThemeNightResourcesHook.install(classLoader)
         if (hostProcess != PACKAGE_SYSTEM_UI) {
             com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("InstallerRedirectHooker.hookApp") { InstallerRedirectHooker.hookApp() }
@@ -293,6 +292,7 @@ internal class OosLspModuleEntry(private val module: XposedModule) : XposedModul
                 com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("LauncherNumberBadgeHooker.hookLauncher") { LauncherNumberBadgeHooker.hookLauncher(classLoader) }
                 com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("ExpressCardHooker.hook") { ExpressCardHooker.hook(packageName, classLoader) }
                 com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("SystemUiRedOneHooker.hookLauncherClock") { SystemUiRedOneHooker.hookLauncherClock() }
+                com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("SoundbarModule.install") { dev.glass.soundbar.SoundbarModule.install(packageName, classLoader) }
             }
 
             PACKAGE_OPLUS_AOD -> com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("FrameworkHooker.hook") { FrameworkHooker.hook(packageName, classLoader) }
@@ -405,7 +405,10 @@ internal class OosLspModuleEntry(private val module: XposedModule) : XposedModul
             SecurePaySettings.PACKAGE_NAME -> com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("SecurePayHooker.hook") { SecurePayHooker.hook(classLoader, target.sourceDir) }
             SystemCustomizationSettings.MULTI_APP ->
                 com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("MultiAppRestrictionHooker.app") { MultiAppRestrictionHooker.hookApp(classLoader, target.sourceDir) }
-            GameAssistantSettings.PACKAGE_NAME -> com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("GameAssistantHooker.hook") { GameAssistantHooker.hook(classLoader, target.sourceDir) }
+            GameAssistantSettings.PACKAGE_NAME -> {
+                com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("GameAssistantHooker.hook") { GameAssistantHooker.hook(classLoader, target.sourceDir) }
+                com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("SoundbarModule.install") { dev.glass.soundbar.SoundbarModule.install(packageName, classLoader) }
+            }
 
             SoftwareUpdateSettings.PACKAGE_NAME ->
                 com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("SoftwareUpdateHooker.hook") { SoftwareUpdateHooker.hook(classLoader, target.sourceDir) }
@@ -522,6 +525,7 @@ internal class OosLspModuleEntry(private val module: XposedModule) : XposedModul
                     handle.id?.let { HotReloadHookKey(handle.executable, it) }
                 },
             )
+            RetiredSoftLightGlass.retirePreviousHooks()
             check(attachRuntime() && HookConfigSnapshot.isAvailable) { "Remote preferences are not ready" }
 
             DexTargetCache.beginGeneration()

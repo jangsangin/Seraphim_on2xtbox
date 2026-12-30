@@ -150,7 +150,7 @@ internal class EnabledFeatureActions {
         R.string.block_low_power_auto_super to { context, enabled ->
             com.mi.onextbox.lsp.ModernXposedPreferenceSync.setBooleanAndSync(context, com.mi.onextbox.lsp.LowBatteryAutoSwitch.KEY, enabled)
         },
-        R.string.soft_light_glass_title to { context, enabled -> SoftLightGlassSettings.setEnabled(context, enabled) },
+        R.string.soft_light_glass_title to { context, enabled -> ColorGlassSettings.setEnabled(context, enabled) },
         R.string.settings_title_lock_title to { context, enabled -> com.mi.onextbox.lsp.SettingsAppearanceSettings.setEnabled(
             context, com.mi.onextbox.lsp.SettingsAppearanceSettings.TITLE_LOCK, enabled) },
         R.string.settings_account_size_title to { context, enabled -> com.mi.onextbox.lsp.SettingsAppearanceSettings.setEnabled(

@@ -11,6 +11,7 @@ import com.mi.onextbox.lsp.compat.HookActivationScope
 import com.mi.onextbox.lsp.compat.HotReloadLifecycle
 import com.mi.onextbox.lsp.compat.ModernHookRegistry
 import com.mi.onextbox.lsp.compat.ModernReflect
+import dev.glass.soundbar.PanelSettings
 import java.lang.reflect.Modifier
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -28,8 +29,8 @@ internal object DeviceSpaceInflationPreparation {
     @Volatile private var linkedLoader: ClassLoader? = null
 
     fun install(loader: ClassLoader) {
-        val keys = setOf(SoftLightGlassSettings.ENABLED, SoftLightGlassSettings.CUSTOM, SoftLightGlassSettings.SELECTION)
-        SystemUiHookActivation.installReversible(KEY, keys, enabled = SoftLightGlassSettings::controlGlassEnabledXposed) { late ->
+        val keys = setOf(PanelSettings.MASTER_KEY, PanelSettings.PREFIX + "control_center_liquid_glass")
+        SystemUiHookActivation.installReversible(KEY, keys, enabled = { PanelSettings.read().run { enabled && controlCenterLiquidGlass } }) { late ->
             var hostLoader = HotReloadLifecycle.restoredState("$KEY:loader") as? ClassLoader
             HotReloadLifecycle.register("$KEY:loader", capture = { hostLoader })
             val serviceName = "$SDK.SysUiPluginService"

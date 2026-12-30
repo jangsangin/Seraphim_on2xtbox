@@ -272,6 +272,33 @@ private sealed interface RootRoute : NavKey {
     data object FeatureLiquidGlass : RootRoute
 
     @Serializable
+    data object FeatureGlassVolume : RootRoute
+
+    @Serializable
+    data object FeatureGlassVolumeTone : RootRoute
+
+    @Serializable
+    data object FeatureGlassNotification : RootRoute
+
+    @Serializable
+    data object FeatureGlassHeadsUp : RootRoute
+
+    @Serializable
+    data object FeatureGlassFluidCloud : RootRoute
+
+    @Serializable
+    data object FeatureGlassControlCenter : RootRoute
+
+    @Serializable
+    data object FeatureGlassLockscreen : RootRoute
+
+    @Serializable
+    data object FeatureGlassLauncher : RootRoute
+
+    @Serializable
+    data object FeatureGlassRecents : RootRoute
+
+    @Serializable
     data object FeatureTools : RootRoute
 
     @Serializable
@@ -617,6 +644,15 @@ private fun FeaturePageMode.toRootRoute(): RootRoute? = when (this) {
     FeaturePageMode.Coui -> RootRoute.FeatureCoui
     FeaturePageMode.SoftLightGlass -> RootRoute.FeatureSoftLightGlass
     FeaturePageMode.LiquidGlass -> RootRoute.FeatureLiquidGlass
+    FeaturePageMode.GlassVolume -> RootRoute.FeatureGlassVolume
+    FeaturePageMode.GlassVolumeTone -> RootRoute.FeatureGlassVolumeTone
+    FeaturePageMode.GlassNotification -> RootRoute.FeatureGlassNotification
+    FeaturePageMode.GlassHeadsUp -> RootRoute.FeatureGlassHeadsUp
+    FeaturePageMode.GlassFluidCloud -> RootRoute.FeatureGlassFluidCloud
+    FeaturePageMode.GlassControlCenter -> RootRoute.FeatureGlassControlCenter
+    FeaturePageMode.GlassLockscreen -> RootRoute.FeatureGlassLockscreen
+    FeaturePageMode.GlassLauncher -> RootRoute.FeatureGlassLauncher
+    FeaturePageMode.GlassRecents -> RootRoute.FeatureGlassRecents
     FeaturePageMode.Tools -> RootRoute.FeatureTools
     FeaturePageMode.GlobalLocalization -> RootRoute.FeatureGlobalLocalization
     FeaturePageMode.GlobalSpoofing -> RootRoute.FeatureGlobalSpoofing
@@ -1101,6 +1137,15 @@ fun Root(
                     subclass(RootRoute.FeatureCoui::class)
                     subclass(RootRoute.FeatureSoftLightGlass::class)
                     subclass(RootRoute.FeatureLiquidGlass::class)
+                    subclass(RootRoute.FeatureGlassVolume::class)
+                    subclass(RootRoute.FeatureGlassVolumeTone::class)
+                    subclass(RootRoute.FeatureGlassNotification::class)
+                    subclass(RootRoute.FeatureGlassHeadsUp::class)
+                    subclass(RootRoute.FeatureGlassFluidCloud::class)
+                    subclass(RootRoute.FeatureGlassControlCenter::class)
+                    subclass(RootRoute.FeatureGlassLockscreen::class)
+                    subclass(RootRoute.FeatureGlassLauncher::class)
+                    subclass(RootRoute.FeatureGlassRecents::class)
                     subclass(RootRoute.FeatureTools::class)
                     subclass(RootRoute.FeatureGlobalLocalization::class)
                     subclass(RootRoute.FeatureGlobalSpoofing::class)
@@ -2375,6 +2420,33 @@ fun Root(
             }
             entry<RootRoute.FeatureLiquidGlass> {
                 featureEntryContent(FeaturePageMode.LiquidGlass)
+            }
+            entry<RootRoute.FeatureGlassVolume> {
+                featureEntryContent(FeaturePageMode.GlassVolume)
+            }
+            entry<RootRoute.FeatureGlassVolumeTone> {
+                featureEntryContent(FeaturePageMode.GlassVolumeTone)
+            }
+            entry<RootRoute.FeatureGlassNotification> {
+                featureEntryContent(FeaturePageMode.GlassNotification)
+            }
+            entry<RootRoute.FeatureGlassHeadsUp> {
+                featureEntryContent(FeaturePageMode.GlassHeadsUp)
+            }
+            entry<RootRoute.FeatureGlassFluidCloud> {
+                featureEntryContent(FeaturePageMode.GlassFluidCloud)
+            }
+            entry<RootRoute.FeatureGlassControlCenter> {
+                featureEntryContent(FeaturePageMode.GlassControlCenter)
+            }
+            entry<RootRoute.FeatureGlassLockscreen> {
+                featureEntryContent(FeaturePageMode.GlassLockscreen)
+            }
+            entry<RootRoute.FeatureGlassLauncher> {
+                featureEntryContent(FeaturePageMode.GlassLauncher)
+            }
+            entry<RootRoute.FeatureGlassRecents> {
+                featureEntryContent(FeaturePageMode.GlassRecents)
             }
             entry<RootRoute.FeatureSoftLightGlass> {
                 featureEntryContent(FeaturePageMode.SoftLightGlass)

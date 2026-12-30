@@ -119,19 +119,6 @@ class LauncherCompatibilityTargetsTest {
                     assertArrayEquals(arrayOf(android.window.BackEvent::class.java), playback.update.parameterTypes)
                 }
             }
-            check("material program") {
-                val builder = listOf("com.oplus.posteffect.agsl.BlurDrawableShaderBaseStringKt", "com.oplus.posteffect.agsl.a")
-                    .firstNotNullOf { name -> runCatching { Class.forName(name, false, loader) }.getOrNull() }
-                    .declaredMethods.single {
-                        Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE && it.parameterCount == 6 &&
-                            it.parameterTypes[0] == StringBuilder::class.java && it.parameterTypes[5] == List::class.java
-                    }.apply { isAccessible = true }
-                val corner = requireNotNull(builder.parameterTypes[3].enumConstants).first()
-                val source = StringBuilder()
-                builder.invoke(null, source, 0, 0, corner, false, emptyList<Any>())
-                assertNotNull("Native material must retain a supported sample and shape mask",
-                    SoftLightGlassShader.extend(source.toString(), launcher = true, systemUi = false))
-            }
             check("grid menu and migration") {
                 val menu = LauncherGridTargets.resolve(loader, apk)
                 assertEquals(LauncherGridTargets.SCHEMA_SIZE, menu.values.size)

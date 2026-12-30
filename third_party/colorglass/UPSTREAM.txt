@@ -1,0 +1,10 @@
+ColorGlass (https://github.com/jangsangin/Op15-c2s), commit 4c74956
+Licence: GPL-3.0, the same as this repository.
+
+app/src/main/java/dev/glass/soundbar holds its hook engine. Changes made for ONextBox:
+- SoundbarModule.kt is an object that installs through ONextBox's hook session, and only after the
+  "Glass (Experimental)" switch is on. The volume key hook in the framework is always installed.
+- PanelSettings.kt reads the shared feature preferences (prefix "colorglass_") instead of a provider.
+- ModuleDebugLog.kt writes to ONextBox's module log.
+- The settings app, its colour picker and its preview pages are not included. The options are in
+  lsp/ColorGlassPages.kt.

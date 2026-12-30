@@ -1,0 +1,45 @@
+ColorGlass — Third-Party Software Notices
+
+ColorGlass itself is distributed under the GNU General Public License v3.0
+(GPL-3.0) as stated in the LICENSE file of this repository. Third-party open-source components incorporated
+into or adapted by this project retain their respective original licenses.
+
+-------------------------------------------------------------------------------
+1. AndroidLiquidGlass (https://github.com/Kyant0/AndroidLiquidGlass)
+-------------------------------------------------------------------------------
+Copyright 2025 Kyant
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+A copy of the full Apache License 2.0 text is provided at:
+- third_party/colorglass/LICENSE-APACHE-2.0 (source repository)
+- assets/third_party/colorglass/LICENSE-APACHE-2.0 (distributed APK)
+
+ColorGlass adapted one of its settings pages (LiquidGlassCustomPage.kt) from this
+project. ONextBox does not include that page and keeps the notice for the rest.
+
+-------------------------------------------------------------------------------
+2. mochi-compose (https://github.com/feice11/mochi-compose)
+-------------------------------------------------------------------------------
+Copyright 2026 mochi-compose contributors
+
+Licensed under the Apache License, Version 2.0. The full license text is the
+same file listed in section 1.
+
+Modification notice (Apache License 2.0, Section 4(b)):
+- app/src/main/java/dev/glass/soundbar/GlassTouchMotion.kt and the touch glow
+  falloff in NativeLiquidGlassSpec.kt were adapted from MochiElastic.kt,
+  MochiPressDeform.kt, MochiGlow.kt and GlowAgsl.kt, and rewritten for Android
+  views hooked inside SystemUI.
+- MochiGlassShaders.kt and MochiGlassOptics.kt were ported from
+  effect/glass/engine (LiquidShaders.kt, LiquidRecipe.kt, LiquidUniforms.kt).
+
+Origin of the engine: mochi-compose states that it comes from
+https://liquid.refract.im/launch/, which has no open-source license, and that it
+was published in mochi-compose with its author's permission. The ColorGlass
+notice therefore marked it "PERSONAL BUILD ONLY". The files concerned are
+MochiGlassEngine.kt, MochiGlassOptics.kt and MochiGlassShaders.kt.

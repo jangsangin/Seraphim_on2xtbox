@@ -23,7 +23,6 @@ class SystemUiInactiveHooksContractTest {
             "CouiDividerHooker" to "CouiDividerSettings::enabledXposed",
             "QsTileCornerHooker" to "QsTileCornerSettings::enabledXposed",
             "QsSliderPercentageHooker" to "QsSliderPercentageSettings::enabledXposed",
-            "SoftLightGlassHooker" to "SoftLightGlassSettings.enabledXposed()",
         )
         groups.forEach { (hook, preference) ->
             assertTrue(hook, source(hook).substringAfter("SystemUiHookActivation.installReversible(", "").contains(preference))
@@ -66,32 +65,10 @@ class SystemUiInactiveHooksContractTest {
         assertTrue(source("PowerIndicatorHooker").contains("if (enabled()) roots.toList().forEach(::bind) else detachOwners()"))
     }
 
-    @Test fun lateActivationDiscoversExistingTilesSlidersAndNativeMaterials() {
+    @Test fun lateActivationDiscoversExistingTilesAndSliders() {
         assertTrue(source("QsTileCornerHooker").contains("SystemUiWindowViews.find(loader) { it.javaClass.name == QS_ROOT }"))
         assertTrue(source("QsControlCenterSliderCorners").contains("if (late) SystemUiWindowViews.find(loader)"))
         assertTrue(source("QsSliderPercentageHooker").contains("if (late) SystemUiWindowViews.find(loader)"))
-        val glass = source("SoftLightGlassHooker")
-        assertTrue(glass.contains("adoptExistingShaders = late ||"))
-        assertTrue(glass.contains("firstDraw && adoptExistingShaders && upgradeExistingDrawable != null"))
-        assertTrue(glass.contains("nativePrograms.keys.toTypedArray(), adoptExistingShaders"))
-    }
-
-    @Test fun disabledGlassCompilesTheNativeSourceAndKeepsItsBindingsForActivation() {
-        val hook = source("SoftLightGlassHooker")
-        assertTrue(hook.contains("if (!active() || host() == null || buffer.isEmpty())"))
-        assertTrue(hook.contains("SoftLightGlassSettings.Profile(packageName).anyScene"))
-        assertTrue(hook.contains("if (adopt) HotReloadLifecycle.afterCommit"))
-        val constructor = hook.substringAfter("install(\"program\", ctor").substringBefore("val cache =")
-        assertTrue(constructor.contains("marker != null && !active()"))
-        assertTrue(constructor.contains("useNative -> input.substring(marker.length)"))
-        assertTrue(constructor.contains("let(::rememberNative)"))
-
-        val cache = hook.substringAfter("install(\"cached:").substringBefore("val factory =")
-        assertTrue(cache.contains("marker != null && !active()"))
-        assertTrue(cache.contains("args[0] = source.substring(marker.length)"))
-        assertTrue(cache.contains("if (it is RuntimeShader) rememberNative(it)"))
-        assertTrue(hook.contains("shader in programs || shader in nativePrograms"))
-        assertTrue(hook.contains("result !in programs && result !in nativePrograms"))
     }
 
     @Test fun inactiveQsObserversKeepCandidatesWithoutRequestingFrames() {
@@ -106,16 +83,6 @@ class SystemUiInactiveHooksContractTest {
         val hierarchy = source("QsCornerHierarchyObservers")
         assertTrue(hierarchy.contains("if (enabled) guard.attach() else guard.dispose()"))
         assertTrue(source("QsTileCornerHooker").contains("onRefresh = { hierarchy?.refresh() }"))
-    }
-
-    @Test fun panelUpgradeGetterReleasesTheRenderThreadAfterMigration() {
-        val glass = source("SoftLightGlassHooker")
-        val getters = glass.substringAfter("fun installGetter(getter: Method)").substringBefore("if (panel) synchronized(lock)")
-        assertTrue(getters.contains("SystemUiHookActivation.installReversible(state"))
-        assertTrue(getters.contains("active() && (hasLegacyPrograms || adoptExistingShaders)"))
-        assertTrue(getters.contains("legacyTarget = { it in getters }"))
-        assertTrue(getters.contains("installFastMigrating(\"\$STATE:\$id\", getter, 0, callback)"))
-        assertTrue(glass.contains("panelGetterStates.forEach(SystemUiHookActivation::recheck)"))
     }
 
     @Test fun networkSpeedSchedulesExistingViewRefreshAfterHookReplacement() {

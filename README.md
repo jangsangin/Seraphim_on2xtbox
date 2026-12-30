@@ -172,6 +172,8 @@ COUI 组件源码已内置于 `third_party/coui`，构建使用本地模块，�
 | [COUI](https://github.com/suqi8/coui) | suqi8 及贡献者 · Apache-2.0 |
 | [Jetpack Compose / Material 3](https://developer.android.com/jetpack/compose) | Google、AndroidX 贡献者 · Apache-2.0 |
 | [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) | Kyant0 及贡献者 · Apache-2.0 |
+| [ColorGlass (Op15-c2s)](https://github.com/jangsangin/Op15-c2s) | jangsangin · GPL-3.0 · [NOTICE](third_party/colorglass/NOTICE) |
+| [mochi-compose](https://github.com/feice11/mochi-compose) | feice11 及贡献者 · Apache-2.0 |
 | [Capsule](https://github.com/Kyant0/Capsule) | Kyant0 及贡献者 · Apache-2.0 |
 
 ### 🧩 部分功能参考

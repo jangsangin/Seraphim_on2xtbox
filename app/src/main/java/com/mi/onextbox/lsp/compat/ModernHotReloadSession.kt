@@ -38,6 +38,13 @@ internal object ModernHotReloadSession {
             precedingKeys.filterTo(retiredStableKeys) { it.id in ids }
         }
 
+        /** For a removed feature whose ids carry per-class parts. True when the old generation had any. */
+        fun retireStableHooks(matches: (String) -> Boolean): Boolean {
+            val retired = precedingKeys.filter { matches(it.id) }
+            retiredStableKeys += retired
+            return retired.isNotEmpty()
+        }
+
         fun retireStableHook(target: Executable, id: String) {
             if (staging && target in precedingTargets) {
                 retiredStableKeys += HotReloadHookKey(target, id)

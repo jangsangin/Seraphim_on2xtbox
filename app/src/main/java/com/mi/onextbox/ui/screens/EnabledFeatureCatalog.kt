@@ -30,7 +30,7 @@ internal object EnabledFeatureCatalog {
         Entry(R.string.block_low_power_auto_super, FeaturePageMode.Battery) { context ->
             com.mi.onextbox.lsp.LspPreferenceStore.readBoolean(context, com.mi.onextbox.lsp.LowBatteryAutoSwitch.KEY, false)
         },
-        Entry(R.string.soft_light_glass_title, FeaturePageMode.SoftLightGlass) { SoftLightGlassSettings.enabled(it) },
+        Entry(R.string.soft_light_glass_title, FeaturePageMode.SoftLightGlass) { ColorGlassSettings.enabled(it) },
         Entry(R.string.app_lock_delay_title, FeaturePageMode.SecurityPermission) { AppLockDelaySettings.enabled(it) },
         *systemUiAppearanceFeatures.map { it.catalogEntry() }.toTypedArray(),
         SharedFeatureDefinitions.networkIdentity.catalogEntry(),

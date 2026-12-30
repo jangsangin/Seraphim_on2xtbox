@@ -293,6 +293,20 @@ class ModernHotReloadSessionTest {
     }
 
     @Test
+    fun removedFeatureRetiresAllItsHooksByIdPattern() {
+        val old = listOf("onextbox.systemui.v1:soft-light:coui:42", "onextbox.activation.v1:soft-light:host-programs:0")
+            .map { FakeHandle(target("first"), it) }
+        val keys = old.map { HotReloadHookKey(it.executable, it.id!!) }
+        val session = ModernHotReloadSession.Session(true, RecordingInstaller()::install, old.map { it.executable }, previousKeys = keys)
+        assertFalse(session.retireStableHooks { "elsewhere" in it })
+        assertTrue(session.retireStableHooks { "soft-light" in it })
+        session.acceptEmptyHookSet()
+        session.commit(old)
+        old.forEach { assertEquals(1, it.unhookCalls) }
+        assertTrue(session.healthy)
+    }
+
+    @Test
     fun explicitLegacySlotsCanMigrateIndependentCallbacksOnTheSameMethod() {
         val executable = target("first")
         val oldFirst = FakeHandle(executable, id(0))

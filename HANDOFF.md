@@ -18,7 +18,7 @@
 | [immo.yamada](https://github.com/jangsangin/immo.yamada) | 야마다 모듈. 제어 센터 코드의 원조 | 진행 중. 1.0.180 기반, PR 34까지 병합 |
 | [seraphim-addon](https://github.com/jangsangin/seraphim-addon) | `main`은 LeSeraphim 런처 모듈. 자체 `HANDOFF.md` 있음 | SeraphimBox(PR 1, 2)는 열려 있고 보류 중 |
 | [pui-themed-coloros](https://github.com/jangsangin/pui-themed-coloros) | ColorOS 테마 오버레이 | 내 기기 아이콘 수정까지 병합 |
-| [AndroidLiquidGlass](https://github.com/jangsangin/AndroidLiquidGlass) | 유리 효과 라이브러리 | 필요한 부분은 PR 100으로 이식함 |
+| [AndroidLiquidGlass](https://github.com/jangsangin/AndroidLiquidGlass) | 유리 효과 라이브러리 | PR 100으로 이식했다가 12-30에 Op15-c2s 유리로 교체함 |
 
 **기기:** OnePlus 15 중국판(PLK110), ColorOS 17.0.2, 화면 1272×2772, 시스템 런처 17.6.5(170060005)
 
@@ -31,6 +31,8 @@
 - 가로 홈에서 세로 전용 앱을 쓸어 올린 채 멈춰 **최근 앱으로 갈 때** 창이 튈 수 있습니다. 뒤로 가기로 닫는 동작은 "그나마 괜찮다"고 해서 일부러 건드리지 않았습니다.
 - 12-17~18 점검(빌드 17.0.3.692)에서 대상을 찾지 못해 경고를 남긴 훅이 있습니다. 전화의 카운트다운과 위험 앱 클라우드, 앱 마켓의 시작 화면·카드·상세, 갤러리 AI 보정과 잠금 해제, 유체 구름 카드의 내용 배경, 구글 Lens AI입니다. 그 뒤 버전에서는 다시 점검하지 않았습니다.
 - 다른 런처 기능(`LauncherIos*`, `LauncherGestureHooker`, `LauncherHomePredictionHooker`, `LauncherGridTargets`)에는 난독화된 짧은 이름을 쓰는 곳이 있습니다. 17.6.5에서 모두 확인하지는 않았습니다.
+- 글라스(ColorGlass, 12-30)는 폰에서 아직 확인하지 않았습니다. 켜 둔 상태에서 APK를 새로 설치하면 SystemUI와 런처는 다시 시작할 때까지 이전 코드로 계속 동작합니다. 측면 볼륨 퍼센트, 제어 센터 슬라이더 퍼센트, 유체 구름 재질처럼 같은 화면을 고치는 기존 기능과 함께 켜면 겹쳐 보일 수 있습니다.
+- 글라스에 들어 있는 모치 엔진(`MochiGlass*.kt`)의 원 출처에는 공개 라이선스가 없습니다. 리노가 알고 공개 저장소에 넣기로 했고, 시험한 뒤 저장소를 비공개로 바꿀 계획입니다. 자세한 내용은 `third_party/colorglass/NOTICE`에 있습니다.
 - 레일의 미디어 카드에는 유리 효과가 보이지 않습니다. 시도해 본 뒤 순정 그대로 두기로 했습니다(PR 101 닫음).
 
 ### 정하지 않은 것
@@ -62,7 +64,8 @@ iOS 제어 센터를 본뜬 구성입니다. 레일, 폴더, 자유 배치는 �
 - 설정 앱 애드온(PR 104, 105, 112, 115, 116): 설정 홈에서 ONextBox 기능을 바로 엽니다. 코드는 `lsp/SettingsAddon*.kt`입니다.
 - 원본 전체 병합(PR 106)과 그때 빠진 포크 수정 복원(PR 111)
 - 시스템 속성 미러링 제거(PR 97), 전체 최적화(PR 99), 재시작 반복 보호(PR 102)
-- 글라스 Backdrop 스타일(PR 100), CorePatch 갱신(PR 108), 유체 구름 재질(PR 110)
+- 글라스 (실험적) 페이지를 Op15-c2s의 "기능" 탭으로 교체(12-30). 엔진은 `app/src/main/java/dev/glass/soundbar`, 옵션 목록은 `lsp/ColorGlassPages.kt` 하나이고 앱 화면과 설정 앱 애드온이 함께 씁니다. 옵션을 더할 때는 이 파일만 고치면 됩니다. PR 100의 유리 스타일은 이때 지웠습니다.
+- CorePatch 갱신(PR 108), 유체 구름 재질(PR 110)
 
 ## 4. 지켜야 할 규칙
 
