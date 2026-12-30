@@ -567,6 +567,14 @@ half4 main(float2 coord) {
         float3 light = mix(float3(1.0), clamp(res.rgb * 1.5 + 0.4, 0.0, 1.0), 0.5);
         res = float4(a * light + (1.0 - a) * res.rgb, a + (1.0 - a) * res.a);
     }
+    // Gloss on white fills: one thin bright line at the very edge, on the side of the light and opposite it.
+    // Nothing is darkened beside it, which would read as relief.
+    if (uMilk.x > 0.0 && uBoost > 0.0 && cov > 0.0) {
+        float glossX = (max(-d, 0.0) - 0.7) / 0.7;
+        float toLight = clamp(dot(n, uLight), -1.0, 1.0);
+        float arc = smoothstep(0.35, 0.97, abs(toLight)) * (toLight > 0.0 ? 1.0 : 0.75);
+        res.rgb = mix(res.rgb, float3(res.a), min(uBoost * 1.4, 1.0) * exp(-glossX * glossX) * arc);
+    }
     res = finalizeLiquidOutput(res);
     // The shade fades its backdrop in and out. Follow it instead of turning opaque early.
     return half4(res * uFade * clamp(roughB(uv, 2.0).a, 0.0, 1.0));
