@@ -1,5 +1,6 @@
 package dev.glass.soundbar
 
+import com.mi.onextbox.lsp.controlcentre.GridViews
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -2525,7 +2526,7 @@ internal object NativeSystemUiGlass {
         while (cur is View && depth < 7) {
             val name = cur.javaClass.name
             if (name.contains("SimpleHeader", ignoreCase = true)) return false
-            if (!matchedQs && controlCenterPrefixes.any { name.startsWith(it) }) {
+            if (!matchedQs && (GridViews.owns(cur) || controlCenterPrefixes.any { name.startsWith(it) })) {
                 matchedQs = true
             }
             cur = cur.parent
@@ -2611,7 +2612,7 @@ internal object NativeSystemUiGlass {
                     name.contains("SimpleHeader", ignoreCase = true))) {
                 matchedNotifControl = true
             }
-            if (!matchedControlCenter && controlCenterPrefixes.any { name.startsWith(it) }) {
+            if (!matchedControlCenter && (GridViews.owns(current) || controlCenterPrefixes.any { name.startsWith(it) })) {
                 matchedControlCenter = true
             }
             current = current.parent

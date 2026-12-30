@@ -499,6 +499,8 @@ half4 main(float2 coord) {
             dst += (1.0 - res.a) * pageSample;
         }
         res = applyLiquidTint(res, dst, tA, uTM0, uTM1, uTM2);
+        // A dark backdrop turns milk glass grey. Raise what shines through and keep only its colour.
+        if (uMilk.x > 0.0) res.rgb = res.a - (res.a - res.rgb) * 0.4;
     }
     if (uPrIdx >= 0.0) {
         float ci = uCount < 1.5 ? cov : clamp(0.5 - supercircle(abs(P - uPrEl.xy), uPrEl.zw, uPrElR.x, uPrElR.yz).x / fw, 0.0, 1.0);
@@ -573,11 +575,13 @@ half4 main(float2 coord) {
             // Same colours as the flat middle, so the band has no visible inner frame.
             lens = faceMatrix(lens) * (1.0 + (uBand.z - 1.0) * t * t) + uBand.w * t * t;
             lens = filmed(lens, adapt.z) * adapt.x + adapt.y;
-            if (uMilk.x > 0.0) lens = applyLiquidTint(float4(lens, 1.0), lens, tA, uTM0, uTM1, uTM2).rgb;
+            // The white thins out only in the curved rim. A wider fade reads as a grey ring.
+            if (uMilk.x > 0.0) lens = applyLiquidTint(float4(lens, 1.0), lens, tA * (1.0 - 0.6 * t * t), uTM0, uTM1, uTM2).rgb;
+            if (uMilk.x > 0.0) lens = 1.0 - (1.0 - lens) * mix(0.4, 0.62, t * t);
             // Where the backdrop ends there is nothing to bend in.
             float known = smoothstep(0.1, 0.6, min(mid.a, min(far.a, near.a)));
             res.rgb = mix(res.rgb, lens * res.a, known * min(uBoost * 1.4, 1.0) * solid * smoothstep(0.0, 0.8, t));
-            res.rgb *= 1.0 - uBoost * 0.08 * t * t * (1.0 - abs(facing)) * solid;
+            res.rgb *= 1.0 - uBoost * (uMilk.x > 0.0 ? 0.14 : 0.08) * t * t * (1.0 - abs(facing)) * solid;
         }
         float power = pow(abs(facing), 3.0) * (facing > 0.0 ? 1.0 : 0.8);
         float line = 1.0 - smoothstep(0.2 * uRim.y, 2.4 * uRim.y, X);
@@ -588,6 +592,16 @@ half4 main(float2 coord) {
         // Light on glass carries some of the colour behind it. Pure white reads as a drawn outline.
         float3 light = mix(float3(1.0), clamp(res.rgb * 1.5 + 0.4, 0.0, 1.0), 0.5);
         res = float4(a * light + (1.0 - a) * res.rgb, a + (1.0 - a) * res.a);
+        // Light alone cannot show on white. A polished rim needs a sharp streak with darker glass beside it.
+        if (uMilk.x > 0.0) {
+            float arc = smoothstep(0.5, 0.97, abs(facing)) * (facing > 0.0 ? 1.0 : 0.75);
+            float streak = exp(-pow((X - 1.7) / 0.6, 2.0)) * arc;
+            // Dark on both sides of the streak, tinted like the backdrop so that it does not look like dirt.
+            float groove = 0.7 * exp(-pow((X - 0.3) / 0.6, 2.0)) + exp(-pow((X - 3.3) / 1.0, 2.0));
+            float3 shade = mix(float3(1.0), clamp(toStraight(sampleB(uv, uBandLod)).rgb * 1.2, 0.0, 1.0), 0.3);
+            res.rgb *= mix(float3(1.0), shade, clamp(uBoost * groove * (0.15 + 0.85 * arc), 0.0, 1.0));
+            res.rgb = mix(res.rgb, float3(res.a), min(uBoost * 1.4, 1.0) * streak);
+        }
     }
     res = finalizeLiquidOutput(res);
     // The shade fades its backdrop in and out. Follow it instead of turning opaque early.

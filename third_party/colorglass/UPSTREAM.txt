@@ -1,4 +1,4 @@
-ColorGlass (https://github.com/jangsangin/Op15-c2s), commit 4c74956
+ColorGlass (https://github.com/jangsangin/Op15-c2s), commit 67c9936
 Licence: GPL-3.0, the same as this repository.
 
 app/src/main/java/dev/glass/soundbar holds its hook engine. Changes made for ONextBox:
@@ -8,3 +8,5 @@ app/src/main/java/dev/glass/soundbar holds its hook engine. Changes made for ONe
 - ModuleDebugLog.kt writes to ONextBox's module log.
 - The settings app, its colour picker and its preview pages are not included. The options are in
   lsp/ColorGlassPages.kt.
+- NativeSystemUiGlass.kt asks GridViews whether a view belongs to ONextBox's own tile grid. Upstream only
+  knows immo's grid, by its package name.

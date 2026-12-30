@@ -4343,7 +4343,7 @@ final class TileGrid extends ViewGroup {
         }
     }
 
-    private final class TileView extends FrameLayout {
+    final class TileView extends FrameLayout {
         final TileSource source;
         final RectF destination = new RectF();
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
