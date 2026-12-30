@@ -1491,6 +1491,9 @@ internal object NativeSystemUiGlass {
         }
     }
 
+    /** The background of a notification row, as opposed to the shade's buttons, media and other cards. */
+    fun isNotificationCard(drawable: Drawable): Boolean = notificationMap.containsKey(drawable)
+
     fun isFloatingNotification(drawable: Drawable): Boolean = notificationMap[drawable]?.isHeadsUp == true
 
     fun isShadeBackdropShown(): Boolean = scrimBackdropReady && scrimBlurAmount > 0.001f

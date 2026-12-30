@@ -49,6 +49,7 @@ internal object MochiGlassEngine {
         val adaptive: Boolean = false,
         val lightLabels: Boolean = false,
         val milky: Boolean = false,
+        val cornerWeight: Float = 0f,
         val tiltLight: Boolean = false,
         val materialize: Boolean = false,
     ) {
@@ -252,6 +253,7 @@ internal object MochiGlassEngine {
             look = s.look, seesOutside = seesOutside, adaptive = s.adaptive,
             lightLabels = s.lightLabels,
             milky = s.milky,
+            cornerWeight = s.cornerWeight,
             lightX = if (s.tiltLight) GlassTiltLight.x else MochiGlassInput.LIGHT_X,
             lightY = if (s.tiltLight) GlassTiltLight.y else MochiGlassInput.LIGHT_Y,
         )

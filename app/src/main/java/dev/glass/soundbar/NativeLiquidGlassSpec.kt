@@ -316,6 +316,20 @@ internal object LiquidGlassParams {
         return limited * (factor + (1f - factor) * round)
     }
 
+    /** Measured on stock control centre cards such as the 2x2 tiles. */
+    const val STOCK_CONTROL_CENTER_RADIUS_DP = 40f
+
+    /**
+     * Exponent of the corner that ColorOS itself would draw, or 0 for mochi's own corner. That one matches stock
+     * circles and capsules to within a pixel, while a superellipse would be too square. [weight] is null when
+     * the surface does not say, and 1 stands for a plain arc.
+     */
+    fun stockCornerExponent(weight: Float?, radius: Float, width: Float, height: Float): Float = when {
+        radius >= min(width, height) * 0.485f -> 0f
+        weight == null -> DEFAULT_CORNER_WEIGHT
+        else -> weight.coerceIn(2f, 8f)
+    }
+
     fun unifiedSystemUiCornerRadius(
         role: LiquidGlassSurfaceRole,
         width: Float,

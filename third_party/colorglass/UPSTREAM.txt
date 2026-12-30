@@ -14,3 +14,7 @@ app/src/main/java/dev/glass/soundbar holds its hook engine. Changes made for ONe
   knows immo's grid, by its package name.
 - NativeLiquidGlass.kt draws the volume panel and its buttons with the dark material in light mode as well,
   and the overview's clear button with less blur at the clearest level.
+- MochiGlassShaders.kt has no keyline. Over a light page upstream darkens the left and right edge pixels, which
+  shows as a jagged dark line.
+- In SystemUI and the volume panel the glass takes the radius and the superellipse exponent of the stock corner
+  (stockCorner in NativeLiquidGlass.kt, cornerAt in MochiGlassShaders.kt). Upstream uses a rounder corner of its own.

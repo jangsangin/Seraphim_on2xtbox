@@ -667,8 +667,10 @@ internal object NativeLiquidGlass {
                 target.opticalParams, target.opacityScale,
                 LiquidGlassParams.ios27TintProfile(0.5f, glassNight, LiquidGlassSurfaceRole.PANEL).veilAlpha,
             )
+            val corner = stockCorner(target, host, drawable, w, h, radius, density)
             val surface = MochiGlassEngine.Surface(
-                width = w, height = h, radius = radius, density = density, dark = glassNight,
+                width = w, height = h, radius = corner?.radius ?: radius, density = density, dark = glassNight,
+                cornerWeight = corner?.exponent ?: 0f,
                 // The clear-to-tinted slider: its lower half removes the veil, its upper half thickens it.
                 thickness = veilLevel - 1f,
                 look = mochiLook(target, veilLevel, glassNight).copy(film = if (night) target.opticalParams.mochiDarkTint else 0f),
@@ -1123,6 +1125,65 @@ internal object NativeLiquidGlass {
         return capsule
     }
 
+    /** A corner as ColorOS draws it: radius and superellipse exponent. */
+    private class StockCorner(val radius: Float, val exponent: Float)
+
+    /**
+     * The corner that the surface has without glass, so that switching the glass on does not change its outline.
+     * Null keeps the glass's own corner: outside of SystemUI, and where the user chose a radius.
+     */
+    private fun stockCorner(
+        target: SurfaceTarget, host: View, drawable: Drawable, width: Float, height: Float, radius: Float, density: Float,
+    ): StockCorner? {
+        when (target.scope) {
+            LiquidGlassScope.RECENTS, LiquidGlassScope.LAUNCHER, LiquidGlassScope.LOCKSCREEN -> return null
+            else -> if (target.radiusDp > 0) return null
+        }
+        val config = target.config
+        // Dialogs grow out of a tile and blend their corner on the way. See visibleCornerRadius.
+        if (NativeSystemUiGlass.isSecondaryDialogHost(host)) return null
+        val capsule = min(width, height) * 0.5f
+        val slider = target.role == LiquidGlassSurfaceRole.SLIDER_TRACK || target.role == LiquidGlassSurfaceRole.SLIDER_PROGRESS
+        var source = "default"
+        var own = radius
+        val weight: Float? = when {
+            // Measured on the stock card: 28 dp with weight 3, whatever the height.
+            NativeSystemUiGlass.isNotificationCard(drawable) -> LiquidGlassParams.DEFAULT_CORNER_WEIGHT
+            slider -> sliderCornerWeight(host, target.role)?.also { source = "slider" }
+            else -> {
+                val path = stockPath(drawable) ?: config?.let { runCatching { Reflect.call(it, "getPathProvider") }.getOrNull() }
+                val pathRadius = path?.let {
+                    runCatching { (Reflect.call(it, "getCornerRadius", drawable) as? Number)?.toFloat() }.getOrNull()
+                }?.takeIf { it > 0f && it.isFinite() }
+                if (pathRadius != null) {
+                    source = "path"
+                    own = pathRadius.coerceAtMost(capsule)
+                } else if (target.scope == LiquidGlassScope.CONTROL_CENTER) {
+                    own = (LiquidGlassParams.STOCK_CONTROL_CENTER_RADIUS_DP * density).coerceAtMost(capsule)
+                }
+                path?.let { runCatching { (Reflect.call(it, "getCornerWeight", drawable) as? Number)?.toFloat() }.getOrNull() }
+                    ?.takeIf { it > 0f && it.isFinite() }
+            }
+        }
+        val exponent = LiquidGlassParams.stockCornerExponent(weight, own, width, height)
+        val report = "${target.scope} ${target.role} $source weight=$weight exponent=$exponent " +
+            "radius=${own.toInt()} (glass ${radius.toInt()}) ${width.toInt()}x${height.toInt()}"
+        if (reportedCorners.size < 40 && reportedCorners.add(report)) ModuleDebugLog.i("GlassSoundbar", "Stock corner: $report")
+        return StockCorner(own, exponent)
+    }
+
+    private fun stockPath(drawable: Drawable): Any? =
+        runCatching { Reflect.call(drawable, "getPathProvider") }.getOrNull()
+
+    /** The seek bar draws plain arcs unless its smooth corners are switched on. */
+    private fun sliderCornerWeight(host: View, role: LiquidGlassSurfaceRole): Float? = runCatching {
+        val smooth = Reflect.fieldOrNull(host, "mIsSupportSmoothRoundCorner") as? Boolean ?: return@runCatching null
+        if (!smooth) return@runCatching 1f
+        val field = if (role == LiquidGlassSurfaceRole.SLIDER_PROGRESS) "mProgressRoundCornerWeight" else "mBackgroundRoundCornerWeight"
+        (Reflect.fieldOrNull(host, field) as? Number)?.toFloat()?.takeIf { it > 0f && it.isFinite() }
+    }.getOrNull()
+
+    private val reportedCorners = java.util.Collections.synchronizedSet(HashSet<String>())
     private val reportedCornerWeights = java.util.Collections.synchronizedSet(HashSet<String>())
 
     private fun readConfigCornerWeight(config: Any, drawable: Drawable): Float {

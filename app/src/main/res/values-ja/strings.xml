@@ -1808,11 +1808,6 @@
     <string name="cg_heads_up_test_title">リキッドグラスのポップアップ通知テスト</string>
     <string name="cg_heads_up_test_body">ポップアップ通知のリキッドグラス効果のプレビューです。タップすると消えます。</string>
     <string name="cg_heads_up_test_denied">先に通知の権限を許可してください</string>
-    <string name="cg_import_file">設定ファイルを取り込む</string>
-    <string name="cg_import_file_summary">ダウンロードなどの共有フォルダーにある最新の colorglass-config*.json を読み込みます。</string>
-    <string name="cg_import">Op15-c2s の設定を取り込む</string>
-    <string name="cg_import_summary">ColorGlass アプリで使っている値をコピーします。その後 LSPosed でそのモジュールをオフにしてください。オンのままだとガラスが二重に描画されます。</string>
-    <string name="cg_import_confirm">ここのガラスの項目をすべて ColorGlass の値に置き換えますか？</string>
     <string name="cg_headset_modes">イヤホンモードの切り替え</string>
     <string name="cg_hide_labels">音量の名称を非表示</string>
     <string name="cg_hide_multi_app">ゲーム中の自動マルチアプリ音量バーを無効にする</string>

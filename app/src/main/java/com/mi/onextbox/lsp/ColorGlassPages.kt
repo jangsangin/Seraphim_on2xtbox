@@ -36,15 +36,13 @@ internal sealed interface GlassRow {
     class Action(val key: String, val title: String, val confirm: String? = null, val update: () -> PanelSettings) : GlassRow
     class TextInput(val key: String, val title: String, val hint: String, val update: (String) -> PanelSettings) : GlassRow
     class HeadsUpTest(val title: String) : GlassRow
-    class Import(val key: String, val title: String, val summary: String, val confirm: String, val fromFile: Boolean) : GlassRow
 }
 
 /** Op15-c2s "기능" tab and its detail pages, without the master switch. */
 internal class ColorGlassPages(private val settings: PanelSettings, private val night: Boolean,
-    private val importable: Boolean = false, private val string: (id: Int, args: Array<out Any>) -> String) {
+    private val string: (id: Int, args: Array<out Any>) -> String) {
     constructor(context: Context, settings: PanelSettings) : this(settings,
         context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
-        ColorGlassImport.installed(context),
         { id, args -> context.getString(id, *args) })
 
     private val rows = mutableListOf<GlassRow>()
@@ -88,10 +86,6 @@ internal class ColorGlassPages(private val settings: PanelSettings, private val 
         percent(key, title, value, 0f, -100..100, update)
 
     private fun main() {
-        rows += GlassRow.Import("import_file", s(R.string.cg_import_file), s(R.string.cg_import_file_summary),
-            s(R.string.cg_import_confirm), fromFile = true)
-        if (importable) rows += GlassRow.Import("import_app", s(R.string.cg_import), s(R.string.cg_import_summary),
-            s(R.string.cg_import_confirm), fromFile = false)
         section(R.string.cg_switches)
         volumeSwitch(FeaturePageMode.GlassVolume)
         notificationSwitch(FeaturePageMode.GlassNotification)
@@ -112,9 +106,9 @@ internal class ColorGlassPages(private val settings: PanelSettings, private val 
 
         section(R.string.cg_ios_effects)
         percent("mochi_glass_strength", R.string.cg_mochi_strength, settings.mochiGlassStrength,
-            PanelSettings.DEFAULT_MOCHI_STRENGTH) { settings.copy(mochiGlassStrength = it) }
+            PanelSettings.DEFAULTS.mochiGlassStrength) { settings.copy(mochiGlassStrength = it) }
         percent("mochi_dark_tint", R.string.cg_mochi_dark_tint, settings.mochiDarkTint,
-            PanelSettings.DEFAULT_MOCHI_DARK_TINT) { settings.copy(mochiDarkTint = it) }
+            PanelSettings.DEFAULTS.mochiDarkTint) { settings.copy(mochiDarkTint = it) }
         toggle("glass_touch_glow", R.string.cg_touch_glow, settings.glassTouchGlow) { settings.copy(glassTouchGlow = it) }
         toggle("glass_press_deform", R.string.cg_press_deform, settings.glassPressDeform) { settings.copy(glassPressDeform = it) }
         toggle("mochi_adaptive", R.string.cg_mochi_adaptive, settings.mochiAdaptive) { settings.copy(mochiAdaptive = it) }
@@ -242,9 +236,9 @@ internal class ColorGlassPages(private val settings: PanelSettings, private val 
         section(R.string.cg_shared_backdrop)
         centred("shade_overlay_tone", R.string.cg_backdrop_tone, settings.shadeOverlayTone) { settings.copy(shadeOverlayTone = it) }
         percent("shade_backdrop_opacity", R.string.cg_backdrop_opacity, settings.shadeBackdropOpacity,
-            PanelSettings.DEFAULT_TINT_OPACITY) { settings.copy(shadeBackdropOpacity = it) }
+            PanelSettings.DEFAULTS.shadeBackdropOpacity) { settings.copy(shadeBackdropOpacity = it) }
         percent("shade_blur_scale", R.string.cg_backdrop_blur, settings.shadeBlurScale,
-            PanelSettings.DEFAULT_TINT_OPACITY) { settings.copy(shadeBlurScale = it) }
+            PanelSettings.DEFAULTS.shadeBlurScale) { settings.copy(shadeBlurScale = it) }
     }
 
     private fun notification() {
@@ -338,6 +332,7 @@ internal class ColorGlassPages(private val settings: PanelSettings, private val 
     private fun material(feature: LiquidGlassFeature?) {
         val own = feature != null && settings.hasFeatureOverride(feature)
         val scoped = if (feature == null) settings else settings.forFeature(feature)
+        val defaults = PanelSettings.DEFAULTS.let { if (feature == null) it else it.forFeature(feature) }
         fun keep(next: PanelSettings) = if (feature == null) next else settings.withFeatureConfig(feature, next)
         rows += GlassRow.Section(s(R.string.cg_liquid_glass))
         if (feature != null) {
@@ -347,7 +342,8 @@ internal class ColorGlassPages(private val settings: PanelSettings, private val 
             if (!own) return
         }
         val optical = scoped.effectiveOpticalParams()
-        rows += GlassRow.Slider("tint_level", s(R.string.cg_level), (scoped.shadeOverlayOpacity * 100f).roundToInt(), 0..100, 50,
+        rows += GlassRow.Slider("tint_level", s(R.string.cg_level), (scoped.shadeOverlayOpacity * 100f).roundToInt(), 0..100,
+            (defaults.shadeOverlayOpacity * 100f).roundToInt(),
             enabled = !optical.overridesOuterTintSlider,
             summary = s(if (optical.overridesOuterTintSlider) R.string.cg_level_locked else R.string.cg_level_hint)) {
             keep(scoped.withOuterTintLevel(LiquidGlassParams.releaseSnapIos27TintLevel(it / 100f)))
