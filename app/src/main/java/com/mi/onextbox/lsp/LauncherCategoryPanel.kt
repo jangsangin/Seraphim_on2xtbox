@@ -50,6 +50,9 @@ internal class LauncherCategoryPanel(
     private var searchOpen: Boolean? = null
     private var buttonHidden = false
     private var disposed = false
+    /** Portrait category list: steady position, delayed changes and logs. Landscape has its own layout. */
+    var list: LauncherLibraryList? = null
+        private set
     private var synchronizing = false
     private var drawerVisibility = View.INVISIBLE
     private var navigationColor = 0
@@ -79,6 +82,7 @@ internal class LauncherCategoryPanel(
     private val globalLayoutListener = ViewTreeObserver.OnGlobalLayoutListener { layoutDirty = true }
     private val layoutListener = ViewTreeObserver.OnPreDrawListener {
         runCatching(beforeFrame).onFailure { HookLog.w("LauncherCategoryPage", "Home behind the library unavailable", it) }
+        runCatching { list?.onFrame() }.onFailure { HookLog.w("LauncherCategoryPage", "Library list check unavailable", it) }
         if (active) runCatching {
             clampVerticalTransforms()
             val insets = ViewCompat.getRootWindowInsets(apps)
@@ -139,6 +143,7 @@ internal class LauncherCategoryPanel(
             ModernReflect.callMethod(apps, "setInsets", insets)
             panelListeners.addAll(listeners().filter { listener -> before.none { it === listener } })
             panelListeners.forEach { listeners().remove(it) }
+            if (!landscape) list = (ModernReflect.callMethod(apps, "getCategoryRecyclerView") as? ViewGroup)?.let(::LauncherLibraryList)
             syncStore(drawerStore)
             ModernReflect.callMethod(apps, "updateCategoryTabVisibility", true, false)
             ModernReflect.callMethod(apps, "switchToTab", 1)
@@ -576,7 +581,13 @@ internal class LauncherCategoryPanel(
                 else navigation.coerceAtLeast(0) + (8 * apps.resources.displayMetrics.density).toInt()
             val topPadding = LauncherCategoryPageRules.contentPadding(layout.contentTop, layoutTop(view))
             if (view.paddingTop != topPadding || view.paddingBottom != bottomPadding) {
-                view.setPadding(view.paddingLeft, topPadding, view.paddingRight, bottomPadding)
+                val owner = list?.takeIf { it.owns(view) }
+                // New padding lays the list out again; while it scrolls, keep the old one and measure again afterwards.
+                if (owner?.defer("padding") { if (!disposed) applyLayout() } != true) {
+                    val before = view.paddingTop
+                    view.setPadding(view.paddingLeft, topPadding, view.paddingRight, bottomPadding)
+                    owner?.logPadding("page layout", before, topPadding)
+                }
             }
             view.clipChildren = true
             view.clipToPadding = false
@@ -911,6 +922,7 @@ internal class LauncherCategoryPanel(
         commitCategoryOrder()
         deactivate()
         disposed = true
+        list?.clear()
         stopLanding()
         if (::apps.isInitialized) {
             if (apps.viewTreeObserver.isAlive) {

@@ -55,6 +55,17 @@ internal object LauncherCategoryPageRules {
     fun contentPadding(contentTop: Int, viewportTop: Int): Int =
         (contentTop.coerceAtLeast(0) - viewportTop.coerceAtLeast(0)).coerceAtLeast(0)
 
+    /**
+     * RecyclerView keeps the first row whose bottom is at or below the padding, but then treats a bottom exactly on the
+     * padding as off screen and pulls that row down to it. True for the one position where this moves the list.
+     */
+    fun anchorSnaps(top: Int, bottom: Int, padding: Int): Boolean = bottom == padding && top < padding
+
+    /** Index of the first item in the row directly below, or -1. */
+    fun rowBelow(position: Int, bottom: Int, positions: List<Int>, tops: List<Int>): Int =
+        positions.indices.filter { positions[it] > position && tops[it] >= bottom }
+            .minWithOrNull(compareBy({ tops[it] }, { positions[it] })) ?: -1
+
     data class ColorLayout(val titleTop: Int, val listTop: Int)
 
     data class Fade(val start: Int, val end: Int)
