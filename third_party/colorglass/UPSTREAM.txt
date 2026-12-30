@@ -1,4 +1,5 @@
-ColorGlass (https://github.com/jangsangin/Op15-c2s), commit 67c9936
+ColorGlass (https://github.com/jangsangin/Op15-c2s), commit 3302334
+The three later commits (a527e6d, d4773c3, 67c9936) add relief and gloss to white fills. They are left out on purpose.
 Licence: GPL-3.0, the same as this repository.
 
 app/src/main/java/dev/glass/soundbar holds its hook engine. Changes made for ONextBox:
@@ -12,5 +13,3 @@ app/src/main/java/dev/glass/soundbar holds its hook engine. Changes made for ONe
   knows immo's grid, by its package name.
 - NativeLiquidGlass.kt draws the volume panel and its buttons with the dark material in light mode as well,
   and the overview's clear button with less blur at the clearest level.
-- MochiGlassShaders.kt leaves white fills (lit tiles, slider fills) flat up to the edge. Upstream bends the
-  backdrop in their rim and adds a streak and light.
