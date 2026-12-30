@@ -657,9 +657,9 @@ internal object NativeLiquidGlass {
             // Pop-up banners are the exception: they choose light or dark text themselves.
             val lightLabels = target.scope.hasLightLabels && !NativeSystemUiGlass.isFloatingNotification(drawable)
             val volume = target.scope == LiquidGlassScope.VOLUME
-            // The volume panel's labels are white in light mode too, and a white veil there hides the glass.
-            // Its buttons keep the system's mode, because their icons follow it.
-            val glassNight = night || lightLabels || volume && target.role != LiquidGlassSurfaceRole.BUTTON
+            // The volume panel's labels and icons are white in light mode too, and a white veil there hides
+            // the glass. This includes the round buttons under the bar.
+            val glassNight = night || lightLabels || volume
             val volumeFill = volume && target.role == LiquidGlassSurfaceRole.SLIDER_PROGRESS
             val inShade = target.scope == LiquidGlassScope.CONTROL_CENTER || target.scope == LiquidGlassScope.NOTIFICATION
             // The volume panel's own tint sliders pass their opacity separately, as part of the tint.
