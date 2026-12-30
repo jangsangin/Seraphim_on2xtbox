@@ -409,6 +409,16 @@ class NativeLiquidGlassTest {
         assertEquals(0, nativeClear ushr 24)
     }
 
+    @Test fun glassTakesTheStockCornerExponent() {
+        fun exponent(weight: Float?, radius: Float, w: Float, h: Float) = LiquidGlassParams.stockCornerExponent(weight, radius, w, h)
+        assertEquals(3f, exponent(3f, 98f, 1160f, 235f), 0f)
+        assertEquals(3f, exponent(null, 98f, 480f, 480f), 0f)
+        assertEquals(2f, exponent(1f, 60f, 480f, 480f), 0f)
+        // Circles and capsules already match, whatever weight they report.
+        assertEquals(0f, exponent(3f, 107f, 214f, 480f), 0f)
+        assertEquals(0f, exponent(3f, 107f, 214f, 214f), 0f)
+    }
+
     @Test fun unifiedSystemUiCornerRadiusKeepsVisualCurvatureConsistentAcrossModuleSizes() {
         val density = 3f
         val expected = LiquidGlassParams.UNIFIED_SYSTEM_UI_RADIUS_DP * density

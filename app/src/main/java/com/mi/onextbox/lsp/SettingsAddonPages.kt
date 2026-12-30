@@ -833,7 +833,6 @@ internal object SettingsAddonPages {
             is GlassRow.Action -> listOf(SettingsAddonRow.Action(glassKey(mode, row.key), row.title, "", confirm = row.confirm))
             is GlassRow.TextInput -> listOf(SettingsAddonRow.Input(glassKey(mode, row.key), row.title, "", "", row.hint))
             is GlassRow.HeadsUpTest -> listOf(SettingsAddonRow.Action(ACTION_GLASS_TEST, row.title, ""))
-            is GlassRow.Import -> listOf(SettingsAddonRow.Action(glassKey(mode, row.key), row.title, row.summary, confirm = row.confirm))
         } }
         return if (mode == FeaturePageMode.SoftLightGlass) master + rows else rows
     }
@@ -844,11 +843,7 @@ internal object SettingsAddonPages {
     private fun changeGlass(context: Context, key: String, value: Any?): SettingsAddonResult {
         val (page, name) = key.removePrefix(GLASS).split('.', limit = 2).takeIf { it.size == 2 } ?: return SettingsAddonResult(false)
         val mode = ColorGlassPages.pages.firstOrNull { it.name == page } ?: return SettingsAddonResult(false)
-        val current = ColorGlassPages(context, ColorGlassSettings.read(context)).rows(mode)
-        current.firstOrNull { value == null && it is GlassRow.Import && it.key == name }?.let { row ->
-            return ok(refresh = true) { ColorGlassImport.run(context, (row as GlassRow.Import).fromFile) }
-        }
-        val next = current.firstNotNullOfOrNull { row -> when (row) {
+        val next = ColorGlassPages(context, ColorGlassSettings.read(context)).rows(mode).firstNotNullOfOrNull { row -> when (row) {
             is GlassRow.Toggle -> (value as? Boolean)?.takeIf { row.key == name }?.let(row.update)
             is GlassRow.Slider -> (value as? Int)?.takeIf { row.key == name && (it in row.range || it == row.reset) }?.let(row.update)
             is GlassRow.Choice -> (value as? String)?.toIntOrNull()?.takeIf { row.key == name && it in row.labels.indices }?.let(row.update)
@@ -857,7 +852,7 @@ internal object SettingsAddonPages {
                 else runCatching { android.graphics.Color.parseColor(value) }.getOrNull()?.let(row.update)
             is GlassRow.TextInput -> (value as? String)?.trim()?.takeIf { row.key == name && it.isNotEmpty() }?.let(row.update)
             is GlassRow.Action -> if (row.key == name && value == null) row.update() else null
-            is GlassRow.Section, is GlassRow.Page, is GlassRow.HeadsUpTest, is GlassRow.Import -> null
+            is GlassRow.Section, is GlassRow.Page, is GlassRow.HeadsUpTest -> null
         } } ?: return SettingsAddonResult(false)
         return ok(refresh = true) { ColorGlassSettings.save(context, next) }
     }

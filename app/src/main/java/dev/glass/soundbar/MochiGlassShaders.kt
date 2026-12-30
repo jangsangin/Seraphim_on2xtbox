@@ -54,6 +54,21 @@ float3 supercircle(float2 p, float2 b, float r, float2 k) {
     float2 n = (mm > 0.0 && m.x + m.y > 0.0) ? m * inversesqrt(mm) : (q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0));
     return float3(min(max(q.x, q.y), 0.0) + R * f, n);
 }
+// ColorOS describes its smooth corners as a superellipse: r.x is the radius and r.w the exponent, 2 being a circle.
+// Without an exponent the corner is mochi's own.
+float3 cornerAt(float2 p, float2 b, float4 r) {
+    if (r.w < 1.5) return supercircle(p, b, r.x, r.yz);
+    float R = max(r.x, 1e-3);
+    float2 q = p - b + R;
+    if (min(q.x, q.y) <= 0.0) return float3(max(q.x, q.y) - R, q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0));
+    float2 u = max(q / R, float2(1e-4));
+    float m = max(u.x, u.y);
+    float2 v = u / m;
+    float L = m * pow(pow(v.x, r.w) + pow(v.y, r.w), 1.0 / r.w);
+    float2 g = pow(u / L, float2(r.w - 1.0));
+    float len = length(g);
+    return float3(R * (L - 1.0) / len, g / len);
+}
 float smin(float a, float b, float k) {
     if (k <= 0.0) return min(a, b);
     float h = max(k - abs(a - b), 0.0) / k;
@@ -68,7 +83,9 @@ float groupD(float2 P) {
     }
     return d;
 }
-float sdfAt(float2 P) { return groupD(P); }
+float sdfAt(float2 P) {
+    return uCount < 1.5 ? cornerAt(abs(P - uEl[0].xy), uEl[0].zw, uElR[0]).x : groupD(P);
+}
 float3 faceMatrix(float3 c) {
     float3 x = c;
     if (uLumaComp > 0.0) {
@@ -81,7 +98,7 @@ float3 faceMatrix(float3 c) {
 float2 shapeAt(float2 P, out float d, float maxGradDist) {
     if (uCount < 1.5) {
         float2 p = P - uEl[0].xy;
-        float3 sc = supercircle(abs(p), uEl[0].zw, uElR[0].x, uElR[0].yz);
+        float3 sc = cornerAt(abs(p), uEl[0].zw, uElR[0]);
         d = sc.x;
         return normalize(sc.yz * float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0));
     }
@@ -261,10 +278,6 @@ uniform float uFinishH;
 uniform float uShInvR;
 uniform float uShOpacity;
 uniform float uRingOpacity;
-uniform float uKFSpread;
-uniform float uKFAmount;
-uniform float uKFBias;
-uniform float uFaceMatOn;
 uniform float uClampLimit;
 uniform float uHL;
 uniform float4 uHLM0;
@@ -367,18 +380,6 @@ half4 main(float2 coord) {
         }
     }
 
-    float hl = 0.0;
-    if (uHL < 2.5) {
-        float eo = -0.5 + d;
-        if (!(eo >= fw * 0.5 || cov >= 1.0)) {
-            float w = (1.0 - cov) * clamp(-eo / fw + 0.5, 0.0, 1.0);
-            float invS = 1.0 / max(1.0 - uKFSpread, 1e-4);
-            float dd = n.x;
-            float2 vv = clamp((float2(dd, -dd) - uKFSpread) * invS, 0.0, 1.0) * w;
-            float2 r = vv / max(1.0 + uKFAmount * (1.0 - vv), float2(1e-4));
-            hl = r.x + r.y;
-        }
-    }
     bool hasShiftD = false;
     float shiftD = 0.0;
     float ring = 0.0;
@@ -414,7 +415,7 @@ half4 main(float2 coord) {
             if (!hasShiftD) shiftD = sdfAt(P - float2(0.0, 8.0));
             amt = uShOpacity * erfp(uShInvR * shiftD);
         }
-        if (cov <= 0.0 && amt < 1e-6 && hl < 1e-6 && ring < 1e-6 && tA < 1e-6) return half4(0.0);
+        if (cov <= 0.0 && amt < 1e-6 && ring < 1e-6 && tA < 1e-6) return half4(0.0);
         shadow = float4(0.0, 0.0, 0.0, 0.3 * amt);
     }
 
@@ -461,29 +462,6 @@ half4 main(float2 coord) {
     float3 pageSample = float3(0.0);
     res = mix(shadow, res, cov);
     res = res * (1.0 - ring) + float4(0.0, 0.0, 0.0, ring);
-    if (hl > 1e-6) {
-        float3 base = res.rgb;
-        float a = res.a;
-        float3 bgS = float3(0.0);
-        if (a < 1.0) {
-            if (!hasPageSample) {
-                pageSample = page(uv);
-                hasPageSample = true;
-            }
-            float3 s = pageSample;
-            float3 s2 = s;
-            if (uFaceMatOn > 0.0) {
-                float3 f2 = faceMatrix(s);
-                f2 = uKFBias < 0.0 ? min(f2, s) : max(f2, s);
-                s2 = mix(s, f2, hl);
-            }
-            base = s2 * (1.0 - a) + base;
-            bgS = s;
-        }
-        float3 base2 = (uKFBias * hl * (3.0 - 2.0 * base) + 1.0) * base;
-        float na = (1.0 - a) * hl + a;
-        res = float4(base2 - (1.0 - na) * bgS, na);
-    }
     if (uClampLimit > 0.0) {
         float3 u = clamp(res.rgb / max(res.a, 1e-4), -0.75, uClampLimit);
         res.rgb = u * res.a;
@@ -499,8 +477,6 @@ half4 main(float2 coord) {
             dst += (1.0 - res.a) * pageSample;
         }
         res = applyLiquidTint(res, dst, tA, uTM0, uTM1, uTM2);
-        // A dark backdrop turns milk glass grey. Raise what shines through and keep only its colour.
-        if (uMilk.x > 0.0) res.rgb = res.a - (res.a - res.rgb) * 0.4;
     }
     if (uPrIdx >= 0.0) {
         float ci = uCount < 1.5 ? cov : clamp(0.5 - supercircle(abs(P - uPrEl.xy), uPrEl.zw, uPrElR.x, uPrElR.yz).x / fw, 0.0, 1.0);
@@ -575,13 +551,11 @@ half4 main(float2 coord) {
             // Same colours as the flat middle, so the band has no visible inner frame.
             lens = faceMatrix(lens) * (1.0 + (uBand.z - 1.0) * t * t) + uBand.w * t * t;
             lens = filmed(lens, adapt.z) * adapt.x + adapt.y;
-            // The white thins out only in the curved rim. A wider fade reads as a grey ring.
-            if (uMilk.x > 0.0) lens = applyLiquidTint(float4(lens, 1.0), lens, tA * (1.0 - 0.6 * t * t), uTM0, uTM1, uTM2).rgb;
-            if (uMilk.x > 0.0) lens = 1.0 - (1.0 - lens) * mix(0.4, 0.62, t * t);
+            if (uMilk.x > 0.0) lens = applyLiquidTint(float4(lens, 1.0), lens, tA, uTM0, uTM1, uTM2).rgb;
             // Where the backdrop ends there is nothing to bend in.
             float known = smoothstep(0.1, 0.6, min(mid.a, min(far.a, near.a)));
             res.rgb = mix(res.rgb, lens * res.a, known * min(uBoost * 1.4, 1.0) * solid * smoothstep(0.0, 0.8, t));
-            res.rgb *= 1.0 - uBoost * (uMilk.x > 0.0 ? 0.14 : 0.08) * t * t * (1.0 - abs(facing)) * solid;
+            res.rgb *= 1.0 - uBoost * 0.08 * t * t * (1.0 - abs(facing)) * solid;
         }
         float power = pow(abs(facing), 3.0) * (facing > 0.0 ? 1.0 : 0.8);
         float line = 1.0 - smoothstep(0.2 * uRim.y, 2.4 * uRim.y, X);
@@ -592,16 +566,14 @@ half4 main(float2 coord) {
         // Light on glass carries some of the colour behind it. Pure white reads as a drawn outline.
         float3 light = mix(float3(1.0), clamp(res.rgb * 1.5 + 0.4, 0.0, 1.0), 0.5);
         res = float4(a * light + (1.0 - a) * res.rgb, a + (1.0 - a) * res.a);
-        // Light alone cannot show on white. A polished rim needs a sharp streak with darker glass beside it.
-        if (uMilk.x > 0.0) {
-            float arc = smoothstep(0.5, 0.97, abs(facing)) * (facing > 0.0 ? 1.0 : 0.75);
-            float streak = exp(-pow((X - 1.7) / 0.6, 2.0)) * arc;
-            // Dark on both sides of the streak, tinted like the backdrop so that it does not look like dirt.
-            float groove = 0.7 * exp(-pow((X - 0.3) / 0.6, 2.0)) + exp(-pow((X - 3.3) / 1.0, 2.0));
-            float3 shade = mix(float3(1.0), clamp(toStraight(sampleB(uv, uBandLod)).rgb * 1.2, 0.0, 1.0), 0.3);
-            res.rgb *= mix(float3(1.0), shade, clamp(uBoost * groove * (0.15 + 0.85 * arc), 0.0, 1.0));
-            res.rgb = mix(res.rgb, float3(res.a), min(uBoost * 1.4, 1.0) * streak);
-        }
+    }
+    // Gloss on white fills: one thin bright line at the very edge, on the side of the light and opposite it.
+    // Nothing is darkened beside it, which would read as relief.
+    if (uMilk.x > 0.0 && uBoost > 0.0 && cov > 0.0) {
+        float glossX = (max(-d, 0.0) - 0.7) / 0.7;
+        float toLight = clamp(dot(n, uLight), -1.0, 1.0);
+        float arc = smoothstep(0.35, 0.97, abs(toLight)) * (toLight > 0.0 ? 1.0 : 0.75);
+        res.rgb = mix(res.rgb, float3(res.a), min(uBoost * 1.4, 1.0) * exp(-glossX * glossX) * arc);
     }
     res = finalizeLiquidOutput(res);
     // The shade fades its backdrop in and out. Follow it instead of turning opaque early.

@@ -150,6 +150,8 @@ internal data class MochiGlassInput(
     val lightLabels: Boolean = false,
     /** Draws a white fill as milk glass instead of a flat white surface. */
     val milky: Boolean = false,
+    /** Exponent of ColorOS's smooth corner, 2 for a plain arc. 0 keeps mochi's own corner. */
+    val cornerWeight: Float = 0f,
     /** Direction towards the light, as a unit vector with y pointing down. */
     val lightX: Float = LIGHT_X,
     val lightY: Float = LIGHT_Y,
@@ -248,7 +250,7 @@ internal object MochiGlassOptics {
         }
         put("uCount", 1f)
         out["uEl"] = FloatArray(48).also { it[0] = hw; it[1] = hh; it[2] = hw; it[3] = hh }
-        out["uElR"] = FloatArray(48).also { corner.copyInto(it) }
+        out["uElR"] = FloatArray(48).also { corner.copyInto(it); it[3] = g.cornerWeight }
         rows("uFace", face)
         put("uLumaComp", veil * if (dark) (0.4f + (h - 64f) / 160f).coerceIn(0.4f, 0.65f) else 0.06f)
         put("uLane0", 0f, 0f)
@@ -293,10 +295,6 @@ internal object MochiGlassOptics {
         put("uShInvR", 1f)
         put("uShOpacity", 0f)
         put("uRingOpacity", if (full) 0.06f * g.amount * veil else 0f)
-        put("uKFSpread", if (dark) 0.25879f else -0.27563f)
-        put("uKFAmount", 0.5f)
-        put("uKFBias", -0.25f)
-        put("uFaceMatOn", 1f)
         put("uClampLimit", if (dark) 1.12993f else 1.03106f)
         put("uHL", 1f)
         rows("uHLM", HighlightMatrix)

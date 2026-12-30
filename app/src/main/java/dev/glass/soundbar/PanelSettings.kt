@@ -396,22 +396,60 @@ internal data class PanelSettings(
 
         private val DISABLED = PanelSettings(enabled = false)
 
+        /**
+         * What a fresh install shows, in stored form: 리노's own setup of 2026-12-30. [PanelSettings]'s own default
+         * arguments are only the neutral starting point of the engine.
+         */
+        private val DEFAULT_VALUES: Map<String, Any?> = PanelSettings().toValues() +
+            listOf(
+                "recents_liquid_glass",
+                "liquid_glass_material",
+                "mochi_adaptive",
+                "launcher_liquid_glass",
+                "lockscreen_liquid_glass",
+                "heads_up_liquid_glass",
+                "glass_touch_glow",
+                "glass_press_deform",
+                "mochi_tilt_light",
+                "fluid_cloud_liquid_glass",
+                "mochi_materialize",
+                "notification_liquid_glass",
+                "control_center_liquid_glass",
+                "glass_continuous_corners",
+            ).associateWith { true } + mapOf(
+                "liquid_slider_tint" to false,
+                "glass_blur_fps" to 120,
+                "shade_overlay_opacity" to 0f,
+                "shade_blur_scale" to 0f,
+                "shade_backdrop_opacity" to 0.2f,
+                "mochi_glass_strength" to 0.8f,
+                "mochi_dark_tint" to 0.19f,
+                "ios27_preset" to GlassOpticalPreset.CUSTOM.key,
+                "ios27_custom_params" to "blurRadius=4,refract=1.0,bevel=1.6,disp=0.0,sat=1.0,tint=1.0,rim=1.0,rimW=1.0,db=1.0,gc=1.0,customBlur=0,customTint=0",
+                "scoped_glass_configs" to listOf(
+                    "heads_up\t0.5\tcustom\tblurRadius=4,refract=1.0,bevel=1.6,disp=0.0,sat=1.0,tint=1.0,rim=1.0,rimW=1.0,db=1.0,gc=1.0,customBlur=0,customTint=0",
+                    "fluid_cloud\t0.0\tcustom\tblurRadius=4,refract=1.0,bevel=1.6,disp=0.0,sat=1.0,tint=1.0,rim=1.0,rimW=1.0,db=1.0,gc=1.0,customBlur=0,customTint=0",
+                    "control_center\t0.0\tcustom\tblurRadius=1,refract=1.0,bevel=1.6,disp=0.0,sat=1.4,tint=1.0,rim=0.6,rimW=1.0,db=1.0,gc=1.0,customBlur=1,customTint=0",
+                ).joinToString("\n"),
+            )
+
+        /** The same as settings, for the reset value of each option. */
+        val DEFAULTS: PanelSettings by lazy { fromValues(DEFAULT_VALUES) }
+
         /** Both sides share this format: prefixed values plus the unprefixed master switch. */
         fun fromPreferences(all: Map<String, *>): PanelSettings {
-            val values = HashMap<String, Any?>()
+            // Defaults are not stored.
+            val values = HashMap<String, Any?>(DEFAULT_VALUES)
             for ((key, value) in all) if (key.startsWith(PREFIX)) values[key.substring(PREFIX.length)] = value
             values["enabled"] = all[MASTER_KEY] == true
-            // Defaults are not stored, and a missing dark tone would otherwise copy the light one.
-            values.putIfAbsent("dark_tone", 0f)
             return fromValues(values)
         }
 
         /** The stored values that differ, with null for a value that returns to its default. */
         fun changes(before: PanelSettings, after: PanelSettings): Map<String, Any?> {
             val old = before.toValues()
-            val defaults = PanelSettings().toValues()
             return after.toValues().filter { (key, value) -> old[key] != value }
-                .entries.associate { (key, value) -> PREFIX + key to value.takeIf { it != defaults[key] } }
+                .entries.associate { (key, value) -> PREFIX + key to value.takeIf { it != DEFAULT_VALUES[key] } }
         }
 
         fun fromValues(p: Map<String, *>): PanelSettings {
