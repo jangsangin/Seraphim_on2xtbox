@@ -108,6 +108,11 @@ internal open class HotReloadResourceCoordinator(
         imported = imported - key
     }
 
+    fun discardRestoredStates(matches: (String) -> Boolean) = synchronized(lock) {
+        check(staging) { "Only a staged generation can discard legacy state" }
+        imported = imported.filterKeys { !matches(it) }
+    }
+
     fun afterCommit(action: () -> Unit) {
         val owner = HookActivationScope.current
         val invoke: () -> Unit = if (owner == null) action else ({ owner.run(action) })

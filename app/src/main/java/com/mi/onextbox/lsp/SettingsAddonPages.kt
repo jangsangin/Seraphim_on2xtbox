@@ -36,6 +36,7 @@ import com.mi.onextbox.ui.screens.shadeThemeLabel
 import com.mi.onextbox.ui.screens.railIconLabel
 import com.mi.onextbox.ui.screens.systemCustomizationDefinition
 import com.mi.onextbox.lsp.SystemCustomizationSettings as Custom
+import com.mi.onextbox.lsp.LauncherHyperMotionSettings as HyperMotion
 import com.mi.onextbox.lsp.LauncherIosMotionSettings as Motion
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -116,6 +117,7 @@ internal object SettingsAddonPages {
     private const val POWER = "power."
     private const val CUSTOM_NUMBER = "custom."
     private const val IOS = "iosmotion."
+    private const val HYPER = "hypermotion."
     private const val KP = "kp."
     private const val LFEAT = "lfeat."
     private const val APPEARANCE = "appearance."
@@ -151,10 +153,10 @@ internal object SettingsAddonPages {
     private const val ACTION_NB_UNDO = "nb.undo"
     private const val ACTION_NB_REFRESH = "nb.refresh"
     private const val ACTION_PUSH_REFRESH = "push.refresh"
+    private const val ACTION_GLASS_TEST = "glasstest.headsup"
     private const val GLASS_ON = "glass.enabled"
+    /** glass.<page>.<row key> */
     private const val GLASS = "glass."
-    private const val GLASS_SCENE = "glassscene."
-    private const val LG_SURFACE = "lg.surface"
     private const val APPS_ENABLED = "appsenabled."
     private const val NOTI_REMOVE = "notiremove."
     private const val CARRIER_ENABLED = "carrier.enabled"
@@ -515,8 +517,7 @@ internal object SettingsAddonPages {
             FeaturePageMode.SystemUiIconOrder -> iconOrder(context)
             FeaturePageMode.EsimDiagnostics -> esimDiagnostics(context)
             FeaturePageMode.NotificationBatch -> notificationBatch(context)
-            FeaturePageMode.SoftLightGlass -> softLightGlass(context)
-            FeaturePageMode.LiquidGlass -> liquidGlass(context)
+            in ColorGlassPages.pages -> colorGlass(context, mode)
             FeaturePageMode.DesktopHiddenApps -> appPicker(context, HIDDEN_APPS)
             FeaturePageMode.SystemUiFluidCloudMediaBlacklist -> appPicker(context, FLUID_APPS)
             FeaturePageMode.NotificationRemoval -> page(context, mode) {
@@ -809,103 +810,56 @@ internal object SettingsAddonPages {
             context.getString(R.string.soft_light_glass_title), ""))
     }
 
-    /** SoftLightGlassPage + SoftLightGlassControls, row for row. */
-    private fun softLightGlass(context: Context): List<SettingsAddonRow> {
-        fun s(id: Int) = context.getString(id)
-        val settings = SoftLightGlassSettings
-        val on = settings.enabled(context)
-        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Switch(GLASS_ON, s(R.string.soft_light_glass_title),
-            s(R.string.soft_light_glass_summary), on))
-        if (!on) return rows
-        val state = settings.read(context)
-        val style = state.getValue(settings.STYLE)
-        val lowPower = state[settings.LOW_POWER] == 1
-        val styles = listOf(s(R.string.glass_style_soft), s(R.string.glass_style_liquid), "LiquidGlass", "Backdrop")
-        rows += SettingsAddonRow.Choice(GLASS + settings.STYLE, s(R.string.glass_style), styles[style.coerceIn(styles.indices)],
-            styles, styles.indices.map { it.toString() }, style.toString())
-        rows += SettingsAddonRow.Switch(GLASS + settings.LOW_POWER, s(R.string.glass_low_power), s(R.string.glass_low_power_summary), lowPower)
-        val rim = settings.rimLightKey(style)
-        rows += SettingsAddonRow.Switch(GLASS + rim, s(R.string.glass_rim_light), "", state.getValue(rim) != 0)
-        if (style == settings.LIQUID) rows += SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + FeaturePageMode.LiquidGlass.name,
-            s(R.string.lg_settings), s(R.string.lg_beta_notice))
-
-        val custom = state[settings.CUSTOM] == 1
-        val scopes = listOf(s(R.string.glass_scope_all), s(R.string.glass_scope_selected))
-        rows += SettingsAddonRow.Category(s(R.string.glass_scope))
-        rows += SettingsAddonRow.Choice(GLASS + settings.CUSTOM, s(R.string.glass_scope), scopes[if (custom) 1 else 0],
-            scopes, listOf("0", "1"), if (custom) "1" else "0")
-        if (custom) {
-            val selected = state.getValue(settings.SELECTION)
-            SoftLightGlassSettings.Scene.entries.forEach { scene ->
-                rows += SettingsAddonRow.Switch(GLASS_SCENE + scene.name, s(scene.title), "", selected and scene.bit != 0)
-            }
-        }
-
-        rows += SettingsAddonRow.Category(s(R.string.glass_optics))
-        rows += SettingsAddonRow.Switch(GLASS + settings.KEEP_WHITE, s(R.string.glass_keep_white), "", state[settings.KEEP_WHITE] == 1)
-        if (style != settings.LIQUID) SoftLightGlassSettings.Parameter.entries.forEach { p ->
-            val response = p == SoftLightGlassSettings.Parameter.RESPONSE
-            if (response && !lowPower) rows += SettingsAddonRow.Switch(GLASS + settings.GYRO, s(R.string.glass_gyro), "", state[settings.GYRO] == 1)
-            if (!response || (state[settings.GYRO] == 1 && !lowPower)) {
-                rows += SettingsAddonRow.Slider(GLASS + p.key, s(p.title), "", p.min, p.max, state.getValue(p.key),
-                    if (p == SoftLightGlassSettings.Parameter.ANGLE) "°" else "%", p.default, currentValue(context), step = 5)
-            }
-        }
-        return rows
+    /** The app's ColorGlassPage, from the same row list. */
+    private fun colorGlass(context: Context, mode: FeaturePageMode): List<SettingsAddonRow> {
+        val on = ColorGlassSettings.enabled(context)
+        val master = listOf(SettingsAddonRow.Switch(GLASS_ON, context.getString(R.string.soft_light_glass_title),
+            context.getString(R.string.soft_light_glass_summary), on))
+        if (!on) return master
+        fun page(target: FeaturePageMode, title: String, summary: String) =
+            SettingsAddonRow.Page(C.PAGE_ENABLED_PREFIX + target.name, title, summary)
+        val rows = ColorGlassPages(context, ColorGlassSettings.read(context)).rows(mode).flatMap { row -> when (row) {
+            is GlassRow.Section -> listOf(SettingsAddonRow.Category(row.title))
+            // A stock switch row has no second tap target, so its page follows as a row of its own.
+            is GlassRow.Toggle -> listOfNotNull(SettingsAddonRow.Switch(glassKey(mode, row.key), row.title, row.summary, row.checked),
+                row.page?.let { page(it, context.getString(R.string.cg_details, row.title), "") })
+            is GlassRow.Slider -> listOf(SettingsAddonRow.Slider(glassKey(mode, row.key), row.title, row.summary,
+                row.range.first, row.range.last, row.value, row.unit, row.default, currentValue(context),
+                divisor = row.divisor, reset = row.reset, enabled = row.enabled))
+            is GlassRow.Choice -> listOf(SettingsAddonRow.Choice(glassKey(mode, row.key), row.title, row.labels[row.selected],
+                row.labels, row.labels.indices.map { it.toString() }, row.selected.toString()))
+            is GlassRow.Color -> listOf(colorRow(context, glassKey(mode, row.key), row.title, row.color?.let { it.toLong() and 0xffffffffL }))
+            is GlassRow.Page -> listOf(page(row.mode, row.title, row.summary))
+            is GlassRow.Action -> listOf(SettingsAddonRow.Action(glassKey(mode, row.key), row.title, "", confirm = row.confirm))
+            is GlassRow.TextInput -> listOf(SettingsAddonRow.Input(glassKey(mode, row.key), row.title, "", "", row.hint))
+            is GlassRow.HeadsUpTest -> listOf(SettingsAddonRow.Action(ACTION_GLASS_TEST, row.title, ""))
+            is GlassRow.Import -> listOf(SettingsAddonRow.Action(glassKey(mode, row.key), row.title, row.summary, confirm = row.confirm))
+        } }
+        return if (mode == FeaturePageMode.SoftLightGlass) master + rows else rows
     }
 
-    /** Surface picked on the Liquid Glass page; the app keeps it on screen only, so does the add-on. */
-    @Volatile private var liquidSurface = LiquidGlassTuning.Surface.DOCK
+    private fun glassKey(mode: FeaturePageMode, row: String) = "$GLASS${mode.name}.$row"
 
-    /** LiquidGlassPage: adjustment, surface, optics sliders and tint. */
-    private fun liquidGlass(context: Context): List<SettingsAddonRow> {
-        fun s(id: Int) = context.getString(id)
-        val prefs = LspPreferenceStore.prefs(context)
-        val state = LiquidGlassTuning.defaults.mapValues { (key, fallback) -> prefs.getInt(key, fallback) }
-        val unified = state.getValue(LiquidGlassTuning.UNIFIED) == 1
-        val surface = if (unified) LiquidGlassTuning.Surface.ALL else liquidSurface
-        val mode = state.getValue(surface.modeKey).coerceIn(0, LiquidGlassTuning.CUSTOM_TINT)
-        val rows = mutableListOf<SettingsAddonRow>(SettingsAddonRow.Category(s(R.string.lg_beta_notice)))
-        val adjust = listOf(s(R.string.lg_adjust_all), s(R.string.lg_adjust_separately))
-        rows += SettingsAddonRow.Choice(GLASS + LiquidGlassTuning.UNIFIED, s(R.string.lg_adjustment), adjust[if (unified) 0 else 1],
-            adjust, listOf("1", "0"), if (unified) "1" else "0")
-        if (!unified) {
-            val names = LiquidGlassTuning.surfaces.map { s(it.title) }
-            rows += SettingsAddonRow.Choice(LG_SURFACE, s(R.string.lg_surface), s(liquidSurface.title),
-                names, LiquidGlassTuning.surfaces.map { it.name }, liquidSurface.name)
+    /** Finds the changed row again and stores what the row itself makes of the new value. */
+    private fun changeGlass(context: Context, key: String, value: Any?): SettingsAddonResult {
+        val (page, name) = key.removePrefix(GLASS).split('.', limit = 2).takeIf { it.size == 2 } ?: return SettingsAddonResult(false)
+        val mode = ColorGlassPages.pages.firstOrNull { it.name == page } ?: return SettingsAddonResult(false)
+        val current = ColorGlassPages(context, ColorGlassSettings.read(context)).rows(mode)
+        current.firstOrNull { value == null && it is GlassRow.Import && it.key == name }?.let { row ->
+            return ok(refresh = true) { ColorGlassImport.run(context, (row as GlassRow.Import).fromFile) }
         }
-        fun slider(c: LiquidGlassTuning.Control) {
-            val key = surface.key(c)
-            rows += SettingsAddonRow.Slider(GLASS + key, s(c.title), "", c.range.first, c.range.last,
-                state.getValue(key).coerceIn(c.range), "", surface.default(c), currentValue(context), divisor = c.divisor)
-        }
-        rows += SettingsAddonRow.Category(s(R.string.glass_optics))
-        listOf(LiquidGlassTuning.Control.BEZEL, LiquidGlassTuning.Control.BLUR, LiquidGlassTuning.Control.SAMPLING,
-            LiquidGlassTuning.Control.THICKNESS, LiquidGlassTuning.Control.INDEX, LiquidGlassTuning.Control.REFRACTION,
-            LiquidGlassTuning.Control.SPECULAR).forEach(::slider)
-        rows += SettingsAddonRow.Category(s(R.string.lg_tint))
-        val tints = listOf(R.string.theme_mode_system, R.string.theme_mode_light, R.string.theme_mode_dark, R.string.lg_custom_color).map(::s)
-        rows += SettingsAddonRow.Choice(GLASS + surface.modeKey, s(R.string.lg_tint), tints[mode], tints, tints.indices.map { it.toString() }, mode.toString())
-        if (mode == 0 || mode == 1) slider(LiquidGlassTuning.Control.LIGHT)
-        if (mode == 0 || mode == 2) slider(LiquidGlassTuning.Control.DARK)
-        if (mode == LiquidGlassTuning.CUSTOM_TINT) {
-            rows += colorRow(context, GLASS + surface.colorKey, R.string.lg_custom_color,
-                state.getValue(surface.colorKey).toLong() and 0xffffffffL, systemDefault = false)
-        }
-        return rows
-    }
-
-    private fun setGlass(context: Context, key: String, value: Any?): SettingsAddonResult {
-        val name = key.removePrefix(GLASS)
-        val number = when (value) {
-            is Boolean -> if (value) 1 else 0
-            is Int -> value
-            is String -> if (name.endsWith("tint_argb"))
-                (if (value.isEmpty()) LiquidGlassTuning.DEFAULT_COLOR else runCatching { android.graphics.Color.parseColor(value) }.getOrNull())
-                else value.toIntOrNull()
-            else -> null
-        } ?: return SettingsAddonResult(false)
-        return ok(refresh = true) { SoftLightGlassSettings.save(context, name, number) }
+        val next = current.firstNotNullOfOrNull { row -> when (row) {
+            is GlassRow.Toggle -> (value as? Boolean)?.takeIf { row.key == name }?.let(row.update)
+            is GlassRow.Slider -> (value as? Int)?.takeIf { row.key == name && (it in row.range || it == row.reset) }?.let(row.update)
+            is GlassRow.Choice -> (value as? String)?.toIntOrNull()?.takeIf { row.key == name && it in row.labels.indices }?.let(row.update)
+            is GlassRow.Color -> if (row.key != name || value !is String) null
+                else if (value.isEmpty()) row.update(null)
+                else runCatching { android.graphics.Color.parseColor(value) }.getOrNull()?.let(row.update)
+            is GlassRow.TextInput -> (value as? String)?.trim()?.takeIf { row.key == name && it.isNotEmpty() }?.let(row.update)
+            is GlassRow.Action -> if (row.key == name && value == null) row.update() else null
+            is GlassRow.Section, is GlassRow.Page, is GlassRow.HeadsUpTest, is GlassRow.Import -> null
+        } } ?: return SettingsAddonResult(false)
+        return ok(refresh = true) { ColorGlassSettings.save(context, next) }
     }
 
     /** Kind filter on the app-error list (0 = all); on screen only, like the app's. */
@@ -1557,12 +1511,15 @@ internal object SettingsAddonPages {
     }
 
     /** SettingsColorPicker: system default, common colours, or a typed #AARRGGBB. */
-    private fun colorRow(context: Context, key: String, title: Int, color: Long?, systemDefault: Boolean = true): SettingsAddonRow.Color {
+    private fun colorRow(context: Context, key: String, title: Int, color: Long?, systemDefault: Boolean = true) =
+        colorRow(context, key, context.getString(title), color, systemDefault)
+
+    private fun colorRow(context: Context, key: String, title: String, color: Long?, systemDefault: Boolean = true): SettingsAddonRow.Color {
         val value = color?.let { String.format("#%08X", it) }.orEmpty()
         val presets = listOf("#FFFFFFFF", "#FF000000", "#FF3478F6", "#FFFF453A", "#FF30D158", "#FFFFD60A", "#FFBF5AF2")
         val choices = (if (systemDefault) listOf(context.getString(R.string.custom_system_default) to "") else emptyList()) + presets.map { it to it } +
             (context.getString(R.string.settings_addon_color_custom) to C.COLOR_CUSTOM)
-        return SettingsAddonRow.Color(key, context.getString(title),
+        return SettingsAddonRow.Color(key, title,
             if (color == null) context.getString(R.string.feature_slider_current_default)
             else context.getString(R.string.feature_slider_current_value, value), value, choices)
     }
@@ -1571,7 +1528,7 @@ internal object SettingsAddonPages {
     private fun subPages(context: Context, mode: FeaturePageMode): List<FeaturePageMode> = when (mode) {
         FeaturePageMode.Coui -> if (true)
             listOf(FeaturePageMode.SoftLightGlass) else emptyList()
-        FeaturePageMode.SoftLightGlass -> listOf(FeaturePageMode.LiquidGlass)
+        FeaturePageMode.SoftLightGlass -> ColorGlassPages.subPages
         FeaturePageMode.SystemUiFluidCloud -> listOf(FeaturePageMode.SystemUiFluidCloudMediaBlacklist)
         FeaturePageMode.SystemUiStatusBarLayout -> listOf(FeaturePageMode.SystemUiIconOrder)
         FeaturePageMode.SystemUiNotificationCenter -> listOf(FeaturePageMode.NotificationRemoval)
@@ -1612,6 +1569,7 @@ internal object SettingsAddonPages {
             FeaturePageMode.Aod -> pageOptions(context, mode) + aodBrightness(context)
             FeaturePageMode.SystemUiBackGesture -> backGesture(context)
             FeaturePageMode.DesktopIosMotion -> iosMotion(context)
+            FeaturePageMode.DesktopHyperMotion -> hyperMotion(context)
             FeaturePageMode.Keyboard -> pageOptions(context, mode) +
                 if (true)
                     keyboardPictorial(context, KeyboardPictorialSettings.keyboard) else emptyList()
@@ -1947,6 +1905,31 @@ internal object SettingsAddonPages {
             switch(Motion.BOUNCE, R.string.launcher_ios_bounce, R.string.launcher_ios_bounce_summary))
         if (enabled && state.enabled(Motion.BOUNCE)) rows += slider(Motion.bounce, R.string.launcher_ios_bounce_strength)
         rows += listOf(SettingsAddonRow.Category(s(R.string.launcher_ios_timing_group)), slider(Motion.slow, R.string.launcher_ios_slow_motion))
+        return rows
+    }
+
+    /** LauncherHyperMotionPage: every switch and slider, shown and enabled under the same conditions. */
+    private fun hyperMotion(context: Context): List<SettingsAddonRow> {
+        val state = HyperMotion.state(context)
+        val enabled = state.enabled(HyperMotion.ENABLED)
+        fun s(id: Int) = context.getString(id)
+        fun switch(key: String, title: Int, summary: Int) = SettingsAddonRow.Switch(HYPER + key, s(title), s(summary),
+            state.enabled(key), key == HyperMotion.ENABLED || enabled)
+        fun slider(number: HyperMotion.Number, title: Int) = SettingsAddonRow.Slider(HYPER + number.key, s(title), "", number.min, number.max,
+            state.value(number), "%", number.default, enabled = enabled)
+        val depth = enabled && state.enabled(HyperMotion.DEPTH)
+        val rows = mutableListOf<SettingsAddonRow>(
+            switch(HyperMotion.ENABLED, R.string.launcher_hyper_motion_enable, R.string.launcher_hyper_motion_summary),
+            SettingsAddonRow.Category(s(R.string.launcher_hyper_stack_group)),
+            switch(HyperMotion.STACK, R.string.launcher_hyper_stack, R.string.launcher_hyper_stack_summary))
+        if (enabled && state.enabled(HyperMotion.STACK)) rows += listOf(
+            switch(HyperMotion.STACK_BLUR, R.string.launcher_hyper_stack_blur, R.string.launcher_hyper_stack_blur_summary),
+            slider(HyperMotion.stackAmount, R.string.launcher_hyper_stack_amount))
+        rows += listOf(SettingsAddonRow.Category(s(R.string.launcher_hyper_app_group)),
+            switch(HyperMotion.DEPTH, R.string.launcher_hyper_depth, R.string.launcher_hyper_depth_summary))
+        if (depth) rows += slider(HyperMotion.depthScale, R.string.launcher_hyper_depth_scale)
+        rows += switch(HyperMotion.WINDOW, R.string.launcher_hyper_window, R.string.launcher_hyper_window_summary)
+        if (depth || (enabled && state.enabled(HyperMotion.WINDOW))) rows += slider(HyperMotion.speed, R.string.launcher_hyper_speed)
         return rows
     }
 
@@ -2322,20 +2305,8 @@ internal object SettingsAddonPages {
             key.startsWith(SB_ORDER) || key.startsWith(SB_SIM_ORDER) -> setIconOrder(context, key, value)
             key == TOUCH_OVERRIDE || key == TOUCH_AUTO_START -> setTouch(context, key, value as Boolean)
             key == COUI_DIVIDERS -> ok { CouiDividerSettings.setEnabled(context, value as Boolean) }
-            key == GLASS_ON -> ok(refresh = true) {
-                SoftLightGlassSettings.setEnabled(context, value as Boolean)
-                if (value) SoftLightGlassSettings.requestInstalledScopes(context)
-            }
-            key.startsWith(GLASS_SCENE) -> SoftLightGlassSettings.Scene.entries.firstOrNull { GLASS_SCENE + it.name == key }?.let { scene ->
-                ok(refresh = true) {
-                    val selected = SoftLightGlassSettings.read(context).getValue(SoftLightGlassSettings.SELECTION)
-                    SoftLightGlassSettings.save(context, SoftLightGlassSettings.SELECTION,
-                        if (value as Boolean) selected or scene.bit else selected and scene.bit.inv())
-                }
-            } ?: SettingsAddonResult(false)
-            key == LG_SURFACE -> LiquidGlassTuning.surfaces.firstOrNull { it.name == value }
-                ?.let { liquidSurface = it; SettingsAddonResult(true, refresh = true) } ?: SettingsAddonResult(false)
-            key.startsWith(GLASS) -> setGlass(context, key, value)
+            key == GLASS_ON -> ok(refresh = true) { ColorGlassSettings.setEnabled(context, value as Boolean) }
+            key.startsWith(GLASS) -> changeGlass(context, key, value)
             key.startsWith(APPS_ENABLED) -> when (key.removePrefix(APPS_ENABLED)) {
                 HIDDEN_APPS -> ok(refresh = true) { HideRecentAppsSettings.setEnabled(context, value as Boolean) }
                 FLUID_APPS -> ok(refresh = true) { FluidCloudMediaSettings.setEnabled(context, value as Boolean) }
@@ -2409,6 +2380,15 @@ internal object SettingsAddonPages {
                 when (value) {
                     is Boolean -> ok(refresh = true) { Motion.set(context, name, value) }
                     is Int -> Motion.numbers.firstOrNull { it.key == name }?.let { number -> ok { Motion.set(context, number, value) } }
+                        ?: SettingsAddonResult(false)
+                    else -> SettingsAddonResult(false)
+                }
+            }
+            key.startsWith(HYPER) -> {
+                val name = key.removePrefix(HYPER)
+                when (value) {
+                    is Boolean -> ok(refresh = true) { HyperMotion.set(context, name, value) }
+                    is Int -> HyperMotion.numbers.firstOrNull { it.key == name }?.let { number -> ok { HyperMotion.set(context, number, value) } }
                         ?: SettingsAddonResult(false)
                     else -> SettingsAddonResult(false)
                 }
@@ -2493,6 +2473,7 @@ internal object SettingsAddonPages {
             val mode = FeaturePageMode.entries.firstOrNull { it.name == key.removePrefix(ACTION_SCOPE_REBOOT) } ?: return SettingsAddonResult(false)
             return restart(context, scopePackages(context, mode).orEmpty(), reboot = true)
         }
+        if (key.startsWith(GLASS)) return changeGlass(context, key, null)
         if (key.startsWith("touch.")) touchAction(context, key)?.let { return it }
         if (key == ACTION_OTA_ART_RESTORE) return runCatching { OtaArtwork.save(context, null, null, OtaCrop()) }.fold(
             { SettingsAddonResult(true, refresh = true) },
@@ -2515,6 +2496,8 @@ internal object SettingsAddonPages {
             return restart(context, packages, reboot = mode == FeaturePageMode.CorePatch || FeatureRestartPlan(packages).requiresDeviceReboot)
         }
         return when (key) {
+            ACTION_GLASS_TEST -> if (ColorGlassSettings.sendHeadsUpTest(context)) SettingsAddonResult(true)
+                else SettingsAddonResult(false, context.getString(R.string.cg_heads_up_test_denied))
             ACTION_CARRIER_RESET -> ok(refresh = true) { CarrierNameSettings.resetNames(context) }
             ACTION_NB_REFRESH -> {
                 com.mi.onextbox.ui.screens.ManageableAppCatalog.invalidate()

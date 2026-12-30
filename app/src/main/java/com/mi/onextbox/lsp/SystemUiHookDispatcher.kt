@@ -3,6 +3,7 @@ package com.mi.onextbox.lsp
 import com.mi.onextbox.diagnostics.RuntimeDiagnostics
 import com.mi.onextbox.lsp.compat.AdaptationRuntimePolicy
 import com.mi.onextbox.lsp.compat.ModernHotReloadSession
+import dev.glass.soundbar.SoundbarModule
 
 /** SystemUI's entry point for both the initial process and a hot-reload replay. */
 internal object SystemUiHookDispatcher {
@@ -11,8 +12,6 @@ internal object SystemUiHookDispatcher {
     fun install(profile: SystemAdaptationVersion, classLoader: ClassLoader, sourceDir: String, processName: String) {
         if (!AdaptationRuntimePolicy.allowsPackage(profile, PACKAGE)) return
         CouiDividerHooker.hook(PACKAGE, classLoader, sourceDir, systemUi = true)
-        runCatching { SoftLightGlassHooker.hook(PACKAGE, processName, classLoader, sourceDir) }
-            .onFailure { HookLog.w("ONextBox-SoftLight", "Material hooks unavailable in $PACKAGE", it) }
         ThemeNightResourcesHook.installForSystemUi(classLoader)
         InstallerRedirectHooker.hookApp()
         SystemUiRetiredOptimizations.retirePreviousHooks()
@@ -80,5 +79,6 @@ internal object SystemUiHookDispatcher {
         RuntimeDiagnostics.measure("StatusBarKeepHooker.hook") { StatusBarKeepHooker.hook(classLoader) }
         // Last, so the positional hook IDs of the adapters above keep their order.
         RuntimeDiagnostics.measure("ControlCentreGridHooker.hook") { ControlCentreGridHooker.hook(classLoader) }
+        RuntimeDiagnostics.measure("SoundbarModule.install") { SoundbarModule.install(PACKAGE, classLoader) }
     }
 }

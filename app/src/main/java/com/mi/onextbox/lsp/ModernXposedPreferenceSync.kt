@@ -164,6 +164,33 @@ object ModernXposedPreferenceSync : XposedServiceHelper.OnServiceListener {
         }.get()
     }
 
+    /** One confirmed transaction for a page whose single action changes several values. Null removes a key. */
+    fun setValuesAndSync(context: Context, values: Map<String, Any?>) {
+        values.keys.forEach { require(publishablePreference(it)) { "Retired or reserved preference: $it" } }
+        val started = System.nanoTime()
+        initialize(context)
+        initializer.submit {
+            try {
+                val local = checkNotNull(localPreferences) { "Local preferences are not ready" }
+                val bound = checkNotNull(remoteBinding.get()) { "Xposed service is not connected" }
+                commitConfirmedPreferences(local, bound.preferences, values, ::putValue, ::stampPublication) {
+                    LspFrameworkService.isCurrent(bound.service)
+                }
+                bound.mirrored?.let { mirror ->
+                    values.forEach { (key, value) -> if (value == null) mirror.remove(key) else mirror[key] = value }
+                }
+                lastDiagnosticWrite = System.currentTimeMillis()
+                lastDiagnosticError = null
+                recordConfirmation(values.keys.joinToString(), started)
+            } catch (error: Throwable) {
+                remoteBinding.get()?.mirrored = null
+                lastDiagnosticError = error.toString()
+                ConfigSyncStatus.failed("framework preferences")
+                throw error
+            }
+        }.get()
+    }
+
     private fun scheduleSync(key: String? = null) {
         pendingChanges.add(key)
         scheduleDrain()

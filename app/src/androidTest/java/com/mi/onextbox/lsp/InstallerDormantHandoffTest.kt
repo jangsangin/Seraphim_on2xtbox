@@ -175,7 +175,6 @@ internal object DormantInstallerGeneration {
             val host = InstallerCleanupSettings.PACKAGE_INSTALLER
             val apk = "/system/nonexistent.apk"
             CouiDividerHooker.hook(host, loader, apk, systemUi = false)
-            SoftLightGlassHooker.hook(host, host, loader, apk)
             ThemeNightResourcesHook.install(loader)
             InstallerRedirectHooker.hookApp()
             for (pkg in InstallerCleanupSettings.packages) InstallerCleanupHooker.hook(loader, apk, pkg)

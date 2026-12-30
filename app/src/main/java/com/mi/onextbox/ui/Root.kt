@@ -272,6 +272,33 @@ private sealed interface RootRoute : NavKey {
     data object FeatureLiquidGlass : RootRoute
 
     @Serializable
+    data object FeatureGlassVolume : RootRoute
+
+    @Serializable
+    data object FeatureGlassVolumeTone : RootRoute
+
+    @Serializable
+    data object FeatureGlassNotification : RootRoute
+
+    @Serializable
+    data object FeatureGlassHeadsUp : RootRoute
+
+    @Serializable
+    data object FeatureGlassFluidCloud : RootRoute
+
+    @Serializable
+    data object FeatureGlassControlCenter : RootRoute
+
+    @Serializable
+    data object FeatureGlassLockscreen : RootRoute
+
+    @Serializable
+    data object FeatureGlassLauncher : RootRoute
+
+    @Serializable
+    data object FeatureGlassRecents : RootRoute
+
+    @Serializable
     data object FeatureTools : RootRoute
 
     @Serializable
@@ -303,6 +330,9 @@ private sealed interface RootRoute : NavKey {
 
     @Serializable
     data object FeatureDesktopIosMotion : RootRoute
+
+    @Serializable
+    data object FeatureDesktopHyperMotion : RootRoute
 
     @Serializable
     data object FeatureSystemUi : RootRoute
@@ -617,6 +647,15 @@ private fun FeaturePageMode.toRootRoute(): RootRoute? = when (this) {
     FeaturePageMode.Coui -> RootRoute.FeatureCoui
     FeaturePageMode.SoftLightGlass -> RootRoute.FeatureSoftLightGlass
     FeaturePageMode.LiquidGlass -> RootRoute.FeatureLiquidGlass
+    FeaturePageMode.GlassVolume -> RootRoute.FeatureGlassVolume
+    FeaturePageMode.GlassVolumeTone -> RootRoute.FeatureGlassVolumeTone
+    FeaturePageMode.GlassNotification -> RootRoute.FeatureGlassNotification
+    FeaturePageMode.GlassHeadsUp -> RootRoute.FeatureGlassHeadsUp
+    FeaturePageMode.GlassFluidCloud -> RootRoute.FeatureGlassFluidCloud
+    FeaturePageMode.GlassControlCenter -> RootRoute.FeatureGlassControlCenter
+    FeaturePageMode.GlassLockscreen -> RootRoute.FeatureGlassLockscreen
+    FeaturePageMode.GlassLauncher -> RootRoute.FeatureGlassLauncher
+    FeaturePageMode.GlassRecents -> RootRoute.FeatureGlassRecents
     FeaturePageMode.Tools -> RootRoute.FeatureTools
     FeaturePageMode.GlobalLocalization -> RootRoute.FeatureGlobalLocalization
     FeaturePageMode.GlobalSpoofing -> RootRoute.FeatureGlobalSpoofing
@@ -630,6 +669,7 @@ private fun FeaturePageMode.toRootRoute(): RootRoute? = when (this) {
     FeaturePageMode.DesktopHiddenApps -> RootRoute.FeatureDesktopHiddenApps
     FeaturePageMode.DesktopPages -> RootRoute.FeatureDesktopPages
     FeaturePageMode.DesktopIosMotion -> RootRoute.FeatureDesktopIosMotion
+    FeaturePageMode.DesktopHyperMotion -> RootRoute.FeatureDesktopHyperMotion
     FeaturePageMode.SystemUi -> RootRoute.FeatureSystemUi
     FeaturePageMode.SystemUiNative -> RootRoute.FeatureSystemUiNative
     FeaturePageMode.SystemUiBackGesture -> RootRoute.FeatureSystemUiBackGesture
@@ -1101,6 +1141,15 @@ fun Root(
                     subclass(RootRoute.FeatureCoui::class)
                     subclass(RootRoute.FeatureSoftLightGlass::class)
                     subclass(RootRoute.FeatureLiquidGlass::class)
+                    subclass(RootRoute.FeatureGlassVolume::class)
+                    subclass(RootRoute.FeatureGlassVolumeTone::class)
+                    subclass(RootRoute.FeatureGlassNotification::class)
+                    subclass(RootRoute.FeatureGlassHeadsUp::class)
+                    subclass(RootRoute.FeatureGlassFluidCloud::class)
+                    subclass(RootRoute.FeatureGlassControlCenter::class)
+                    subclass(RootRoute.FeatureGlassLockscreen::class)
+                    subclass(RootRoute.FeatureGlassLauncher::class)
+                    subclass(RootRoute.FeatureGlassRecents::class)
                     subclass(RootRoute.FeatureTools::class)
                     subclass(RootRoute.FeatureGlobalLocalization::class)
                     subclass(RootRoute.FeatureGlobalSpoofing::class)
@@ -1112,6 +1161,7 @@ fun Root(
                     subclass(RootRoute.FeatureDesktopHiddenApps::class)
                     subclass(RootRoute.FeatureDesktopPages::class)
                     subclass(RootRoute.FeatureDesktopIosMotion::class)
+                    subclass(RootRoute.FeatureDesktopHyperMotion::class)
                     subclass(RootRoute.FeatureSystemUi::class)
                     subclass(RootRoute.FeatureSystemUiNative::class)
                     subclass(RootRoute.FeatureSystemUiBackGesture::class)
@@ -2376,6 +2426,33 @@ fun Root(
             entry<RootRoute.FeatureLiquidGlass> {
                 featureEntryContent(FeaturePageMode.LiquidGlass)
             }
+            entry<RootRoute.FeatureGlassVolume> {
+                featureEntryContent(FeaturePageMode.GlassVolume)
+            }
+            entry<RootRoute.FeatureGlassVolumeTone> {
+                featureEntryContent(FeaturePageMode.GlassVolumeTone)
+            }
+            entry<RootRoute.FeatureGlassNotification> {
+                featureEntryContent(FeaturePageMode.GlassNotification)
+            }
+            entry<RootRoute.FeatureGlassHeadsUp> {
+                featureEntryContent(FeaturePageMode.GlassHeadsUp)
+            }
+            entry<RootRoute.FeatureGlassFluidCloud> {
+                featureEntryContent(FeaturePageMode.GlassFluidCloud)
+            }
+            entry<RootRoute.FeatureGlassControlCenter> {
+                featureEntryContent(FeaturePageMode.GlassControlCenter)
+            }
+            entry<RootRoute.FeatureGlassLockscreen> {
+                featureEntryContent(FeaturePageMode.GlassLockscreen)
+            }
+            entry<RootRoute.FeatureGlassLauncher> {
+                featureEntryContent(FeaturePageMode.GlassLauncher)
+            }
+            entry<RootRoute.FeatureGlassRecents> {
+                featureEntryContent(FeaturePageMode.GlassRecents)
+            }
             entry<RootRoute.FeatureSoftLightGlass> {
                 featureEntryContent(FeaturePageMode.SoftLightGlass)
             }
@@ -2411,6 +2488,9 @@ fun Root(
             }
             entry<RootRoute.FeatureDesktopIosMotion> {
                 featureEntryContent(FeaturePageMode.DesktopIosMotion)
+            }
+            entry<RootRoute.FeatureDesktopHyperMotion> {
+                featureEntryContent(FeaturePageMode.DesktopHyperMotion)
             }
             entry<RootRoute.FeatureSystemUi> {
                 featureEntryContent(FeaturePageMode.SystemUi)

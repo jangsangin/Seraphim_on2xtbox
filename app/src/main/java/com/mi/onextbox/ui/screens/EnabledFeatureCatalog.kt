@@ -30,7 +30,7 @@ internal object EnabledFeatureCatalog {
         Entry(R.string.block_low_power_auto_super, FeaturePageMode.Battery) { context ->
             com.mi.onextbox.lsp.LspPreferenceStore.readBoolean(context, com.mi.onextbox.lsp.LowBatteryAutoSwitch.KEY, false)
         },
-        Entry(R.string.soft_light_glass_title, FeaturePageMode.SoftLightGlass) { SoftLightGlassSettings.enabled(it) },
+        Entry(R.string.soft_light_glass_title, FeaturePageMode.SoftLightGlass) { ColorGlassSettings.enabled(it) },
         Entry(R.string.app_lock_delay_title, FeaturePageMode.SecurityPermission) { AppLockDelaySettings.enabled(it) },
         *systemUiAppearanceFeatures.map { it.catalogEntry() }.toTypedArray(),
         SharedFeatureDefinitions.networkIdentity.catalogEntry(),
@@ -116,6 +116,7 @@ internal object EnabledFeatureCatalog {
         Entry(R.string.feature_google_messages_gemini_title, FeaturePageMode.GoogleMessages) { context -> GoogleMessagesConfig.isEnabled(context, GoogleMessagesConfig.Switch.Gemini) },
         Entry(R.string.feature_google_messages_copy_otp_title, FeaturePageMode.GoogleMessages) { context -> GoogleMessagesConfig.isEnabled(context, GoogleMessagesConfig.Switch.CopyOtp) },
         AdditionalFeatureDefinitions.launcherIosMotion.catalogEntry(),
+        AdditionalFeatureDefinitions.launcherHyperMotion.catalogEntry(),
         AdditionalFeatureDefinitions.keyboardMaterial.catalogEntry(),
         AdditionalFeatureDefinitions.keyboardBottomLift.catalogEntry(),
         AdditionalFeatureDefinitions.keyboardHideDismiss.catalogEntry(),

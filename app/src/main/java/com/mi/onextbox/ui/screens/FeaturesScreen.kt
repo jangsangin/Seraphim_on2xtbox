@@ -118,6 +118,15 @@ enum class FeaturePageMode(val isNestedPage: Boolean = false) {
     Coui(true),
     SoftLightGlass(true),
     LiquidGlass(true),
+    GlassVolume(true),
+    GlassVolumeTone(true),
+    GlassNotification(true),
+    GlassHeadsUp(true),
+    GlassFluidCloud(true),
+    GlassControlCenter(true),
+    GlassLockscreen(true),
+    GlassLauncher(true),
+    GlassRecents(true),
     Tools(true),
     More(true),
     GlobalLocalization(true),
@@ -130,6 +139,7 @@ enum class FeaturePageMode(val isNestedPage: Boolean = false) {
     DesktopHiddenApps(true),
     DesktopPages(true),
     DesktopIosMotion(true),
+    DesktopHyperMotion(true),
     SystemUi,
     SystemUiNative(true),
     SystemUiBackGesture(true),
@@ -559,8 +569,17 @@ internal fun featurePageTitle(context: android.content.Context, mode: FeaturePag
 /** Title of a feature page; also used outside Compose by the Settings add-on. */
 internal fun featurePageTitleRes(mode: FeaturePageMode): Int = when (mode) {
     FeaturePageMode.Coui -> R.string.coui_page_title
-    FeaturePageMode.LiquidGlass -> R.string.lg_settings
-    FeaturePageMode.SoftLightGlass -> R.string.soft_light_glass_title
+    FeaturePageMode.SoftLightGlass,
+    FeaturePageMode.LiquidGlass,
+    FeaturePageMode.GlassVolume,
+    FeaturePageMode.GlassVolumeTone,
+    FeaturePageMode.GlassNotification,
+    FeaturePageMode.GlassHeadsUp,
+    FeaturePageMode.GlassFluidCloud,
+    FeaturePageMode.GlassControlCenter,
+    FeaturePageMode.GlassLockscreen,
+    FeaturePageMode.GlassLauncher,
+    FeaturePageMode.GlassRecents -> com.mi.onextbox.lsp.ColorGlassPages.title(mode)
     FeaturePageMode.Tools -> R.string.tab_tools
     FeaturePageMode.GlobalLocalization -> R.string.global_localization_title
     FeaturePageMode.GlobalNetwork -> R.string.global_network_title
@@ -576,6 +595,7 @@ internal fun featurePageTitleRes(mode: FeaturePageMode): Int = when (mode) {
     FeaturePageMode.DesktopHiddenApps -> R.string.hide_recent_apps_title
     FeaturePageMode.DesktopPages -> R.string.desktop_category_pages
     FeaturePageMode.DesktopIosMotion -> R.string.launcher_ios_motion_title
+    FeaturePageMode.DesktopHyperMotion -> R.string.launcher_hyper_motion_title
     FeaturePageMode.SystemUi -> R.string.section_lsp
     FeaturePageMode.SystemUiNative -> R.string.feature_group_native
     FeaturePageMode.SystemUiBackGesture -> R.string.back_gesture_title
@@ -672,13 +692,24 @@ internal fun featureRestartPackages(mode: FeaturePageMode): List<String> = when 
     FeaturePageMode.Camera, FeaturePageMode.Gallery, FeaturePageMode.CameraWatermarks, FeaturePageMode.GalleryWatermarks ->
         listOf(com.mi.onextbox.lsp.CameraGallerySettings.PACKAGE_NAME, com.mi.onextbox.lsp.GalleryAiRetouchSettings.PACKAGE_NAME)
     FeaturePageMode.Coui -> com.mi.onextbox.lsp.CouiDividerSettings.recommendedPackages.toList()
-    FeaturePageMode.SoftLightGlass, FeaturePageMode.LiquidGlass -> com.mi.onextbox.lsp.SoftLightGlassSettings.mainPackages.toList()
+    FeaturePageMode.SoftLightGlass,
+    FeaturePageMode.LiquidGlass,
+    FeaturePageMode.GlassVolume,
+    FeaturePageMode.GlassVolumeTone,
+    FeaturePageMode.GlassNotification,
+    FeaturePageMode.GlassHeadsUp,
+    FeaturePageMode.GlassFluidCloud,
+    FeaturePageMode.GlassControlCenter,
+    FeaturePageMode.GlassLockscreen,
+    FeaturePageMode.GlassLauncher,
+    FeaturePageMode.GlassRecents -> com.mi.onextbox.lsp.ColorGlassSettings.packages
     FeaturePageMode.Desktop,
     FeaturePageMode.DesktopLayout,
     FeaturePageMode.DesktopRecent,
     FeaturePageMode.DesktopHiddenApps,
     FeaturePageMode.DesktopPages,
-    FeaturePageMode.DesktopIosMotion -> listOf(
+    FeaturePageMode.DesktopIosMotion,
+    FeaturePageMode.DesktopHyperMotion -> listOf(
         "com.android.launcher",
     )
     // All-apps number badges also hook the notification manager, which must restart to pick them up.
@@ -1645,8 +1676,17 @@ private fun FeatureSubPage(
 ) {
     when (mode) {
         FeaturePageMode.Coui -> CouiSystemMaterialSettingsGroup(onOpenSubPage)
-        FeaturePageMode.SoftLightGlass -> SoftLightGlassPage(onOpenSubPage)
-        FeaturePageMode.LiquidGlass -> LiquidGlassPage()
+        FeaturePageMode.SoftLightGlass,
+        FeaturePageMode.LiquidGlass,
+        FeaturePageMode.GlassVolume,
+        FeaturePageMode.GlassVolumeTone,
+        FeaturePageMode.GlassNotification,
+        FeaturePageMode.GlassHeadsUp,
+        FeaturePageMode.GlassFluidCloud,
+        FeaturePageMode.GlassControlCenter,
+        FeaturePageMode.GlassLockscreen,
+        FeaturePageMode.GlassLauncher,
+        FeaturePageMode.GlassRecents -> ColorGlassPage(mode, onOpenSubPage)
         FeaturePageMode.Tools -> ToolsMainPage(onOpenSubPage)
         FeaturePageMode.More -> MoreMainPage(onOpenSubPage)
         FeaturePageMode.GlobalLocalization -> GlobalLocalizationPage(onOpenSubPage)
@@ -1671,6 +1711,7 @@ private fun FeatureSubPage(
             onOpenSubPage = onOpenSubPage,
         )
         FeaturePageMode.DesktopIosMotion -> LauncherIosMotionPage()
+        FeaturePageMode.DesktopHyperMotion -> LauncherHyperMotionPage()
         FeaturePageMode.NotificationRemoval -> NotificationRemovalPage()
         FeaturePageMode.SystemUi -> SystemUiCategoriesPage(onOpenSubPage)
         FeaturePageMode.SystemUiIconOrder -> StatusBarIconOrderPage()
