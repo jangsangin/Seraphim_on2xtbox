@@ -26,6 +26,7 @@ internal fun desktopCategoryLinks(): List<FeatureCategoryLink> = listOf(
             FeatureCategoryLink(FeaturePageMode.DesktopRecent, R.string.feature_group_recent_tasks, R.string.desktop_recent_entry_summary),
             FeatureCategoryLink(FeaturePageMode.DesktopPages, R.string.desktop_category_pages, R.string.desktop_pages_entry_summary),
             FeatureCategoryLink(FeaturePageMode.DesktopIosMotion, R.string.launcher_ios_motion_title, R.string.launcher_ios_motion_summary),
+            FeatureCategoryLink(FeaturePageMode.DesktopHyperMotion, R.string.launcher_hyper_motion_title, R.string.launcher_hyper_motion_summary),
 )
 
 @Composable

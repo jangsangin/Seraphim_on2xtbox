@@ -4,6 +4,7 @@ import com.mi.onextbox.R
 import com.mi.onextbox.lsp.AospVolumeSettings
 import com.mi.onextbox.lsp.GameAssistantSettings
 import com.mi.onextbox.lsp.KeyboardFeatureSettings
+import com.mi.onextbox.lsp.LauncherHyperMotionSettings
 import com.mi.onextbox.lsp.LauncherIosMotionSettings
 
 /** Additional migrations share the existing model rather than growing manual consumer lists. */
@@ -15,6 +16,14 @@ internal object AdditionalFeatureDefinitions {
         { LauncherIosMotionSettings.enabled(it) },
         { context, enabled -> LauncherIosMotionSettings.setEnabled(context, enabled) },
         preferenceKey = LauncherIosMotionSettings.ENABLED,
+    )
+    val launcherHyperMotion = SharedFeatureDefinitions.Toggle(
+        R.string.launcher_hyper_motion_title,
+        R.string.launcher_hyper_motion_summary,
+        FeaturePageMode.DesktopHyperMotion,
+        { LauncherHyperMotionSettings.enabled(it) },
+        { context, enabled -> LauncherHyperMotionSettings.setEnabled(context, enabled) },
+        preferenceKey = LauncherHyperMotionSettings.ENABLED,
     )
     private fun keyboard(option: KeyboardFeatureSettings.Option, title: Int, summary: Int) = SharedFeatureDefinitions.Toggle(
         title, summary, FeaturePageMode.Keyboard, { KeyboardFeatureSettings.enabled(it, option) },
@@ -41,6 +50,6 @@ internal object AdditionalFeatureDefinitions {
     val gameRoot = game(GameAssistantSettings.BLOCK_ROOT, R.string.game_assistant_root_title, R.string.game_assistant_root_summary)
     val gameDeveloper = game(GameAssistantSettings.DEVELOPER, R.string.game_assistant_developer_title, R.string.game_assistant_developer_summary)
     val gameSkins = game(GameAssistantSettings.SKINS, R.string.game_assistant_skins_title)
-    val all = listOf(launcherIosMotion, keyboardMaterial, keyboardBottomLift, keyboardHideDismiss, keyboardFlagEmoji, aospVolume,
+    val all = listOf(launcherIosMotion, launcherHyperMotion, keyboardMaterial, keyboardBottomLift, keyboardHideDismiss, keyboardFlagEmoji, aospVolume,
         gamePromotions, gameStartup, gameUnlimited, gameMusic, gameTemperature, gameToolbarTemperature, gameRoot, gameDeveloper, gameSkins) + AospFeatureDefinitions.all
 }

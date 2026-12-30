@@ -2145,6 +2145,22 @@
     <string name="launcher_ios_bounce_strength">弾みの強さ</string>
     <string name="launcher_ios_timing_group">再生倍率</string>
     <string name="launcher_ios_slow_motion">切り替え時間の倍率</string>
+    <string name="launcher_hyper_motion_title">HyperOS 風の動き</string>
+    <string name="launcher_hyper_motion_enable">HyperOS 風の動きを使う</string>
+    <string name="launcher_hyper_motion_summary">ウィジェットスタックの見た目、ホーム画面の奥行き、アプリの動きを HyperOS 風にします</string>
+    <string name="launcher_hyper_stack_group">ウィジェットスタック</string>
+    <string name="launcher_hyper_stack">重なったカード</string>
+    <string name="launcher_hyper_stack_summary">スタックをめくると、後ろのカードが傾いて重なって見えます</string>
+    <string name="launcher_hyper_stack_blur">後ろのカードをぼかす</string>
+    <string name="launcher_hyper_stack_blur_summary">動作が重いときはオフにしてください</string>
+    <string name="launcher_hyper_stack_amount">重なりの強さ</string>
+    <string name="launcher_hyper_app_group">アプリの起動と終了</string>
+    <string name="launcher_hyper_depth">ホーム画面の奥行き</string>
+    <string name="launcher_hyper_depth_summary">アプリを開くとホーム画面が小さくなり、ぼやけます</string>
+    <string name="launcher_hyper_depth_scale">アプリの後ろのホーム画面サイズ</string>
+    <string name="launcher_hyper_window">ウィンドウのスプリング</string>
+    <string name="launcher_hyper_window_summary">アプリがアイコンから開き、戻る動きを変えます。iOS 風のアプリ切り替えがオンの間は適用されません</string>
+    <string name="launcher_hyper_speed">速度</string>
 
 
     <string name="device_missing_data">端末またはファームウェアから提供されていません</string>

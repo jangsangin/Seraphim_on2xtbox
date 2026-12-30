@@ -116,6 +116,7 @@ internal object EnabledFeatureCatalog {
         Entry(R.string.feature_google_messages_gemini_title, FeaturePageMode.GoogleMessages) { context -> GoogleMessagesConfig.isEnabled(context, GoogleMessagesConfig.Switch.Gemini) },
         Entry(R.string.feature_google_messages_copy_otp_title, FeaturePageMode.GoogleMessages) { context -> GoogleMessagesConfig.isEnabled(context, GoogleMessagesConfig.Switch.CopyOtp) },
         AdditionalFeatureDefinitions.launcherIosMotion.catalogEntry(),
+        AdditionalFeatureDefinitions.launcherHyperMotion.catalogEntry(),
         AdditionalFeatureDefinitions.keyboardMaterial.catalogEntry(),
         AdditionalFeatureDefinitions.keyboardBottomLift.catalogEntry(),
         AdditionalFeatureDefinitions.keyboardHideDismiss.catalogEntry(),

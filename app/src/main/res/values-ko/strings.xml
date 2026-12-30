@@ -2145,6 +2145,22 @@
     <string name="launcher_ios_bounce_strength">반동 강도</string>
     <string name="launcher_ios_timing_group">재생 배율</string>
     <string name="launcher_ios_slow_motion">전환 시간 배율</string>
+    <string name="launcher_hyper_motion_title">HyperOS 스타일 움직임</string>
+    <string name="launcher_hyper_motion_enable">HyperOS 스타일 움직임 사용</string>
+    <string name="launcher_hyper_motion_summary">위젯 스택 모양, 홈 화면 깊이, 앱 창 움직임을 HyperOS처럼 바꿉니다</string>
+    <string name="launcher_hyper_stack_group">위젯 스택</string>
+    <string name="launcher_hyper_stack">겹친 카드 모양</string>
+    <string name="launcher_hyper_stack_summary">위젯 스택을 넘길 때 뒤 카드가 비스듬히 겹쳐 보입니다</string>
+    <string name="launcher_hyper_stack_blur">뒤 카드 흐림</string>
+    <string name="launcher_hyper_stack_blur_summary">넘길 때 느려지면 끄세요</string>
+    <string name="launcher_hyper_stack_amount">겹침 정도</string>
+    <string name="launcher_hyper_app_group">앱 열기와 닫기</string>
+    <string name="launcher_hyper_depth">홈 화면 깊이</string>
+    <string name="launcher_hyper_depth_summary">앱을 열면 홈 화면이 뒤로 작아지며 흐려집니다</string>
+    <string name="launcher_hyper_depth_scale">앱 뒤 홈 화면 크기</string>
+    <string name="launcher_hyper_window">앱 창 스프링</string>
+    <string name="launcher_hyper_window_summary">앱 창이 아이콘에서 나오고 돌아가는 움직임을 바꿉니다. iOS 스타일 앱 전환을 켜면 적용되지 않습니다</string>
+    <string name="launcher_hyper_speed">속도</string>
 
 
     <string name="device_missing_data">기기 또는 펌웨어에서 제공하지 않음</string>

@@ -2147,6 +2147,22 @@
     <string name="launcher_ios_bounce_strength">Сила отскока</string>
     <string name="launcher_ios_timing_group">Множитель воспроизведения</string>
     <string name="launcher_ios_slow_motion">Множитель длительности перехода</string>
+    <string name="launcher_hyper_motion_title">Анимации в стиле HyperOS</string>
+    <string name="launcher_hyper_motion_enable">Включить анимации в стиле HyperOS</string>
+    <string name="launcher_hyper_motion_summary">Вид стопки виджетов, глубина главного экрана и движение окон приложений в стиле HyperOS</string>
+    <string name="launcher_hyper_stack_group">Стопка виджетов</string>
+    <string name="launcher_hyper_stack">Карточки веером</string>
+    <string name="launcher_hyper_stack_summary">При пролистывании стопки задние карточки наклоняются и расходятся</string>
+    <string name="launcher_hyper_stack_blur">Размывать задние карточки</string>
+    <string name="launcher_hyper_stack_blur_summary">Отключите, если пролистывание тормозит</string>
+    <string name="launcher_hyper_stack_amount">Сила эффекта</string>
+    <string name="launcher_hyper_app_group">Открытие и закрытие приложений</string>
+    <string name="launcher_hyper_depth">Глубина главного экрана</string>
+    <string name="launcher_hyper_depth_summary">При открытии приложения главный экран уменьшается и размывается</string>
+    <string name="launcher_hyper_depth_scale">Размер главного экрана за приложением</string>
+    <string name="launcher_hyper_window">Пружины окон</string>
+    <string name="launcher_hyper_window_summary">Меняет движение окон из значков и обратно. Не действует, пока включены переходы в стиле iOS</string>
+    <string name="launcher_hyper_speed">Скорость</string>
 
 
     <string name="device_missing_data">Не предоставлено устройством или прошивкой</string>

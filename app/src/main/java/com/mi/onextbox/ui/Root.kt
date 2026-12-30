@@ -332,6 +332,9 @@ private sealed interface RootRoute : NavKey {
     data object FeatureDesktopIosMotion : RootRoute
 
     @Serializable
+    data object FeatureDesktopHyperMotion : RootRoute
+
+    @Serializable
     data object FeatureSystemUi : RootRoute
 
     @Serializable
@@ -666,6 +669,7 @@ private fun FeaturePageMode.toRootRoute(): RootRoute? = when (this) {
     FeaturePageMode.DesktopHiddenApps -> RootRoute.FeatureDesktopHiddenApps
     FeaturePageMode.DesktopPages -> RootRoute.FeatureDesktopPages
     FeaturePageMode.DesktopIosMotion -> RootRoute.FeatureDesktopIosMotion
+    FeaturePageMode.DesktopHyperMotion -> RootRoute.FeatureDesktopHyperMotion
     FeaturePageMode.SystemUi -> RootRoute.FeatureSystemUi
     FeaturePageMode.SystemUiNative -> RootRoute.FeatureSystemUiNative
     FeaturePageMode.SystemUiBackGesture -> RootRoute.FeatureSystemUiBackGesture
@@ -1157,6 +1161,7 @@ fun Root(
                     subclass(RootRoute.FeatureDesktopHiddenApps::class)
                     subclass(RootRoute.FeatureDesktopPages::class)
                     subclass(RootRoute.FeatureDesktopIosMotion::class)
+                    subclass(RootRoute.FeatureDesktopHyperMotion::class)
                     subclass(RootRoute.FeatureSystemUi::class)
                     subclass(RootRoute.FeatureSystemUiNative::class)
                     subclass(RootRoute.FeatureSystemUiBackGesture::class)
@@ -2483,6 +2488,9 @@ fun Root(
             }
             entry<RootRoute.FeatureDesktopIosMotion> {
                 featureEntryContent(FeaturePageMode.DesktopIosMotion)
+            }
+            entry<RootRoute.FeatureDesktopHyperMotion> {
+                featureEntryContent(FeaturePageMode.DesktopHyperMotion)
             }
             entry<RootRoute.FeatureSystemUi> {
                 featureEntryContent(FeaturePageMode.SystemUi)

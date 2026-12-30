@@ -2143,6 +2143,22 @@
     <string name="launcher_ios_bounce_strength">Mức độ nảy</string>
     <string name="launcher_ios_timing_group">Hệ số phát</string>
     <string name="launcher_ios_slow_motion">Hệ số thời lượng chuyển cảnh</string>
+    <string name="launcher_hyper_motion_title">Chuyển động kiểu HyperOS</string>
+    <string name="launcher_hyper_motion_enable">Bật chuyển động kiểu HyperOS</string>
+    <string name="launcher_hyper_motion_summary">Đổi kiểu ngăn xếp tiện ích, độ sâu màn hình chính và chuyển động cửa sổ ứng dụng theo HyperOS</string>
+    <string name="launcher_hyper_stack_group">Ngăn xếp tiện ích</string>
+    <string name="launcher_hyper_stack">Thẻ xếp chồng</string>
+    <string name="launcher_hyper_stack_summary">Khi vuốt ngăn xếp tiện ích, các thẻ phía sau nghiêng và xòe ra</string>
+    <string name="launcher_hyper_stack_blur">Làm mờ thẻ phía sau</string>
+    <string name="launcher_hyper_stack_blur_summary">Tắt nếu vuốt bị chậm</string>
+    <string name="launcher_hyper_stack_amount">Mức xếp chồng</string>
+    <string name="launcher_hyper_app_group">Mở và đóng ứng dụng</string>
+    <string name="launcher_hyper_depth">Độ sâu màn hình chính</string>
+    <string name="launcher_hyper_depth_summary">Màn hình chính thu nhỏ và mờ đi khi mở ứng dụng</string>
+    <string name="launcher_hyper_depth_scale">Kích thước màn hình chính phía sau ứng dụng</string>
+    <string name="launcher_hyper_window">Độ nảy cửa sổ</string>
+    <string name="launcher_hyper_window_summary">Đổi cách cửa sổ mở ra từ biểu tượng và thu về. Không có tác dụng khi bật hiệu ứng chuyển ứng dụng kiểu iOS</string>
+    <string name="launcher_hyper_speed">Tốc độ</string>
 
 
     <string name="device_missing_data">Thiết bị hoặc phần mềm không cung cấp</string>

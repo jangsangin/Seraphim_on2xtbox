@@ -2259,6 +2259,22 @@
     <string name="launcher_ios_bounce_strength">Spring intensity</string>
     <string name="launcher_ios_timing_group">Playback multiplier</string>
     <string name="launcher_ios_slow_motion">Transition duration multiplier</string>
+    <string name="launcher_hyper_motion_title">HyperOS-style motion</string>
+    <string name="launcher_hyper_motion_enable">Enable HyperOS-style motion</string>
+    <string name="launcher_hyper_motion_summary">Widget stack look, home screen depth and app window springs in the style of HyperOS</string>
+    <string name="launcher_hyper_stack_group">Widget stack</string>
+    <string name="launcher_hyper_stack">Fanned cards</string>
+    <string name="launcher_hyper_stack_summary">While you swipe a widget stack, the cards behind it tilt and fan out</string>
+    <string name="launcher_hyper_stack_blur">Blur cards behind</string>
+    <string name="launcher_hyper_stack_blur_summary">Turn this off if swiping feels slow</string>
+    <string name="launcher_hyper_stack_amount">Fan strength</string>
+    <string name="launcher_hyper_app_group">Opening and closing apps</string>
+    <string name="launcher_hyper_depth">Home screen depth</string>
+    <string name="launcher_hyper_depth_summary">The home screen shrinks and blurs behind the app</string>
+    <string name="launcher_hyper_depth_scale">Home screen size behind an app</string>
+    <string name="launcher_hyper_window">Window springs</string>
+    <string name="launcher_hyper_window_summary">Changes how app windows leave and return to their icons. Has no effect while iOS-style app transitions are on</string>
+    <string name="launcher_hyper_speed">Speed</string>
 
 
     <string name="device_missing_data">Not provided by the device or firmware</string>
