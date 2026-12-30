@@ -656,8 +656,10 @@ internal object NativeLiquidGlass {
             // ColorOS keeps these labels white in light mode as well, so one material serves both modes.
             // Pop-up banners are the exception: they choose light or dark text themselves.
             val lightLabels = target.scope.hasLightLabels && !NativeSystemUiGlass.isFloatingNotification(drawable)
-            val glassNight = night || lightLabels
             val volume = target.scope == LiquidGlassScope.VOLUME
+            // The volume panel's labels are white in light mode too, and a white veil there hides the glass.
+            // Its buttons keep the system's mode, because their icons follow it.
+            val glassNight = night || lightLabels || volume && target.role != LiquidGlassSurfaceRole.BUTTON
             val volumeFill = volume && target.role == LiquidGlassSurfaceRole.SLIDER_PROGRESS
             val inShade = target.scope == LiquidGlassScope.CONTROL_CENTER || target.scope == LiquidGlassScope.NOTIFICATION
             // The volume panel's own tint sliders pass their opacity separately, as part of the tint.
@@ -680,7 +682,7 @@ internal object NativeLiquidGlass {
                     // The same milk glass as the sliders in the control center.
                     volumeFill -> floatArrayOf(1f, 1f, 1f, 0.96f)
                     target.tintEnabled -> LiquidGlassParams
-                        .ios27Spec(target.role, night, target.tone, true, target.opacityScale)
+                        .ios27Spec(target.role, glassNight, target.tone, true, target.opacityScale)
                         .let { floatArrayOf(it.tintR, it.tintG, it.tintB, it.tintAlpha.coerceIn(0f, 0.98f)) }
                     else -> floatArrayOf(0f, 0f, 0f, 0f)
                 },
@@ -815,7 +817,8 @@ internal object NativeLiquidGlass {
             mochiSurface(target, w, h, state.radius, density, state.night, state.sampledTintArgb, 1f)
                 .let {
                     if (target.scope == LiquidGlassScope.RECENTS) {
-                        val soft = it.look.blur ?: 10f
+                        // The clearest level shows what lies behind, as it does for folders in the app drawer.
+                        val soft = it.look.blur ?: if (it.look.clarity > 0.95f) 2.5f else 10f
                         return@let it.copy(look = it.look.coveredBy(state.scrim).copy(blur = soft, softEdge = true))
                     }
                     if (target.scope != LiquidGlassScope.LAUNCHER) return@let it
