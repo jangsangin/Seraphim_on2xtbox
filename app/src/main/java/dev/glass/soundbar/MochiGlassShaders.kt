@@ -499,6 +499,8 @@ half4 main(float2 coord) {
             dst += (1.0 - res.a) * pageSample;
         }
         res = applyLiquidTint(res, dst, tA, uTM0, uTM1, uTM2);
+        // A dark backdrop turns milk glass grey. Raise what shines through and keep only its colour.
+        if (uMilk.x > 0.0) res.rgb = res.a - (res.a - res.rgb) * 0.4;
     }
     if (uPrIdx >= 0.0) {
         float ci = uCount < 1.5 ? cov : clamp(0.5 - supercircle(abs(P - uPrEl.xy), uPrEl.zw, uPrElR.x, uPrElR.yz).x / fw, 0.0, 1.0);
@@ -574,6 +576,7 @@ half4 main(float2 coord) {
             lens = faceMatrix(lens) * (1.0 + (uBand.z - 1.0) * t * t) + uBand.w * t * t;
             lens = filmed(lens, adapt.z) * adapt.x + adapt.y;
             if (uMilk.x > 0.0) lens = applyLiquidTint(float4(lens, 1.0), lens, tA, uTM0, uTM1, uTM2).rgb;
+            if (uMilk.x > 0.0) lens = 1.0 - (1.0 - lens) * 0.4;
             // Where the backdrop ends there is nothing to bend in.
             float known = smoothstep(0.1, 0.6, min(mid.a, min(far.a, near.a)));
             res.rgb = mix(res.rgb, lens * res.a, known * min(uBoost * 1.4, 1.0) * solid * smoothstep(0.0, 0.8, t));
