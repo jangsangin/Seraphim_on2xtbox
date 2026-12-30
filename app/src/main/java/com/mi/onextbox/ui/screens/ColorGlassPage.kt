@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.mi.onextbox.R
+import com.mi.onextbox.lsp.ColorGlassImport
 import com.mi.onextbox.lsp.ColorGlassPages
 import com.mi.onextbox.lsp.ColorGlassSettings
 import com.mi.onextbox.lsp.GlassRow
@@ -63,6 +64,7 @@ internal fun ColorGlassPage(mode: FeaturePageMode, onOpen: (FeaturePageMode) -> 
     val idle = editor.savingKey == null
     var dragged by remember(mode) { mutableStateOf<Pair<String, Int>?>(null) }
     var confirming by remember(mode) { mutableStateOf<GlassRow.Action?>(null) }
+    var importing by remember(mode) { mutableStateOf<GlassRow.Import?>(null) }
     var typing by remember(mode) { mutableStateOf<GlassRow.TextInput?>(null) }
     fun save(key: String, next: PanelSettings) = editor.save(key, next) { ColorGlassSettings.save(app, next) }
     val sendTest = rememberHeadsUpTest()
@@ -126,6 +128,10 @@ internal fun ColorGlassPage(mode: FeaturePageMode, onOpen: (FeaturePageMode) -> 
                     is GlassRow.HeadsUpTest -> row("heads-up-test") { above, below ->
                         SettingsCardRow(title = row.title, summary = "", hasDividerAbove = above, hasDividerBelow = below, onClick = sendTest)
                     }
+                    is GlassRow.Import -> row(row.key) { above, below ->
+                        SettingsCardRow(title = row.title, summary = row.summary, hasDividerAbove = above, hasDividerBelow = below,
+                            onClick = { if (idle) importing = row })
+                    }
                 } }
             }
         }
@@ -138,6 +144,13 @@ internal fun ColorGlassPage(mode: FeaturePageMode, onOpen: (FeaturePageMode) -> 
         negativeText = stringResource(android.R.string.cancel), positiveText = stringResource(android.R.string.ok),
         onDismissRequest = { confirming = null },
         onPositive = { confirming?.let { save(it.key, it.update()) }; confirming = null })
+    var lastImport by remember { mutableStateOf<GlassRow.Import?>(null) }
+    importing?.let { lastImport = it }
+    CouiConfirmDialog(show = importing != null, title = lastImport?.title.orEmpty(), summary = lastImport?.confirm.orEmpty(),
+        negativeText = stringResource(android.R.string.cancel), positiveText = stringResource(android.R.string.ok),
+        onDismissRequest = { importing = null },
+        // The page shows the copied values once the write is over.
+        onPositive = { importing?.let { row -> editor.save(row.key, editor.state) { ColorGlassImport.run(app, row.fromFile) } }; importing = null })
     var lastInput by remember { mutableStateOf<GlassRow.TextInput?>(null) }
     typing?.let { lastInput = it }
     val input = rememberTextFieldState()

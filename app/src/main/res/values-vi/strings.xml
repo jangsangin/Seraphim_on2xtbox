@@ -1781,6 +1781,11 @@
     <string name="cg_heads_up_test_title">Thử kính lỏng trên thông báo nổi</string>
     <string name="cg_heads_up_test_body">Xem trước hiệu ứng kính lỏng của thông báo nổi. Chạm để xóa.</string>
     <string name="cg_heads_up_test_denied">Hãy cấp quyền thông báo trước</string>
+    <string name="cg_import_file">Nhập tệp cài đặt</string>
+    <string name="cg_import_file_summary">Đọc tệp colorglass-config*.json mới nhất trong các thư mục chung, chẳng hạn Download.</string>
+    <string name="cg_import">Nhập cài đặt Op15-c2s</string>
+    <string name="cg_import_summary">Sao chép các giá trị đang dùng trong ứng dụng ColorGlass. Sau đó hãy tắt mô-đun đó trong LSPosed, nếu không kính sẽ được vẽ hai lần.</string>
+    <string name="cg_import_confirm">Thay mọi tùy chọn kính ở đây bằng giá trị từ ColorGlass?</string>
     <string name="cg_headset_modes">Chuyển chế độ tai nghe</string>
     <string name="cg_hide_labels">Ẩn tên âm lượng</string>
     <string name="cg_hide_multi_app">Tắt thanh âm lượng đa ứng dụng tự động khi chơi game</string>

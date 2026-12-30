@@ -1810,6 +1810,11 @@
     <string name="cg_heads_up_test_title">Проверка жидкого стекла в уведомлении</string>
     <string name="cg_heads_up_test_body">Предпросмотр жидкого стекла во всплывающем уведомлении. Нажмите, чтобы убрать.</string>
     <string name="cg_heads_up_test_denied">Сначала разрешите уведомления</string>
+    <string name="cg_import_file">Импорт файла настроек</string>
+    <string name="cg_import_file_summary">Читает самый новый файл colorglass-config*.json в общих папках, например в Download.</string>
+    <string name="cg_import">Импорт настроек Op15-c2s</string>
+    <string name="cg_import_summary">Копирует значения из приложения ColorGlass. Затем отключите этот модуль в LSPosed, иначе стекло рисуется дважды.</string>
+    <string name="cg_import_confirm">Заменить все параметры стекла значениями из ColorGlass?</string>
     <string name="cg_headset_modes">Переключение режимов наушников</string>
     <string name="cg_hide_labels">Скрыть названия громкости</string>
     <string name="cg_hide_multi_app">Отключить автоматические полосы громкости приложений в играх</string>

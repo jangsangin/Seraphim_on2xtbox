@@ -36,13 +36,15 @@ internal sealed interface GlassRow {
     class Action(val key: String, val title: String, val confirm: String? = null, val update: () -> PanelSettings) : GlassRow
     class TextInput(val key: String, val title: String, val hint: String, val update: (String) -> PanelSettings) : GlassRow
     class HeadsUpTest(val title: String) : GlassRow
+    class Import(val key: String, val title: String, val summary: String, val confirm: String, val fromFile: Boolean) : GlassRow
 }
 
 /** Op15-c2s "기능" tab and its detail pages, without the master switch. */
 internal class ColorGlassPages(private val settings: PanelSettings, private val night: Boolean,
-    private val string: (id: Int, args: Array<out Any>) -> String) {
+    private val importable: Boolean = false, private val string: (id: Int, args: Array<out Any>) -> String) {
     constructor(context: Context, settings: PanelSettings) : this(settings,
         context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
+        ColorGlassImport.installed(context),
         { id, args -> context.getString(id, *args) })
 
     private val rows = mutableListOf<GlassRow>()
@@ -86,6 +88,10 @@ internal class ColorGlassPages(private val settings: PanelSettings, private val 
         percent(key, title, value, 0f, -100..100, update)
 
     private fun main() {
+        rows += GlassRow.Import("import_file", s(R.string.cg_import_file), s(R.string.cg_import_file_summary),
+            s(R.string.cg_import_confirm), fromFile = true)
+        if (importable) rows += GlassRow.Import("import_app", s(R.string.cg_import), s(R.string.cg_import_summary),
+            s(R.string.cg_import_confirm), fromFile = false)
         section(R.string.cg_switches)
         volumeSwitch(FeaturePageMode.GlassVolume)
         notificationSwitch(FeaturePageMode.GlassNotification)

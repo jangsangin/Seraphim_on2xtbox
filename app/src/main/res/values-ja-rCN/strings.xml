@@ -1781,6 +1781,11 @@
     <string name="cg_heads_up_test_title">液態玻璃橫幅通知測試</string>
     <string name="cg_heads_up_test_body">用於預覽頂部彈出通知的液態玻璃效果，點選可清除</string>
     <string name="cg_heads_up_test_denied">請先授予通知許可權後再傳送測試橫幅通知</string>
+    <string name="cg_import_file">匯入設定檔</string>
+    <string name="cg_import_file_summary">讀取手機共用資料夾中最新的 colorglass-config*.json。</string>
+    <string name="cg_import">匯入 Op15-c2s 設定</string>
+    <string name="cg_import_summary">複製 ColorGlass 應用程式中使用的數值。之後請在 LSPosed 關閉該模組，否則玻璃會重複繪製。</string>
+    <string name="cg_import_confirm">要用 ColorGlass 的數值取代此處的所有玻璃選項嗎？</string>
     <string name="cg_headset_modes">耳機模式切換</string>
     <string name="cg_hide_labels">隱藏音量名稱</string>
     <string name="cg_hide_multi_app">關閉遊戲時的自動多應用音量條</string>

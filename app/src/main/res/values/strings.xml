@@ -1927,6 +1927,11 @@
     <string name="cg_heads_up_test_title">Liquid Glass Heads-Up Test</string>
     <string name="cg_heads_up_test_body">Previewing heads-up Liquid Glass effect. Tap to dismiss.</string>
     <string name="cg_heads_up_test_denied">Please grant notification permission first</string>
+    <string name="cg_import_file">Import settings file</string>
+    <string name="cg_import_file_summary">Reads the newest colorglass-config*.json in the phone\'s shared folders, such as Download.</string>
+    <string name="cg_import">Import Op15-c2s settings</string>
+    <string name="cg_import_summary">Copies the values you use in the ColorGlass app. Then turn that module off in LSPosed, or the glass is drawn twice.</string>
+    <string name="cg_import_confirm">Replace all glass options here with the imported values?</string>
     <string name="cg_headset_modes">Headset Mode Cycle</string>
     <string name="cg_hide_labels">Hide Volume Labels</string>
     <string name="cg_hide_multi_app">Hide Auto Multi-App Volume in Games</string>

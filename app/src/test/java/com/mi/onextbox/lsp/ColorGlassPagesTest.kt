@@ -33,7 +33,7 @@ class ColorGlassPagesTest {
         is GlassRow.Color -> listOf(row.update(0x80112233.toInt()), row.update(null))
         is GlassRow.Action -> listOf(row.update())
         is GlassRow.TextInput -> listOf(row.update("새 프리셋"))
-        is GlassRow.Section, is GlassRow.Page, is GlassRow.HeadsUpTest -> emptyList()
+        is GlassRow.Section, is GlassRow.Page, is GlassRow.HeadsUpTest, is GlassRow.Import -> emptyList()
     }
 
     @Test fun everyChangeReachesTheStoreAndComesBackUnchanged() {
@@ -72,7 +72,7 @@ class ColorGlassPagesTest {
             val keys = rows(settings, mode).mapNotNull { row -> when (row) {
                 is GlassRow.Toggle -> row.key; is GlassRow.Slider -> row.key; is GlassRow.Choice -> row.key
                 is GlassRow.Color -> row.key; is GlassRow.Action -> row.key; is GlassRow.TextInput -> row.key
-                is GlassRow.Page -> row.mode.name; is GlassRow.Section, is GlassRow.HeadsUpTest -> null
+                is GlassRow.Page -> row.mode.name; is GlassRow.Import -> row.key; is GlassRow.Section, is GlassRow.HeadsUpTest -> null
             } }
             assertTrue("$mode", keys.isNotEmpty())
             assertEquals("$mode", keys.distinct(), keys)
@@ -102,6 +102,48 @@ class ColorGlassPagesTest {
         assertEquals(mapOf(PanelSettings.PREFIX + "left_side" to true), PanelSettings.changes(base, base.copy(leftSide = true)))
         assertEquals(mapOf(PanelSettings.PREFIX + "left_side" to null), PanelSettings.changes(base.copy(leftSide = true), base))
         assertNotEquals(base, base.copy(leftSide = true))
+    }
+
+    @Test fun importedSettingsMatchTheOriginalApp() {
+        val values = ColorGlassImport.parse("""<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+            <map>
+                <boolean name="configured" value="true" />
+                <boolean name="enabled" value="false" />
+                <boolean name="control_center_liquid_glass" value="true" />
+                <float name="shade_blur_scale" value="0.12" />
+                <int name="glass_corner_radius_dp" value="24" />
+                <int name="media_icon_color" value="-16776961" />
+                <string name="ios27_saved_presets">a&#9;내 &lt;프리셋&gt;&#10;b</string>
+            </map>""")
+        val read = PanelSettings.fromValues(values)
+        assertEquals(0.12f, read.shadeBlurScale, 0f)
+        assertEquals("a\t내 <프리셋>\nb", read.ios27SavedPresets)
+        assertEquals(24 to -16776961, read.glassCornerRadiusDp to read.mediaIconColor)
+        // The page's own master switch stays as it is.
+        assertEquals(read.copy(enabled = true), stored(read))
+    }
+
+    @Test fun exportedFileKeepsEveryOption() {
+        val json = checkNotNull(javaClass.getResource("/colorglass/colorglass-config.json")).readText()
+        val values = ColorGlassImport.parseJson(json)
+        // Colours that are not set are null in the file. Everything else that the page stores must be there.
+        assertEquals(emptySet<String>(), PanelSettings().toValues().filterValues { it != null }.keys - values.keys)
+        val read = PanelSettings.fromValues(values)
+        val kept = stored(read)
+        assertEquals(read, kept)
+        assertEquals(values, kept.toValues().filterValues { it != null })
+        assertEquals(0f to 0.2f, kept.shadeBlurScale to kept.shadeBackdropOpacity)
+        assertEquals(120, kept.glassBlurFps)
+        val controlCentre = kept.forFeature(LiquidGlassFeature.CONTROL_CENTER).effectiveOpticalParams()
+        assertEquals(listOf(1f, 1.4f, 0.6f), listOf(controlCentre.blurRadius.toFloat(), controlCentre.saturationScale, controlCentre.rimScale))
+    }
+
+    @Test fun appImportIsOfferedOnlyWhenTheOriginalIsInstalled() {
+        val offered = ColorGlassPages.pages.filter { mode ->
+            ColorGlassPages(base, night = false, importable = true) { id, _ -> "$id" }.rows(mode).any { it is GlassRow.Import && !it.fromFile }
+        }
+        assertEquals(listOf(FeaturePageMode.SoftLightGlass), offered)
+        assertTrue(rows(base, FeaturePageMode.SoftLightGlass).none { it is GlassRow.Import && !it.fromFile })
     }
 
     @Test fun onlyTheRetiredGlassIsHandedOver() {
