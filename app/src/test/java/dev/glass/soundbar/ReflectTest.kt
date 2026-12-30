@@ -39,6 +39,13 @@ class ReflectTest {
         }
     }
 
+    @Test fun callOrNullGivesNullOnlyForAMissingMethod() {
+        assertEquals(null, Reflect.callOrNull(Material(), "missing"))
+        assertEquals(null, Reflect.callOrNull(Material(), "setRadius", null))
+        assertEquals("int:3", Reflect.callOrNull(Material(), "select", 3))
+        assertThrows(IllegalStateException::class.java) { Reflect.call(Material(), "missing") }
+    }
+
     @Test fun inheritedMethodsAndAssignableArgumentsStillResolve() {
         val target = Material()
         assertEquals("parent", Reflect.call(target, "inherited"))
