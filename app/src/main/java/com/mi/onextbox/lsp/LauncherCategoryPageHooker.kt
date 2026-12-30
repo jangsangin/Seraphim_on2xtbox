@@ -107,6 +107,8 @@ internal object LauncherCategoryPageHooker {
             fun isPanelView(view: Any?): Boolean = view is View && sessions.values.any { it.isPanelView(view) }
             panelView = { isPanelView(it) }
             fun isActivePanelView(view: Any?): Boolean = view is View && sessions.values.any { it.hasActivePanel && it.isPanelView(view) }
+            fun libraryList(match: (LauncherLibraryList) -> Boolean): LauncherLibraryList? =
+                sessions.values.firstNotNullOfOrNull { session -> session.libraryList?.takeIf(match) }
             val unavailable = WeakHashMap<Activity, Boolean>()
             val failedGestures = WeakHashMap<Activity, Boolean>()
             onIdle {
@@ -692,6 +694,60 @@ internal object LauncherCategoryPageHooker {
             fun part(name: String, block: () -> Unit) {
                 runCatching(block).onFailure { HookLog.w(TAG, "Library $name unavailable", it) }
             }
+            part("list steady position") {
+                val grid = ModernReflect.findClass("androidx.recyclerview.widget.GridLayoutManager", loader)
+                val linear = ModernReflect.findClass("androidx.recyclerview.widget.LinearLayoutManager", loader)
+                linear.declaredMethods.filter { it.name == "onLayoutChildren" }
+                    .forEach { ModernHookRuntime.requireModule().deoptimize(it) }
+                install(grid.declaredMethods.single { it.name == "findReferenceChild" && !it.isBridge }) { chain ->
+                    val chosen = chain.proceed() as? View ?: return@install null
+                    val list = libraryList { it.ownsManager(chain.thisObject) } ?: return@install chosen
+                    runCatching { list.keepAnchor(chosen) }
+                        .onFailure { HookLog.w(TAG, "Library list position unavailable", it) }.getOrDefault(chosen)
+                }
+            }
+            part("list updates after scrolling") {
+                val base = ModernReflect.findClass("androidx.recyclerview.widget.RecyclerView", loader)
+                val drawerList = ModernReflect.findClass("com.android.launcher3.allapps.OplusAllAppsRecyclerView", loader)
+                val updated = baseList.getDeclaredMethod("onAppsUpdated").apply { isAccessible = true }
+                val state = drawerList.getDeclaredMethod("onScrollStateChanged", Int::class.javaPrimitiveType)
+                // The end of the scroll must be seen, or a delayed update would never run.
+                base.declaredMethods.filter { it.name == "setScrollState" || it.name == "dispatchOnScrollStateChanged" }
+                    .forEach { ModernHookRuntime.requireModule().deoptimize(it) }
+                install(state) { chain ->
+                    val result = chain.proceed()
+                    libraryList { it.owns(chain.thisObject) }?.onScrollState(chain.getArg(0) as Int)
+                    result
+                }
+                ModernHookRuntime.requireModule().deoptimize(storeClass.getDeclaredMethod("notifyUpdate"))
+                install(updated) { chain ->
+                    val apps = chain.thisObject!!
+                    if (ModernReflect.getObjectField(apps, "mIsCategoryPage") != true) return@install chain.proceed()
+                    val store = ModernReflect.getObjectField(apps, "mAllAppsStore")
+                    val list = sessions.values.firstOrNull { it.isPanelStore(store) }?.libraryList
+                    // Nothing is taken over yet at this point, so the list on screen stays consistent while it waits.
+                    if (list?.defer("app update") { api.panelModeScope.withDrawer { updated.invoke(apps) } } == true) null
+                    else chain.proceed()
+                }
+            }
+            part("list log") {
+                val base = ModernReflect.findClass("androidx.recyclerview.widget.RecyclerView", loader)
+                val grid = ModernReflect.findClass("androidx.recyclerview.widget.GridLayoutManager", loader)
+                install(base.getDeclaredMethod("requestLayout")) { chain ->
+                    libraryList { it.owns(chain.thisObject) }?.noteRequest()
+                    chain.proceed()
+                }
+                install(grid.declaredMethods.single { it.name == "onLayoutChildren" && !it.isBridge }) { chain ->
+                    val list = libraryList { it.ownsManager(chain.thisObject) } ?: return@install chain.proceed()
+                    list.traceLayout { chain.proceed() }
+                }
+                for (name in listOf("onItemsAdded", "onItemsRemoved", "onItemsMoved", "onItemsUpdated", "onItemsChanged")) {
+                    install(grid.declaredMethods.single { it.name == name && !it.isBridge }) { chain ->
+                        libraryList { it.ownsManager(chain.thisObject) }?.logUpdate(name, chain.args.toList())
+                        chain.proceed()
+                    }
+                }
+            }
             part("return content") {
                 // Native code picks the home page as the content of an app return; the library stays in front instead.
                 val content = generateSequence<Class<*>>(api.launcher) { it.superclass }
@@ -830,9 +886,16 @@ internal object LauncherCategoryPageHooker {
                 api.panelModeScope.withDrawer { chain.proceed(arrayOf(offset, chain.getArg(1))) }
             }
             val holder = ModernReflect.findClass("com.android.launcher3.allapps.BaseAllAppsContainerView\$AdapterHolder", loader)
-            install(holder.getDeclaredMethod("applyPadding")) { chain ->
-                val result = chain.proceed()
+            val applyPadding = holder.getDeclaredMethod("applyPadding").apply { isAccessible = true }
+            install(applyPadding) { chain ->
                 val view = ModernReflect.getObjectField(chain.thisObject!!, "mRecyclerView") as? View
+                val list = libraryList { it.owns(view) }
+                val target = chain.thisObject
+                // Native padding is replaced right after it is set, but each change lays the list out again.
+                if (list?.defer("native padding") { applyPadding.invoke(target) } == true) return@install null
+                val before = view?.paddingTop ?: 0
+                val result = chain.proceed()
+                if (view != null) list?.logPadding("launcher", before, view.paddingTop)
                 sessions.values.firstOrNull { view != null && it.isPanelView(view) }?.applyPanelLayout()
                 result
             }
@@ -1693,6 +1756,7 @@ internal object LauncherCategoryPageHooker {
             return view.takeIf { it.isClickable }
         }
         fun syncStore(source: Any) { panel?.syncStore(source) }
+        val libraryList: LauncherLibraryList? get() = panel?.list
         val landscapePanel: Boolean get() = panel?.landscape == true
         fun ownsLayoutManager(manager: Any?): Boolean = panel?.ownsLayoutManager(manager) == true
         fun fitLanding(view: View, target: RectF, icon: Rect) { panel?.fitLanding(view, target, icon) }
