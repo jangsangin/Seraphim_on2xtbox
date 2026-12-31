@@ -191,4 +191,27 @@ class MochiGlassOpticsTest {
         assertEquals(1f, corner[1], 0f)
         assertEquals(1f, corner[2], 0f)
     }
+
+    @Test fun aGrowingWindowKeepsItsTexture() {
+        assertEquals(301, MochiGlassOptics.textureSize(301, 0))
+        assertEquals(301, MochiGlassOptics.textureSize(301, 301))
+        fun changes(sizes: IntProgression): Int {
+            var kept = 0
+            return sizes.count { needed ->
+                val next = MochiGlassOptics.textureSize(needed, kept)
+                assertTrue("$needed in $next", next >= needed && next < needed * 2 + 256)
+                (next != kept).also { kept = next }
+            }
+        }
+        assertTrue(changes(300..1500 step 20) <= 6)
+        assertTrue(changes(1500 downTo 300 step 20) <= 4)
+    }
+
+    @Test fun slowFrameLineNamesEachStep() {
+        assertEquals(
+            "Slow frame: 115 ms (wait 1, views 4, sync 2, commands 100, swap 3, gpu 5); glass recorded 41, " +
+                "new textures 2 (last 1024x1536); 3 more slow frames not listed",
+            GlassFrameLog.line(115f, 1f, 4f, 2f, 100f, 3f, 5f, 41, 2, "1024x1536", 3),
+        )
+    }
 }

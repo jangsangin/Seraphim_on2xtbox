@@ -73,6 +73,9 @@ internal object MochiGlassEngine {
         var captured = false
         var input: MochiGlassInput? = null
         var levelKey: List<Int>? = null
+        /** The size of the glass texture. It may be larger than the surface, see [MochiGlassOptics.textureSize]. */
+        var textureWidth = 0
+        var textureHeight = 0
 
         fun discard() {
             glass.discardDisplayList()
@@ -81,6 +84,8 @@ internal object MochiGlassEngine {
             captured = false
             input = null
             levelKey = null
+            textureWidth = 0
+            textureHeight = 0
         }
     }
 
@@ -138,6 +143,7 @@ internal object MochiGlassEngine {
         val backdrop = if (scope.usesCapturedScrim) {
             NativeSystemUiGlass.capturedBackdrop(host, bounds, scope, scrimMatrix, scrimRect)
         } else null
+        if (scope == LiquidGlassScope.CONTROL_CENTER) GlassFrameLog.attach(host)
         if (backdrop == null && scope == LiquidGlassScope.CONTROL_CENTER) NativeSystemUiGlass.recoverScrimBackdrop(host)
         val state = nodes.getOrPut(drawable) { Nodes() }
         if (state.host?.get() !== host) state.host = WeakReference(host)
@@ -327,9 +333,9 @@ internal object MochiGlassEngine {
             state.glass.setRenderEffect(RenderEffect.createRuntimeShaderEffect(glassShader, "content"))
             state.input = input
         }
-        val width = max(ceil(s.width).toInt(), MochiGlassOptics.atlasWidth(backWidth, maxLod))
-        val height = max(ceil(s.height).toInt(), MochiGlassOptics.atlasHeight(backHeight))
-        state.glass.setPosition(bounds.left, bounds.top, bounds.left + width, bounds.top + height)
+        state.glass.setPosition(
+            bounds.left, bounds.top, bounds.left + state.textureWidth, bounds.top + state.textureHeight,
+        )
         canvas.save()
         canvas.clipRect(bounds)
         canvas.drawRenderNode(state.glass)
@@ -345,8 +351,17 @@ internal object MochiGlassEngine {
         val key = listOf(g.backWidth, g.backHeight, g.maxLod, shared.generation)
         // Changes inside the backdrop reach this node by themselves. Only its placement needs a new recording.
         if (!rebuilt && state.captured && state.levelKey == key && state.matrix == scrimMatrix && state.glass.hasDisplayList()) return
-        val width = max(ceil(g.width * g.density).toInt(), MochiGlassOptics.atlasWidth(g.backWidth, g.maxLod))
-        val height = max(ceil(g.height * g.density).toInt(), MochiGlassOptics.atlasHeight(g.backHeight))
+        // The detail window grows out of its tile and changes size in every frame. The shader ends at the surface,
+        // so spare room in the texture is never seen, and most of those frames can use the same texture again.
+        val width = MochiGlassOptics.textureSize(
+            max(ceil(g.width * g.density).toInt(), MochiGlassOptics.atlasWidth(g.backWidth, g.maxLod)), state.textureWidth,
+        )
+        val height = MochiGlassOptics.textureSize(
+            max(ceil(g.height * g.density).toInt(), MochiGlassOptics.atlasHeight(g.backHeight)), state.textureHeight,
+        )
+        GlassFrameLog.onRecorded(width, height, width != state.textureWidth || height != state.textureHeight)
+        state.textureWidth = width
+        state.textureHeight = height
         val canvas = state.glass.beginRecording(width, height)
         try {
             canvas.save()
