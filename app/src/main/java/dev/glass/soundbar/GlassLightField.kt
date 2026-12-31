@@ -147,7 +147,7 @@ internal object GlassLightField {
         if (!ValueAnimator.areAnimatorsEnabled()) return
         val surfaces = NativeLiquidGlass.touchSurfaces(view).filter {
             it.scope == LiquidGlassScope.CONTROL_CENTER || it.scope == LiquidGlassScope.VOLUME
-        }
+        } + NativeSystemUiGlass.plainTouchSurfaces(view)
         val hit = surfaces
             .filter { visibleBounds(it.host) && visible.contains(event.x.toInt(), event.y.toInt()) }
             .minByOrNull { it.host.width.toLong() * it.host.height }
@@ -508,6 +508,30 @@ internal object GlassLightField {
             canvas.drawRect(track.left.toFloat(), at, track.right.toFloat(), start, fadePaint)
         }
     }
+
+    /** Draws a surface of the ROM's own material and the light on it. With glass on, the glass does that. */
+    fun aroundPlain(drawable: Drawable, canvas: Canvas, draw: () -> Any?): Any? {
+        if (pressed == null) return draw()
+        val plain = runCatching { NativeSystemUiGlass.plainSurface(drawable) }.getOrNull() ?: return draw()
+        if (!reaches(plain.host) || drawable.alpha < 8) return draw()
+        val fill = beginFill(drawable, plain.host, canvas)
+        val result = try {
+            draw()
+        } finally {
+            endFill(drawable, canvas, fill)
+        }
+        if (canvas.isHardwareAccelerated) runCatching {
+            val radius = NativeLiquidGlass.stockRadius(plain.host, plain.config, drawable, plain.role)
+            if (plainNoted?.get() !== pressed?.get()) {
+                plainNoted = pressed
+                note("Light spread: on the stock material, ${plain.host.javaClass.name} ${drawable.bounds.width()}x${drawable.bounds.height()} corner=$radius")
+            }
+            drawOver(drawable, plain.host, canvas, radius, LiquidGlassScope.CONTROL_CENTER, plain.role)
+        }.onFailure { ModuleDebugLog.w(TAG, "Light over a stock surface failed", it) }
+        return result
+    }
+
+    private var plainNoted: WeakReference<View>? = null
 
     /** Light over a glass surface that has just been drawn. */
     fun drawOver(drawable: Drawable, host: View, canvas: Canvas, radius: Float, scope: LiquidGlassScope, role: LiquidGlassSurfaceRole) {

@@ -278,6 +278,10 @@ internal object NativeMaterial {
         if (NativeLiquidGlass.draw(background, canvas) { original(it) }) {
             return null
         }
+        return GlassLightField.aroundPlain(background, canvas) { drawStock(background, canvas, original) }
+    }
+
+    private fun drawStock(background: Drawable, canvas: Canvas, original: (Canvas) -> Any?): Any? {
         val untintedSlider = NativeVolumeSurface.isUntintedDrawable(background)
         val root = NativePanelLayout.activeRoot
         val fade = if (root != null && (root.background === background || foregrounds[root]?.originalBackground === background)) {

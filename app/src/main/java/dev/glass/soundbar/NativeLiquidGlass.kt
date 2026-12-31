@@ -1250,6 +1250,15 @@ internal object NativeLiquidGlass {
         return path ?: stroke ?: LiquidGlassParams.DEFAULT_CORNER_WEIGHT
     }
 
+    /** The corner of a surface that has no glass. */
+    internal fun stockRadius(host: View, config: Any?, drawable: Drawable, role: LiquidGlassSurfaceRole): Float {
+        val capsule = min(drawable.bounds.width(), drawable.bounds.height()) * 0.5f
+        val slider = if (role == LiquidGlassSurfaceRole.SLIDER_TRACK) {
+            runCatching { Reflect.call(host, "getCurBackgroundRadius") as? Float }.getOrNull()?.takeIf { it > 0f }
+        } else null
+        return (slider ?: config?.let { readConfigCornerRadius(it, drawable) } ?: capsule).coerceAtMost(capsule)
+    }
+
     private fun readConfigCornerRadius(config: Any, drawable: Drawable): Float? {
         runCatching {
             val provider = Reflect.call(config, "getPathProvider") ?: return@runCatching null
