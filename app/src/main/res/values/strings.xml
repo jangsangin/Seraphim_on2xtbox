@@ -1931,6 +1931,7 @@
     <string name="cg_hide_labels">Hide Volume Labels</string>
     <string name="cg_hide_multi_app">Hide Auto Multi-App Volume in Games</string>
     <string name="cg_icon_colors">Volume Icon Colors</string>
+    <string name="cg_light_effects">Light Effects (No Glass Needed)</string>
     <string name="cg_ios_effects">iOS-Style Effects</string>
     <string name="cg_landscape_position">Landscape Position</string>
     <string name="cg_launcher">Launcher Liquid Glass</string>

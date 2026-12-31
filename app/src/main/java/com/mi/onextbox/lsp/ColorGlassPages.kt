@@ -110,9 +110,6 @@ internal class ColorGlassPages(private val settings: PanelSettings, private val 
         percent("mochi_dark_tint", R.string.cg_mochi_dark_tint, settings.mochiDarkTint,
             PanelSettings.DEFAULTS.mochiDarkTint) { settings.copy(mochiDarkTint = it) }
         toggle("glass_touch_glow", R.string.cg_touch_glow, settings.glassTouchGlow) { settings.copy(glassTouchGlow = it) }
-        toggle("glass_light_spread", R.string.cg_light_spread, settings.glassLightSpread) { settings.copy(glassLightSpread = it) }
-        toggle("slider_sparkles", R.string.cg_slider_sparkles, settings.sliderSparkles) { settings.copy(sliderSparkles = it) }
-        toggle("plane_flight", R.string.cg_plane_flight, settings.planeFlight) { settings.copy(planeFlight = it) }
         toggle("glass_press_deform", R.string.cg_press_deform, settings.glassPressDeform) { settings.copy(glassPressDeform = it) }
         toggle("mochi_adaptive", R.string.cg_mochi_adaptive, settings.mochiAdaptive) { settings.copy(mochiAdaptive = it) }
         toggle("mochi_tilt_light", R.string.cg_mochi_tilt, settings.mochiTiltLight) { settings.copy(mochiTiltLight = it) }
@@ -277,6 +274,11 @@ internal class ColorGlassPages(private val settings: PanelSettings, private val 
                 settings.copy(controlCenterSecondaryPagesGlass = it)
             }
         }
+        // These work on the stock material as well.
+        section(R.string.cg_light_effects)
+        toggle("glass_light_spread", R.string.cg_light_spread, settings.glassLightSpread) { settings.copy(glassLightSpread = it) }
+        toggle("slider_sparkles", R.string.cg_slider_sparkles, settings.sliderSparkles) { settings.copy(sliderSparkles = it) }
+        toggle("plane_flight", R.string.cg_plane_flight, settings.planeFlight) { settings.copy(planeFlight = it) }
         shadeBackdrop()
         section(R.string.cg_cc_header)
         toggle("hide_control_center_edit_button", R.string.cg_cc_hide_edit, settings.hideControlCenterEditButton) {

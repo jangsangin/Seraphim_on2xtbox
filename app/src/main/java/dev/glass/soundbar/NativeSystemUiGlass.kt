@@ -1614,6 +1614,21 @@ internal object NativeSystemUiGlass {
         return true
     }
 
+    /** A Control Center surface that the ROM draws by itself, because its glass is off. */
+    internal class PlainSurface(val host: View, val role: LiquidGlassSurfaceRole, val config: Any?)
+
+    fun plainSurface(drawable: Drawable): PlainSurface? {
+        val entry = autoBlurCache[drawable]?.takeIf { it.kind == AutoBlurKind.CONTROL_CENTER } ?: return null
+        if (NativeLiquidGlass.isAttached(drawable)) return null
+        return PlainSurface(entry.host?.get() ?: return null, entry.role, entry.config)
+    }
+
+    fun plainTouchSurfaces(root: View): List<GlassTouchEffects.Surface> = autoBlurCache.entries.mapNotNull { (drawable, entry) ->
+        if (entry.kind != AutoBlurKind.CONTROL_CENTER || NativeLiquidGlass.isAttached(drawable)) return@mapNotNull null
+        val host = entry.host?.get()?.takeIf { it.rootView === root } ?: return@mapNotNull null
+        GlassTouchEffects.Surface(drawable, host, entry.role, LiquidGlassScope.CONTROL_CENTER)
+    }
+
     fun prepareAutoBlur(drawable: Drawable) {
         val entry = autoBlurCache.getOrPut(drawable) { classifyAutoBlur(drawable) }
         when (entry.kind) {
