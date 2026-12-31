@@ -1785,7 +1785,7 @@
     <string name="cg_hide_labels">Ẩn tên âm lượng</string>
     <string name="cg_hide_multi_app">Tắt thanh âm lượng đa ứng dụng tự động khi chơi game</string>
     <string name="cg_icon_colors">Màu biểu tượng âm lượng</string>
-    <string name="cg_light_effects">Hiệu ứng ánh sáng (không cần kính)</string>
+    <string name="cg_light_effects">Hiệu ứng ánh sáng</string>
     <string name="cg_ios_effects">Hiệu ứng kiểu iOS</string>
     <string name="cg_landscape_position">Vị trí khi màn hình ngang</string>
     <string name="cg_launcher">Kính lỏng màn hình chính</string>

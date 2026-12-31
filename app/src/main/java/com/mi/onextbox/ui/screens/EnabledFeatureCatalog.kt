@@ -37,6 +37,7 @@ internal object EnabledFeatureCatalog {
         SharedFeatureDefinitions.qsCorner.catalogEntry(),
         SharedFeatureDefinitions.qsPercentage.catalogEntry(),
         SharedFeatureDefinitions.controlCentreGrid.catalogEntry(),
+        *SharedFeatureDefinitions.controlCenterLights.map { it.catalogEntry() }.toTypedArray(),
         SharedFeatureDefinitions.sideVolumePercentage.catalogEntry(),
         SharedFeatureDefinitions.sideVolumeKeepWide.catalogEntry(),
         SharedFeatureDefinitions.volumeSafetyWarning.catalogEntry(),

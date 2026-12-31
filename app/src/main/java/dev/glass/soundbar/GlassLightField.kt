@@ -143,7 +143,7 @@ internal object GlassLightField {
         gestureActive = false
         release()
         val settings = PanelSettings.read(view.context)
-        if (!settings.enabled || !settings.glassLightSpread && !settings.sliderSparkles) return
+        if (!settings.lightsWanted) return
         if (!ValueAnimator.areAnimatorsEnabled()) return
         val surfaces = NativeLiquidGlass.touchSurfaces(view).filter {
             it.scope == LiquidGlassScope.CONTROL_CENTER || it.scope == LiquidGlassScope.VOLUME

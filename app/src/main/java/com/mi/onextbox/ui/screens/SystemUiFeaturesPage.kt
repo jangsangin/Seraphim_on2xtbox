@@ -247,6 +247,7 @@ internal fun SystemUiFeaturesPage(
                 onOpenPercentage = { onOpenSubPage(FeaturePageMode.SystemUiPercentageSettings) },
             )
             SettingsGroup { ControlCentreGridRow() }
+            ControlCenterLightsGroup()
             SettingsSection(title = stringResource(R.string.control_center_group_visibility))
             SettingsGroup {
                 SettingsToggleRow(

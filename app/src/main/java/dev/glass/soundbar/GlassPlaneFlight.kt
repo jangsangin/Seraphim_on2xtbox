@@ -83,7 +83,7 @@ internal object GlassPlaneFlight {
         if (value in 1..2) states[view] = value
         if (before == value && value != 0) return
         val settings = PanelSettings.read(view.context)
-        val on = settings.enabled && settings.planeFlight
+        val on = settings.lightAllowed && settings.planeFlight
         note("Plane flight: $before -> $value animated=$animated on=$on shown=${view.isShown} ${view.width}x${view.height} ${view.javaClass.simpleName}")
         if (!animated || before == null || value !in 1..2 || !on || !ValueAnimator.areAnimatorsEnabled()) return
         if (!view.isShown || view.width <= 0) return

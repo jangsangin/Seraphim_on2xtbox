@@ -49,6 +49,19 @@ internal object ColorGlassSettings {
         return true
     }
 
+    /** The light effects of the Control Center. They work without the glass and its master switch. */
+    fun light(context: Context, key: String): Boolean = read(context).let { when (key) {
+        PanelSettings.LIGHT_SPREAD_KEY -> it.glassLightSpread
+        PanelSettings.SPARKLES_KEY -> it.sliderSparkles
+        else -> it.planeFlight
+    } }
+
+    fun setLight(context: Context, key: String, value: Boolean) = read(context).let { save(context, when (key) {
+        PanelSettings.LIGHT_SPREAD_KEY -> it.copy(glassLightSpread = value)
+        PanelSettings.SPARKLES_KEY -> it.copy(sliderSparkles = value)
+        else -> it.copy(planeFlight = value)
+    }) }
+
     fun read(context: Context): PanelSettings = PanelSettings.fromPreferences(LspPreferenceStore.prefs(context).all)
 
     /** Writes only the values that differ from the stored ones. The master switch has its own setter. */

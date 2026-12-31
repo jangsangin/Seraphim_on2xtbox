@@ -274,11 +274,6 @@ internal class ColorGlassPages(private val settings: PanelSettings, private val 
                 settings.copy(controlCenterSecondaryPagesGlass = it)
             }
         }
-        // These work on the stock material as well.
-        section(R.string.cg_light_effects)
-        toggle("glass_light_spread", R.string.cg_light_spread, settings.glassLightSpread) { settings.copy(glassLightSpread = it) }
-        toggle("slider_sparkles", R.string.cg_slider_sparkles, settings.sliderSparkles) { settings.copy(sliderSparkles = it) }
-        toggle("plane_flight", R.string.cg_plane_flight, settings.planeFlight) { settings.copy(planeFlight = it) }
         shadeBackdrop()
         section(R.string.cg_cc_header)
         toggle("hide_control_center_edit_button", R.string.cg_cc_hide_edit, settings.hideControlCenterEditButton) {

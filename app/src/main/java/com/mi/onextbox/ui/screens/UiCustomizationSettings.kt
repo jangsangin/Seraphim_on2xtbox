@@ -378,6 +378,27 @@ internal fun QsTileCornerSettingsGroup(onOpenCorners: () -> Unit, onOpenPercenta
     }
 }
 
+/** Light effects that need no glass, so they are here and not on the glass page. */
+@Composable
+internal fun ControlCenterLightsGroup() {
+    val context = LocalContext.current.applicationContext
+    val keys = dev.glass.soundbar.PanelSettings.LIGHT_KEYS
+    val editor = rememberCustomization(keys) { app -> keys.filterTo(mutableSetOf()) { ColorGlassSettings.light(app, it) }.toSet() }
+    SettingsSection(title = stringResource(R.string.cg_light_effects))
+    FeatureAnimatedGroup(animateChanges = false) {
+        SharedFeatureDefinitions.controlCenterLights.forEach { effect ->
+            val key = checkNotNull(effect.preferenceKey)
+            row(key) { above, below ->
+                SettingsToggleRow(title = stringResource(effect.title), summary = "", checked = key in editor.state,
+                    interactionEnabled = editor.savingKey == null, hasDividerAbove = above, hasDividerBelow = below,
+                    onCheckedChange = { on ->
+                        editor.save(key, if (on) editor.state + key else editor.state - key) { ColorGlassSettings.setLight(context, key, on) }
+                    })
+            }
+        }
+    }
+}
+
 @Composable
 internal fun QsSliderPercentageSettingsPage(sideVolume: Boolean = false) {
     val context = LocalContext.current.applicationContext

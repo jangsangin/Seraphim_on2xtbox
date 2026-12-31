@@ -298,6 +298,11 @@ internal data class PanelSettings(
     fun isNight(context: Context): Boolean =
         context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
+    /** Whether the light effects may run. In ONextBox they have switches of their own, apart from the glass page's. */
+    val lightAllowed: Boolean get() = true
+
+    val lightsWanted: Boolean get() = lightAllowed && (glassLightSpread || sliderSparkles)
+
     fun panelTintEnabled(): Boolean = if (liquidGlassMaterial) liquidGlassTint else nativePanelTint
 
     fun sliderTintEnabled(): Boolean = if (liquidGlassMaterial) liquidSliderTint else nativeSliderTint
@@ -375,6 +380,10 @@ internal data class PanelSettings(
         const val PREFIX = "colorglass_"
         /** The page's master switch, kept outside the prefix because the page already used it. */
         const val MASTER_KEY = "coui_soft_light_glass"
+        const val LIGHT_SPREAD_KEY = PREFIX + "glass_light_spread"
+        const val SPARKLES_KEY = PREFIX + "slider_sparkles"
+        const val PLANE_KEY = PREFIX + "plane_flight"
+        val LIGHT_KEYS = setOf(LIGHT_SPREAD_KEY, SPARKLES_KEY, PLANE_KEY)
 
         private class Snapshot(val identity: Any, val value: PanelSettings)
         @Volatile private var snapshot: Snapshot? = null

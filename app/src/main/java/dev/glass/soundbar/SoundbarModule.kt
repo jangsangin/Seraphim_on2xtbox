@@ -90,10 +90,15 @@ internal object SoundbarModule {
 
     private fun hook(executable: Executable) = HookTarget(executable)
 
-    /** SystemUI, the launcher and the game space. Nothing is hooked until the master switch is on. */
+    /**
+     * SystemUI, the launcher and the game space. Nothing is hooked until the master switch is on, or in SystemUI
+     * one of the light effects, which have their own switches on the Control Center page.
+     */
     fun install(packageName: String, classLoader: ClassLoader) {
-        SystemUiHookActivation.install("$STATE:$packageName", setOf(PanelSettings.MASTER_KEY),
-            enabled = { PanelSettings.read().enabled }) {
+        val lights = packageName == "com.android.systemui"
+        val keys = setOf(PanelSettings.MASTER_KEY) + if (lights) PanelSettings.LIGHT_KEYS else emptySet()
+        SystemUiHookActivation.install("$STATE:$packageName", keys,
+            enabled = { PanelSettings.read().let { it.enabled || lights && (it.lightsWanted || it.planeFlight) } }) {
             // Views, drawables and plugin hooks made by this engine stay in SystemUI and the launcher for
             // the life of the process. A new APK waits for a restart there, and this one keeps running.
             if (packageName != GameMultiAppVolume.packageName) {

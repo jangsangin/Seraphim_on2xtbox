@@ -549,6 +549,10 @@ internal object SettingsAddonPages {
                     sub(FeaturePageMode.SystemUiPercentageSettings, R.string.qs_slider_percentage_properties)
                 card()
                 add(controlCentre(context)); used += R.string.control_centre_grid_title
+                section(R.string.cg_light_effects)
+                entry(R.string.cg_light_spread)
+                entry(R.string.cg_slider_sparkles)
+                entry(R.string.cg_plane_flight)
                 section(R.string.control_center_group_visibility)
                 entry(R.string.feature_hide_qs_edit_title, R.string.feature_hide_qs_edit_summary)
                 entry(R.string.feature_hide_qs_settings_title, R.string.feature_hide_qs_settings_summary)

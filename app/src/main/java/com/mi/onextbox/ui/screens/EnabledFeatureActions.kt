@@ -69,6 +69,7 @@ internal class EnabledFeatureActions {
         SharedFeatureDefinitions.qsCorner.action(),
         SharedFeatureDefinitions.qsPercentage.action(),
         SharedFeatureDefinitions.controlCentreGrid.action(),
+        *SharedFeatureDefinitions.controlCenterLights.map { it.action() }.toTypedArray(),
         SharedFeatureDefinitions.sideVolumePercentage.action(),
         SharedFeatureDefinitions.sideVolumeKeepWide.action(),
         SharedFeatureDefinitions.volumeSafetyWarning.action(),

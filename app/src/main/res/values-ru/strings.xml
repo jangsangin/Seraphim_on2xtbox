@@ -1814,7 +1814,7 @@
     <string name="cg_hide_labels">Скрыть названия громкости</string>
     <string name="cg_hide_multi_app">Отключить автоматические полосы громкости приложений в играх</string>
     <string name="cg_icon_colors">Цвета значков громкости</string>
-    <string name="cg_light_effects">Световые эффекты (без стекла)</string>
+    <string name="cg_light_effects">Световые эффекты</string>
     <string name="cg_ios_effects">Эффекты в стиле iOS</string>
     <string name="cg_landscape_position">Положение в альбомной ориентации</string>
     <string name="cg_launcher">Жидкое стекло главного экрана</string>

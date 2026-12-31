@@ -1904,7 +1904,7 @@
     <string name="cg_hide_labels">隐藏音量名称</string>
     <string name="cg_hide_multi_app">关闭游戏时的自动多应用音量条</string>
     <string name="cg_icon_colors">音量图标颜色</string>
-    <string name="cg_light_effects">光效（无需玻璃）</string>
+    <string name="cg_light_effects">光效</string>
     <string name="cg_ios_effects">iOS 风格效果</string>
     <string name="cg_landscape_position">横屏垂直位置</string>
     <string name="cg_launcher">桌面液态玻璃</string>

@@ -102,6 +102,15 @@ internal object SharedFeatureDefinitions {
     val controlCentreGrid = Toggle(R.string.control_centre_grid_title, R.string.control_centre_grid_summary,
         FeaturePageMode.SystemUiControlCenter, { com.mi.onextbox.lsp.ControlCentreGridSettings.enabled(it) },
         { context, enabled -> com.mi.onextbox.lsp.ControlCentreGridSettings.set(context, enabled) }, preferenceKey = com.mi.onextbox.lsp.ControlCentreGridSettings.KEY)
+    private fun light(key: String, title: Int) = Toggle(title, 0,
+        FeaturePageMode.SystemUiControlCenter, { com.mi.onextbox.lsp.ColorGlassSettings.light(it, key) },
+        { context, enabled -> com.mi.onextbox.lsp.ColorGlassSettings.setLight(context, key, enabled) }, preferenceKey = key)
+    /** Light effects of the Control Center, in the order of its page. */
+    val controlCenterLights = listOf(
+        light(dev.glass.soundbar.PanelSettings.LIGHT_SPREAD_KEY, R.string.cg_light_spread),
+        light(dev.glass.soundbar.PanelSettings.SPARKLES_KEY, R.string.cg_slider_sparkles),
+        light(dev.glass.soundbar.PanelSettings.PLANE_KEY, R.string.cg_plane_flight),
+    )
     val sideVolumePercentage = Toggle(R.string.side_volume_percentage_title, R.string.side_volume_percentage_summary,
         FeaturePageMode.SystemUiVolume, { SideVolumePercentageSettings.state(it).enabled },
         { context, enabled -> SideVolumePercentageSettings.setEnabled(context, enabled) }, preferenceKey = com.mi.onextbox.lsp.SideVolumePercentageSettings.ENABLED)
@@ -163,6 +172,7 @@ internal object SharedFeatureDefinitions {
         qsCorner,
         qsPercentage,
         controlCentreGrid,
+        *controlCenterLights.toTypedArray(),
         sideVolumePercentage,
         sideVolumeKeepWide,
         stackedSignal,
