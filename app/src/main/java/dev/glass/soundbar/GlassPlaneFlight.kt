@@ -20,6 +20,13 @@ internal object PlaneFlightPath {
     const val IN_MS = 520f
     const val TOTAL_MS = OUT_MS + IN_MS
 
+    /** Whether a tile is the airplane mode tile, by its name in the tile list or else by its label. */
+    fun isPlane(name: String, label: String): Boolean =
+        name.contains("airplane", ignoreCase = true) || name.contains("flight", ignoreCase = true) ||
+            LABELS.any { label.contains(it, ignoreCase = true) }
+
+    private val LABELS = listOf("airplane", "aeroplane", "flight mode", "비행기", "飞行", "飛行", "飛航", "機内", "máy bay", "полёт", "полет")
+
     /**
      * 0 is the middle of the tile, -1 just out of sight ahead and 1 just out of sight behind. The plane takes
      * off slowly, leaves ahead, and glides in from behind.
@@ -41,7 +48,6 @@ internal object PlaneFlightPath {
  */
 internal object GlassPlaneFlight {
     private const val TAG = "GlassSoundbar"
-    private const val SPEC = "airplane"
 
     private val specs = WeakHashMap<View, String>()
     /** The last state that was off (1) or on (2). ColorOS may show the tile as unavailable (0) in between. */
@@ -50,16 +56,17 @@ internal object GlassPlaneFlight {
     /** Writes to the LSPosed log. */
     var logger: ((String) -> Unit)? = null
     private var notes = 0
-    private var nameless = false
 
     private fun note(message: String) {
         ModuleDebugLog.i(TAG, message)
-        if (notes++ < 80) logger?.invoke(message)
+        if (notes++ < 140) logger?.invoke(message)
     }
 
     fun onInit(view: View, tile: Any?) {
-        val spec = tile?.let { runCatching { Reflect.call(it, "getTileSpec") as? String }.getOrNull() } ?: return
-        specs[view] = spec
+        if (tile == null) return
+        val spec = runCatching { Reflect.call(tile, "getTileSpec") as? String }.getOrNull()
+        // The name in the tile list and the tile's class, whichever of them tells.
+        specs[view] = "$spec ${tile.javaClass.simpleName}"
         // A recycled view may belong to another tile now.
         states.remove(view)
     }
@@ -89,14 +96,14 @@ internal object GlassPlaneFlight {
         fly(view, holder, icon)
     }
 
+    private val seen = HashSet<String>()
+
     private fun isPlane(view: View, state: Any): Boolean {
-        val spec = specs[view] ?: (Reflect.fieldOrNull(state, "spec") as? String)
-        if (spec == null) {
-            if (!nameless) note("Plane flight: ${state.javaClass.name} does not name its tile")
-            nameless = true
-            return false
-        }
-        return spec == SPEC || spec.startsWith("$SPEC,") || spec.startsWith("$SPEC(")
+        val label = Reflect.fieldOrNull(state, "label")?.toString().orEmpty()
+        val name = "${specs[view]} ${Reflect.fieldOrNull(state, "spec")}"
+        val plane = PlaneFlightPath.isPlane(name, label)
+        if (seen.size < 40 && seen.add(name)) note("Plane flight: tile $name label=$label plane=$plane")
+        return plane
     }
 
     private fun fly(tile: View, holder: View, icon: View) {

@@ -12,6 +12,12 @@ class PlaneFlightPathTest {
         assertEquals(0f, PlaneFlightPath.at(PlaneFlightPath.TOTAL_MS), 0f)
     }
 
+    @Test fun knowsTheTileByNameOrLabel() {
+        assertTrue(PlaneFlightPath.isPlane("airplane AirplaneModeTile null", ""))
+        assertTrue(PlaneFlightPath.isPlane("null null null", "비행기 모드"))
+        assertTrue(!PlaneFlightPath.isPlane("wifi OplusWifiTile wifi", "WLAN"))
+    }
+
     @Test fun neverTurnsBack() {
         var before = 0f
         var ms = 1f
