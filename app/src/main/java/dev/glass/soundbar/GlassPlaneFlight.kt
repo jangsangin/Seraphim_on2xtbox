@@ -3,7 +3,6 @@ package dev.glass.soundbar
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
-import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Rect
 import android.view.View
@@ -16,7 +15,7 @@ import kotlin.math.min
 
 /** Where the plane is during its flight. */
 internal object PlaneFlightPath {
-    const val OUT_MS = 270f
+    const val OUT_MS = 320f
     const val IN_MS = 520f
     const val TOTAL_MS = OUT_MS + IN_MS
 
@@ -115,12 +114,14 @@ internal object GlassPlaneFlight {
         if (round !is ViewGroup) return note("Plane flight: ${round.javaClass.name} holds no icon")
         val place = Rect(0, 0, icon.width, icon.height)
         if (runCatching { round.offsetDescendantRectToMyCoords(icon, place) }.isFailure) return
-        val scale = icon.scaleX.takeIf { it > 0.05f } ?: 1f
+        // The stock icon shrinks and grows again meanwhile, so its scale has to be read anew in every frame.
+        fun scale() = icon.scaleX.takeIf { it > 0.05f } ?: 1f
+        val restY = icon.translationY
         val radius = min(round.width, round.height) * 0.5f
         val centerX = round.width * 0.5f - place.exactCenterX()
         val centerY = round.height * 0.5f - place.exactCenterY()
-        val ahead = radius - centerY + icon.height * scale * 0.5f
-        val behind = radius + centerY + icon.height * scale * 0.5f
+        val ahead = radius - centerY + icon.height * 0.5f
+        val behind = radius + centerY + icon.height * 0.5f
         var shift = 0f
 
         // The round button cuts the plane off. Seen from the icon, the button moves the other way.
@@ -128,6 +129,7 @@ internal object GlassPlaneFlight {
         val stockClip = icon.clipToOutline
         icon.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
+                val scale = scale()
                 val x = view.width * 0.5f + centerX / scale
                 val y = view.height * 0.5f + (centerY - shift) / scale
                 val r = radius / scale
@@ -136,31 +138,37 @@ internal object GlassPlaneFlight {
         }
         icon.clipToOutline = true
         val parents = generateSequence(icon.parent as? ViewGroup) { if (it === tile) null else it.parent as? ViewGroup }
-            .take(6).filter { it.clipChildren }.toList()
-        parents.forEach { it.clipChildren = false }
+            .take(6).map { Triple(it, it.clipChildren, it.clipToPadding) }.toList()
+        // The holder keeps the icon in its middle with padding, and would cut the plane off there.
+        parents.forEach { (parent) ->
+            parent.clipChildren = false
+            parent.clipToPadding = false
+        }
 
-        val matrix = Matrix()
         val animator = ValueAnimator.ofFloat(0f, PlaneFlightPath.TOTAL_MS)
         animator.duration = PlaneFlightPath.TOTAL_MS.toLong()
         animator.interpolator = LinearInterpolator()
         animator.addUpdateListener {
             val at = PlaneFlightPath.at(it.animatedValue as Float)
             shift = if (at < 0f) at * ahead else at * behind
-            matrix.setTranslate(0f, shift)
-            icon.setAnimationMatrix(matrix)
+            // An animation matrix does not move this icon on ColorOS.
+            icon.translationY = restY + shift
             icon.invalidateOutline()
         }
         animator.addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {
                 flying.remove(icon)
-                icon.setAnimationMatrix(null)
+                icon.translationY = restY
                 icon.outlineProvider = stockProvider
                 icon.clipToOutline = stockClip
-                parents.forEach { it.clipChildren = true }
+                parents.forEach { (parent, children, padding) ->
+                    parent.clipChildren = children
+                    parent.clipToPadding = padding
+                }
             }
         })
         flying[icon] = animator
-        note("Plane flight: takes off, icon=${icon.width}x${icon.height} ${icon.javaClass.simpleName} scale=$scale button=${round.width}x${round.height}")
+        note("Plane flight: takes off, icon=${icon.width}x${icon.height} ${icon.javaClass.simpleName} scale=${scale()} button=${round.width}x${round.height}")
         animator.start()
     }
 }
