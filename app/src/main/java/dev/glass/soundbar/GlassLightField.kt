@@ -285,7 +285,7 @@ internal object GlassLightField {
 
     private fun stepSlider(host: View, dt: Float) {
         val density = density(host)
-        val fraction = progress(sliderView?.get() ?: host) ?: return
+        val fraction = progress(sliderView?.get() ?: host) ?: return noteUnread(host)
         if (!gridSlider) sliderView?.get()?.let(::locate)
         if (track.isEmpty) return
         val length = max(track.width(), track.height()) / density
@@ -296,17 +296,27 @@ internal object GlassLightField {
         specks.step(dt, held, next, previous, length, thickness, confined = !fades)
     }
 
-    /** The slider itself, or the stock slider inside a view of the tile grid module. */
-    private fun progress(view: View): Float? {
-        fraction(view)?.let { return it }
-        if (view is ViewGroup) for (i in 0 until view.childCount) {
-            val child = view.getChildAt(i)
-            fraction(child)?.let {
-                sliderView = WeakReference(child)
-                return it
-            }
+    /**
+     * The slider itself, or the stock slider inside a view of the tile grid module. There it lies within a layout
+     * of its own, so direct children are not enough.
+     */
+    private fun progress(view: View, depth: Int = 0): Float? {
+        fraction(view)?.let {
+            if (depth > 0) sliderView = WeakReference(view)
+            return it
+        }
+        if (view is ViewGroup && depth < 4) for (i in 0 until view.childCount) {
+            progress(view.getChildAt(i), depth + 1)?.let { return it }
         }
         return null
+    }
+
+    private var unread: WeakReference<View>? = null
+
+    private fun noteUnread(host: View) {
+        if (unread?.get() === host) return
+        unread = WeakReference(host)
+        note("Light spread: no progress in ${host.javaClass.name} ${host.width}x${host.height}")
     }
 
     private fun fraction(view: View): Float? = runCatching {
@@ -490,7 +500,12 @@ internal object GlassLightField {
 
     private fun barAt(root: View, x: Int, y: Int): View? = bars.keys
         .filter { it.isAttachedToWindow && it.rootView === root && visibleBounds(it) && visible.contains(x, y) }
+        .filterNot(::isInWideSlider)
         .minByOrNull { it.width.toLong() * it.height }
+
+    /** A wide slider of the tile grid draws itself and never the stock slider inside, which stands upright in it. */
+    private fun isInWideSlider(view: View): Boolean = generateSequence(view.parent as? View) { it.parent as? View }
+        .take(4).any { it.width > it.height && NativeSystemUiGlass.isGridSlider(it) }
 
     /**
      * SystemUI shows another slider during the touch: a copy over the home screen for brightness, or a large
