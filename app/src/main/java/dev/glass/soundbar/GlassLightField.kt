@@ -64,6 +64,12 @@ internal object GlassLightField {
     private var gridSlider = false
     /** The fill of this slider turns translucent during a drag, so specks show on both sides of the edge. */
     private var fades = false
+    /** Whether sliders should give off specks at all. */
+    private var wanted = false
+    /** The grid slider that the touch arrived at. */
+    private var reached: WeakReference<View>? = null
+    /** Hosts of slider tracks when the touch began. */
+    private val tracks = WeakHashMap<View, Boolean>()
     /** Every stock slider that has been drawn. A view around one can be a surface too, but never draws specks. */
     private val bars = WeakHashMap<View, Boolean>()
     /** The stock sliders that were already on screen when the touch began, the touched one included. */
@@ -119,7 +125,10 @@ internal object GlassLightField {
 
     fun onDispatch(view: ViewGroup, event: MotionEvent) {
         // Only the root has a non-View parent. Nested groups see the same event again.
-        if (view.parent is View) return
+        if (view.parent is View) {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && gestureActive) onReached(view)
+            return
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> onDown(view, event)
             MotionEvent.ACTION_MOVE -> if (gestureActive && root?.get() === view) onMove(event)
@@ -158,8 +167,11 @@ internal object GlassLightField {
         val isSlider = bar != null || hit?.role == LiquidGlassSurfaceRole.SLIDER_TRACK ||
             hit?.role == LiquidGlassSurfaceRole.SLIDER_PROGRESS
         spreads = settings.glassLightSpread
-        sparkles = settings.sliderSparkles && isSlider
-        if (!spreads && !sparkles) return
+        wanted = settings.sliderSparkles
+        sparkles = wanted && isSlider
+        reached = null
+        tracks.clear()
+        surfaces.forEach { if (it.role == LiquidGlassSurfaceRole.SLIDER_TRACK) tracks[it.host] = true }
         dimmed = settings.glassTouchGlow
         root = WeakReference(view)
         pressed = WeakReference(host)
@@ -211,6 +223,55 @@ internal object GlassLightField {
         schedule()
     }
 
+    /**
+     * The touch arrived at [view]. The tile grid keeps the sliders of its other pages in place, and those even
+     * redraw themselves out of sight, so of several sliders under the finger only this tells the one that shows.
+     */
+    private fun onReached(view: View) {
+        if (!wanted || root?.get() !== view.rootView) return
+        val frame = gridFrame(view) ?: return
+        if (reached?.get() === frame) return
+        reached = WeakReference(frame)
+        val wide = frame.width > frame.height
+        val bar = if (wide) null else bars.keys.firstOrNull { isInside(it, frame) }
+        val next = if (wide) frame.takeIf { tracks.containsKey(it) } else bar
+        if (next == null || slider?.get() === next && gridSlider == wide) return
+        note("Light spread: the touch is on ${next.javaClass.name} ${next.width}x${next.height}, not on ${pressed?.get()?.javaClass?.name}")
+        pressed = WeakReference(next)
+        slider = WeakReference(next)
+        sliderView = bar?.let(::WeakReference)
+        gridSlider = wide
+        fades = wide || bars[next] == true
+        sparkles = true
+        lastDrawn = SystemClock.uptimeMillis()
+        drawnOnce = false
+        place.setEmpty()
+        if (bar != null && visibleBounds(bar)) place.set(visible)
+        edge = -1f
+        track.setEmpty()
+        specks.clear()
+        if (near.none { it.get() === next }) near.add(WeakReference(next))
+        schedule()
+    }
+
+    /** The tile grid's own view around a slider, or null. */
+    private fun gridFrame(view: View): View? =
+        generateSequence(view) { it.parent as? View }.take(4).firstOrNull { NativeSystemUiGlass.isGridSlider(it) }
+
+    /** A slider of the grid was picked by its place, but the touch went elsewhere: it is on a page that is not shown. */
+    private fun dropUnreached() {
+        val picked = slider?.get() ?: return
+        val frame = gridFrame(picked) ?: return
+        if (copies.containsKey(picked) || reached?.get() === frame) return
+        note("Light spread: the touch never came to ${picked.javaClass.name} ${picked.width}x${picked.height}")
+        slider = null
+        sliderView = null
+        gridSlider = false
+        fades = false
+        sparkles = false
+        specks.clear()
+    }
+
     private fun onMove(event: MotionEvent) {
         fingerX = event.x
         fingerY = event.y
@@ -249,6 +310,8 @@ internal object GlassLightField {
         framePosted = false
         val dt = if (lastFrameNanos == 0L) 1f / 120f else ((now - lastFrameNanos) / 1e9f).coerceIn(0.001f, 0.05f)
         lastFrameNanos = now
+        // The touch has gone all the way down before the next frame.
+        if (sparkles) dropUnreached()
         var host = pressed?.get()
         // The slider went away. During a touch its stand-in is about to appear, and afterwards it comes back itself.
         if (!gridSlider && sliderView != null && (host == null || !visibleBounds(host))) {
@@ -522,7 +585,7 @@ internal object GlassLightField {
      * every frame, which makes a short silence a sure sign.
      */
     private fun isMissed(view: View): Boolean {
-        if (!gestureActive || !held || slider == null || !sparkles) return false
+        if (!gestureActive || !held || slider == null || !sparkles || reached != null) return false
         if (sliderView?.get() === view || root?.get() !== view.rootView) return false
         // The stock slider inside a wide one of the tile grid is not the slider that shows.
         if (slider?.get()?.let { isInside(view, it) } == true && gridSlider) return false
@@ -532,7 +595,8 @@ internal object GlassLightField {
 
     /** The same for a wide slider of the tile grid. */
     private fun isMissedGrid(host: View): Boolean {
-        if (!gestureActive || !held || gridSlider || slider == null || !sparkles || host.width <= host.height) return false
+        if (!gestureActive || !held || gridSlider || slider == null || !sparkles || reached != null) return false
+        if (host.width <= host.height) return false
         if (SystemClock.uptimeMillis() - lastDrawn < SILENCE_MS || !NativeSystemUiGlass.isGridSlider(host)) return false
         return root?.get() === host.rootView && visibleBounds(host) && visible.contains(downX.toInt(), downY.toInt())
     }
