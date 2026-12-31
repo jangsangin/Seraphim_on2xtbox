@@ -1988,6 +1988,9 @@
     <string name="cg_tone_slider">Sliders &amp; Buttons · %1$s</string>
     <string name="cg_tone_slider_only">Sliders Only</string>
     <string name="cg_touch_glow">Touch Glow</string>
+    <string name="cg_light_spread">Light Spreads to Nearby Controls (Experimental)</string>
+    <string name="cg_slider_sparkles">Slider Glow and Sparkles (Experimental)</string>
+    <string name="cg_plane_flight">Airplane Mode Icon Takes Off (Experimental)</string>
     <string name="cg_volume">Volume Panel</string>
     <string name="cg_volume_percentage_color">Volume Percentage Color</string>
     <string name="cg_volume_percentage_opacity">Volume Percentage Opacity</string>

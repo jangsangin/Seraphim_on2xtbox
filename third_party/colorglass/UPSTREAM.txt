@@ -1,6 +1,8 @@
 ColorGlass (https://github.com/jangsangin/Op15-c2s), commit 3302334
 Later commits a527e6d (relief), d4773c3 (brighter white) and 67c9936 (gloss) on white fills are left out on
 purpose: screenshots of the wanted look match 3302334. White fills have a thin bright line of their own at the edge.
+The control center light, the slider specks and the airplane icon (GlassLight*.kt, GlassSparkles.kt,
+GlassPlaneFlight.kt and their calls) come from the branch light-spread, commit 4d5ec9d.
 Licence: GPL-3.0, the same as this repository.
 
 app/src/main/java/dev/glass/soundbar holds its hook engine. Changes made for ONextBox:

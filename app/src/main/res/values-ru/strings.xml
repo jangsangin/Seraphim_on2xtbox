@@ -1871,6 +1871,9 @@
     <string name="cg_tone_slider">Ползунки и кнопки · %1$s</string>
     <string name="cg_tone_slider_only">Только ползунки</string>
     <string name="cg_touch_glow">Свечение в точке касания</string>
+    <string name="cg_light_spread">Свет расходится на соседние кнопки (эксперимент)</string>
+    <string name="cg_slider_sparkles">Свечение и искры ползунка (эксперимент)</string>
+    <string name="cg_plane_flight">Взлёт значка авиарежима (эксперимент)</string>
     <string name="cg_volume">Панель громкости</string>
     <string name="cg_volume_percentage_color">Цвет процентов громкости</string>
     <string name="cg_volume_percentage_opacity">Непрозрачность процентов громкости</string>

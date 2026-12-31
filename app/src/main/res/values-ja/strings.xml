@@ -1869,6 +1869,9 @@
     <string name="cg_tone_slider">音量バーとショートカットボタン · %1$s</string>
     <string name="cg_tone_slider_only">音量バーのみ</string>
     <string name="cg_touch_glow">タッチ位置の光のにじみ</string>
+    <string name="cg_light_spread">押すと周囲まで広がる光(実験的)</string>
+    <string name="cg_slider_sparkles">スライダーの光と粒子(実験的)</string>
+    <string name="cg_plane_flight">機内モードのアイコンが飛ぶ(実験的)</string>
     <string name="cg_volume">音量パネル</string>
     <string name="cg_volume_percentage_color">音量パーセントの色</string>
     <string name="cg_volume_percentage_opacity">音量パーセントの不透明度</string>

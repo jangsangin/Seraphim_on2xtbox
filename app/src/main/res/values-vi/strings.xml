@@ -1842,6 +1842,9 @@
     <string name="cg_tone_slider">Thanh âm lượng và nút · %1$s</string>
     <string name="cg_tone_slider_only">Chỉ thanh âm lượng</string>
     <string name="cg_touch_glow">Quầng sáng tại điểm chạm</string>
+    <string name="cg_light_spread">Ánh sáng lan sang nút xung quanh (Thử nghiệm)</string>
+    <string name="cg_slider_sparkles">Ánh sáng và hạt sáng trên thanh trượt (Thử nghiệm)</string>
+    <string name="cg_plane_flight">Biểu tượng chế độ máy bay cất cánh (Thử nghiệm)</string>
     <string name="cg_volume">Bảng âm lượng</string>
     <string name="cg_volume_percentage_color">Màu phần trăm âm lượng</string>
     <string name="cg_volume_percentage_opacity">Độ đục phần trăm âm lượng</string>

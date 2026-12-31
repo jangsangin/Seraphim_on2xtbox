@@ -1961,6 +1961,9 @@
     <string name="cg_tone_slider">音量条与快捷按钮 · %1$s</string>
     <string name="cg_tone_slider_only">仅音量条</string>
     <string name="cg_touch_glow">触摸点光晕</string>
+    <string name="cg_light_spread">按压光扩散到周围控件（实验）</string>
+    <string name="cg_slider_sparkles">滑块流光与光点（实验）</string>
+    <string name="cg_plane_flight">飞行模式图标飞行动画（实验）</string>
     <string name="cg_volume">音量面板</string>
     <string name="cg_volume_percentage_color">音量条百分比颜色</string>
     <string name="cg_volume_percentage_opacity">音量百分比透明度</string>
