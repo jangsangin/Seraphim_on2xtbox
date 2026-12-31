@@ -61,6 +61,7 @@ internal object EnabledFeatureCatalog {
         SharedFeatureDefinitions.rotationSuggestion.catalogEntry(),
         SharedFeatureDefinitions.launcherLabelSpacing.catalogEntry(),
         SharedFeatureDefinitions.hideRecentApps.catalogEntry(),
+        SharedFeatureDefinitions.oledBlack.catalogEntry(),
         SharedFeatureDefinitions.hideNotificationClear.catalogEntry(),
         SharedFeatureDefinitions.retainLockscreenNotifications.catalogEntry(),
         SharedFeatureDefinitions.hideScreenshotFloating.catalogEntry(),

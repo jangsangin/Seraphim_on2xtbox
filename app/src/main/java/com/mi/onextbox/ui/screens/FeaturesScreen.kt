@@ -40,6 +40,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.runtime.Composable
@@ -208,6 +209,7 @@ enum class FeaturePageMode(val isNestedPage: Boolean = false) {
     SecurityPermission,
     TouchSampling,
     NotiPanel,
+    OledBlack,
     Wallpapers,
     Aod,
     Screenshot,
@@ -420,6 +422,10 @@ fun FeatureSubRoute(
     }
     if (pageMode == FeaturePageMode.DesktopHiddenApps) {
         HideRecentAppsPage(modifier.fillMaxSize(), blurBackdrop, onBack)
+        return
+    }
+    if (pageMode == FeaturePageMode.OledBlack) {
+        OledBlackPage(modifier.fillMaxSize(), blurBackdrop, onBack)
         return
     }
     var restartConfirmMode by remember { mutableStateOf<FeaturePageMode?>(null) }
@@ -664,6 +670,7 @@ internal fun featurePageTitleRes(mode: FeaturePageMode): Int = when (mode) {
     FeaturePageMode.SecurityPermission -> R.string.feature_permission_manager_title
     FeaturePageMode.TouchSampling -> R.string.feature_touch_rate_title
     FeaturePageMode.NotiPanel -> R.string.np_app_name
+    FeaturePageMode.OledBlack -> R.string.oled_black_title
     FeaturePageMode.Wallpapers -> R.string.feature_wallpapers_title
     FeaturePageMode.Aod -> R.string.feature_aod_enhance_title
     FeaturePageMode.Screenshot -> R.string.feature_screenshot_title
@@ -822,6 +829,8 @@ internal fun featureRestartPackages(mode: FeaturePageMode): List<String> = when 
     FeaturePageMode.NotificationBatch,
     FeaturePageMode.TouchSampling,
     FeaturePageMode.NotiPanel -> emptyList()
+    // Its targets are the chosen apps; the page restarts those itself.
+    FeaturePageMode.OledBlack -> emptyList()
 }
 
 @Composable
@@ -1361,6 +1370,15 @@ private fun colorOs17FeatureMainEntries(): List<FeatureMainEntry> = buildList {
                 iconGlyph = Icons.Rounded.ViewSidebar,
             )
         )
+        add(
+            FeatureMainEntry(
+                titleRes = R.string.oled_black_title,
+                iconPackages = emptyList(),
+                pageMode = FeaturePageMode.OledBlack,
+                // Same half-filled circle as the oledblack app's own icon.
+                iconGlyph = Icons.Rounded.Contrast,
+            )
+        )
 }
 
 private fun colorOs17ToolsMainEntries(): List<FeatureMainEntry> = listOf(
@@ -1843,6 +1861,7 @@ private fun FeatureSubPage(
         )
         FeaturePageMode.TouchSampling -> TouchSamplingPage()
         FeaturePageMode.NotiPanel -> NotiPanelPage()
+        FeaturePageMode.OledBlack -> Unit
         FeaturePageMode.SecurityPermission -> SecurityPermissionFeaturesPage()
         FeaturePageMode.Wallpapers -> WallpapersFeaturesPage()
         FeaturePageMode.Aod -> AodFeaturesPage(

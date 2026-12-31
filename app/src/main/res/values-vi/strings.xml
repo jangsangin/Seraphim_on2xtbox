@@ -2535,6 +2535,17 @@
     <string name="page_indicator_tap_google_search">Google Tìm kiếm</string>
 
     <!-- NotiPanel -->
+    <string name="oled_black_title">OLED Black</string>
+    <string name="oled_black_enable">Dùng màu đen tuyệt đối</string>
+    <string name="oled_black_enable_summary">Vẽ nền đơn sắc gần đen thành #000000 để điểm ảnh OLED tắt hẳn</string>
+    <string name="oled_black_select_all">Chọn tất cả</string>
+    <string name="oled_black_select_all_summary">Chỉ các ứng dụng đã có trong phạm vi LSPosed</string>
+    <string name="oled_black_select_none">Bỏ chọn tất cả</string>
+    <string name="oled_black_restart">Khởi động lại ứng dụng đã chọn</string>
+    <string name="oled_black_restart_summary">Ứng dụng mới chọn cần khởi động lại mới thay đổi</string>
+    <string name="oled_black_none_selected">Chưa chọn ứng dụng nào</string>
+    <string name="oled_black_no_lsposed">Chưa kết nối LSPosed. Hãy bật mô-đun rồi mở lại ứng dụng</string>
+    <string name="oled_black_notice">Khi bạn chọn một ứng dụng, LSPosed sẽ hỏi có thêm vào phạm vi không. Đừng chọn ứng dụng phát hiện hook như ngân hàng và thanh toán. Trò chơi, ứng dụng Flutter và nội dung web có thể không thay đổi.</string>
     <string name="np_app_name">NotiPanel</string>
     <string name="np_a11y_desc">Hiển thị thanh bên khi mở ứng dụng khác, chuyển thao tác chạm trên thanh xuống ứng dụng bên dưới và chỉnh tông màu thanh theo độ sáng nền.</string>
     <string name="np_toast_live_blur_off">Làm mờ trực tiếp: thiết bị đang tắt hiệu ứng làm mờ (tiết kiệm pin, v.v.)</string>

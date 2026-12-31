@@ -35,6 +35,7 @@ internal object FeatureRuntimeCatalog {
         "NativeLiveUpdateHooker.hook" to listOf("systemui_native_live_update"),
         "C16StackedSignalHooker.hook" to listOf("systemui_c16_stacked_signal"),
         "HideRecentAppsHooker.hook" to listOf("launcher_hide_recent_apps_enabled"),
+        "OledBlackHooker.hook" to listOf("oled_black_enabled"),
         "LauncherIconLabelSpacingHooker.hook" to listOf("launcher_icon_label_spacing_enabled"),
         "GalleryAiRetouchHooker.hook" to listOf("gallery_ai_retouch_unlock"),
         "PhoneManagerRiskCloudHooker.hook" to listOf("phonemanager_hide_risk_app_cloud"),

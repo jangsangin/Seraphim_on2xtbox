@@ -2614,6 +2614,17 @@
     <string name="page_indicator_tap_google_search">Google Search</string>
 
     <!-- NotiPanel -->
+    <string name="oled_black_title">OLED Black</string>
+    <string name="oled_black_enable">Use pure black</string>
+    <string name="oled_black_enable_summary">Draws solid backgrounds that are almost black as #000000, which turns OLED pixels off</string>
+    <string name="oled_black_select_all">Select all</string>
+    <string name="oled_black_select_all_summary">Only apps already in the LSPosed scope</string>
+    <string name="oled_black_select_none">Deselect all</string>
+    <string name="oled_black_restart">Restart selected apps</string>
+    <string name="oled_black_restart_summary">An app you just added needs a restart to change</string>
+    <string name="oled_black_none_selected">No apps selected</string>
+    <string name="oled_black_no_lsposed">LSPosed is not connected. Turn the module on, then reopen the app</string>
+    <string name="oled_black_notice">LSPosed asks to add an app to its scope when you select it. Do not select apps that detect hooks, such as banking and payment apps. Games, Flutter apps and web content may not change.</string>
     <string name="np_app_name">NotiPanel</string>
     <string name="np_a11y_desc">Shows the sidebar when another app is open, passes touches on the sidebar to the app underneath, and adjusts the sidebar tone to the background brightness.</string>
     <string name="np_toast_live_blur_off">Live blur: blur is currently turned off on this device (battery saver, etc.)</string>

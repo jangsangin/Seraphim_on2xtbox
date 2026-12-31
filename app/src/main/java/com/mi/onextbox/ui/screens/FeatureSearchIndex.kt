@@ -284,6 +284,8 @@ internal object FeatureSearchIndex {
         SharedFeatureDefinitions.rotationSuggestion.searchEntry(),
         SharedFeatureDefinitions.launcherLabelSpacing.searchEntry(),
         SharedFeatureDefinitions.hideRecentApps.searchEntry(),
+        Entry(FeaturePageMode.OledBlack, R.string.oled_black_title),
+        SharedFeatureDefinitions.oledBlack.searchEntry(),
         SharedFeatureDefinitions.hideNotificationClear.searchEntry(),
         SharedFeatureDefinitions.retainLockscreenNotifications.searchEntry(),
         SharedFeatureDefinitions.hideScreenshotFloating.searchEntry(),

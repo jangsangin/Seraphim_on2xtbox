@@ -2537,6 +2537,17 @@
     <string name="page_indicator_tap_google_search">Google 검색</string>
 
     <!-- NotiPanel -->
+    <string name="oled_black_title">OLED 블랙</string>
+    <string name="oled_black_enable">완전 검정 사용</string>
+    <string name="oled_black_enable_summary">검정에 가까운 단색 배경을 OLED 화소가 꺼지는 완전 검정(#000000)으로 그립니다</string>
+    <string name="oled_black_select_all">모두 선택</string>
+    <string name="oled_black_select_all_summary">LSPosed 범위에 이미 들어 있는 앱만 선택합니다</string>
+    <string name="oled_black_select_none">모두 해제</string>
+    <string name="oled_black_restart">선택한 앱 다시 시작</string>
+    <string name="oled_black_restart_summary">새로 고른 앱은 다시 시작해야 바뀝니다</string>
+    <string name="oled_black_none_selected">선택한 앱이 없습니다</string>
+    <string name="oled_black_no_lsposed">LSPosed에 연결되지 않았습니다. 모듈을 켠 뒤 앱을 다시 열어 주세요</string>
+    <string name="oled_black_notice">앱을 선택하면 LSPosed가 범위에 추가할지 묻습니다. 은행·결제 앱처럼 후킹을 탐지하는 앱은 선택하지 마세요. 게임, Flutter 앱, 웹 화면은 바뀌지 않을 수 있습니다.</string>
     <string name="np_app_name">노티패널</string>
     <string name="np_a11y_desc">다른 앱이 켜졌을 때 사이드바를 보여주고, 사이드바를 누른 터치를 밑의 앱에 전달하며, 배경 밝기에 맞춰 사이드바 명암을 바꿉니다.</string>
     <string name="np_toast_live_blur_off">실시간 블러: 지금은 기기에서 블러가 꺼져 있어요 (절전 등)</string>

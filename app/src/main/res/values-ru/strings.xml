@@ -2542,6 +2542,17 @@
     <string name="page_indicator_tap_google_search">Google Поиск</string>
     
     <!-- NotiPanel -->
+    <string name="oled_black_title">OLED Black</string>
+    <string name="oled_black_enable">Использовать чистый чёрный</string>
+    <string name="oled_black_enable_summary">Рисует почти чёрный сплошной фон как #000000, при котором пиксели OLED выключаются</string>
+    <string name="oled_black_select_all">Выбрать все</string>
+    <string name="oled_black_select_all_summary">Только приложения, уже входящие в область LSPosed</string>
+    <string name="oled_black_select_none">Снять выбор</string>
+    <string name="oled_black_restart">Перезапустить выбранные приложения</string>
+    <string name="oled_black_restart_summary">Новое приложение изменится только после перезапуска</string>
+    <string name="oled_black_none_selected">Приложения не выбраны</string>
+    <string name="oled_black_no_lsposed">LSPosed не подключён. Включите модуль и снова откройте приложение</string>
+    <string name="oled_black_notice">При выборе приложения LSPosed спросит, добавить ли его в область действия. Не выбирайте приложения, которые обнаруживают перехваты, например банковские и платёжные. Игры, приложения Flutter и веб-страницы могут не измениться.</string>
     <string name="np_app_name">NotiPanel</string>
     <string name="np_a11y_desc">Показывает боковую панель, когда открыто другое приложение, передаёт касания по панели приложению под ней и подстраивает тон панели под яркость фона.</string>
     <string name="np_toast_live_blur_off">Живое размытие: размытие сейчас отключено на устройстве (энергосбережение и т. п.)</string>
