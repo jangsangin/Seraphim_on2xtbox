@@ -93,6 +93,7 @@ internal class EnabledFeatureActions {
         SharedFeatureDefinitions.rotationSuggestion.action(),
         SharedFeatureDefinitions.launcherLabelSpacing.action(),
         SharedFeatureDefinitions.hideRecentApps.action(),
+        SharedFeatureDefinitions.oledBlack.action(),
         SharedFeatureDefinitions.hideNotificationClear.action(),
         SharedFeatureDefinitions.retainLockscreenNotifications.action(),
         SharedFeatureDefinitions.hideScreenshotFloating.action(),

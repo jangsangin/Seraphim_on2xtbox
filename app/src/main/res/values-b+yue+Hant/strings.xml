@@ -2535,6 +2535,17 @@
     <string name="page_indicator_tap_google_search">Google 搜尋</string>
 
     <!-- NotiPanel -->
+    <string name="oled_black_title">OLED 純黑</string>
+    <string name="oled_black_enable">使用純黑</string>
+    <string name="oled_black_enable_summary">將接近黑色嘅純色背景畫成 #000000，令 OLED 像素熄滅</string>
+    <string name="oled_black_select_all">全選</string>
+    <string name="oled_black_select_all_summary">只會揀已經喺 LSPosed 作用範圍入面嘅應用程式</string>
+    <string name="oled_black_select_none">取消全選</string>
+    <string name="oled_black_restart">重新啟動揀咗嘅應用程式</string>
+    <string name="oled_black_restart_summary">新揀嘅應用程式要重新啟動先會生效</string>
+    <string name="oled_black_none_selected">未揀任何應用程式</string>
+    <string name="oled_black_no_lsposed">未連接到 LSPosed。請開啟模組之後再開過個應用程式</string>
+    <string name="oled_black_notice">揀應用程式嗰陣，LSPosed 會問係咪加入作用範圍。唔好揀會偵測 Hook 嘅應用程式，例如銀行同支付應用程式。遊戲、Flutter 應用程式同網頁內容可能唔會變。</string>
     <string name="np_app_name">NotiPanel</string>
     <string name="np_a11y_desc">開咗其他 App 嘅時候顯示側邊欄，將撳側邊欄嘅觸控傳返俾下面個 App，仲會跟住背景光暗調校側邊欄深淺。</string>
     <string name="np_toast_live_blur_off">即時模糊：部機而家熄咗模糊效果（慳電模式等）</string>

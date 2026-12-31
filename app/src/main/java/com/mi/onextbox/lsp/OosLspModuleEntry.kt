@@ -257,6 +257,7 @@ internal class OosLspModuleEntry(private val module: XposedModule) : XposedModul
         if (hostProcess != PACKAGE_SYSTEM_UI) {
             com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("InstallerRedirectHooker.hookApp") { InstallerRedirectHooker.hookApp() }
         }
+        com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("OledBlackHooker.hook") { OledBlackHooker.hook(packageName, processName, classLoader) }
 
         when (packageName) {
             PACKAGE_SETTINGS -> {

@@ -134,6 +134,9 @@ internal object SharedFeatureDefinitions {
     val hideRecentApps = Toggle(R.string.hide_recent_apps_title, R.string.hide_recent_apps_summary,
         FeaturePageMode.DesktopHiddenApps, { com.mi.onextbox.lsp.HideRecentAppsSettings.enabled(it) },
         { context, enabled -> com.mi.onextbox.lsp.HideRecentAppsSettings.setEnabled(context, enabled) }, preferenceKey = com.mi.onextbox.lsp.HideRecentAppsSettings.ENABLED)
+    val oledBlack = Toggle(R.string.oled_black_enable, R.string.oled_black_enable_summary,
+        FeaturePageMode.OledBlack, { com.mi.onextbox.lsp.OledBlackSettings.enabled(it) },
+        { context, enabled -> com.mi.onextbox.lsp.OledBlackSettings.setEnabled(context, enabled) }, preferenceKey = com.mi.onextbox.lsp.OledBlackSettings.ENABLED)
     val hideNotificationClear = Toggle(R.string.hide_notification_clear_title, R.string.hide_notification_clear_summary,
         FeaturePageMode.SystemUiNotificationCenter, { com.mi.onextbox.lsp.HideNotificationClearSettings.enabled(it) },
         { context, enabled -> com.mi.onextbox.lsp.HideNotificationClearSettings.set(context, enabled) }, preferenceKey = com.mi.onextbox.lsp.HideNotificationClearSettings.KEY)
@@ -169,6 +172,7 @@ internal object SharedFeatureDefinitions {
         rotationSuggestion,
         launcherLabelSpacing,
         hideRecentApps,
+        oledBlack,
         hideNotificationClear,
         retainLockscreenNotifications,
         hideScreenshotFloating,

@@ -2586,6 +2586,17 @@
     <string name="page_indicator_tap_google_search">Google 搜索</string>
 
     <!-- NotiPanel -->
+    <string name="oled_black_title">OLED 纯黑</string>
+    <string name="oled_black_enable">使用纯黑</string>
+    <string name="oled_black_enable_summary">将接近黑色的纯色背景绘制为 #000000，使 OLED 像素熄灭</string>
+    <string name="oled_black_select_all">全选</string>
+    <string name="oled_black_select_all_summary">仅选择已在 LSPosed 作用域中的应用</string>
+    <string name="oled_black_select_none">取消全选</string>
+    <string name="oled_black_restart">重启所选应用</string>
+    <string name="oled_black_restart_summary">新选择的应用重启后才会生效</string>
+    <string name="oled_black_none_selected">未选择应用</string>
+    <string name="oled_black_no_lsposed">未连接到 LSPosed。请启用模块后重新打开应用</string>
+    <string name="oled_black_notice">选择应用时，LSPosed 会询问是否将其加入作用域。请勿选择会检测 Hook 的应用，例如银行和支付应用。游戏、Flutter 应用和网页内容可能不会改变。</string>
     <string name="np_app_name">NotiPanel</string>
     <string name="np_a11y_desc">在打开其他应用时显示侧边栏，将侧边栏上的触摸传递给下方应用，并根据背景亮度调整侧边栏明暗。</string>
     <string name="np_toast_live_blur_off">实时模糊：此设备当前已关闭模糊效果（省电模式等）</string>

@@ -69,6 +69,7 @@ internal fun PackageSelectionPage(
     modifier: Modifier, backdrop: LayerBackdrop?, onBack: () -> Unit, title: Int,
     packagesKey: String, readPackages: (android.content.Context) -> Set<String>,
     savePackages: (android.content.Context, Set<String>) -> Unit,
+    accepts: (String) -> Boolean = { true },
     header: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -88,7 +89,7 @@ internal fun PackageSelectionPage(
         mediaBlacklistApps(apps, selected, query, locale)
     }
     val manualPackage = query.takeIf {
-        FluidCloudMediaRules.isPackageName(it) && it !in selected && apps.none { app -> app.packageName == it }
+        FluidCloudMediaRules.isPackageName(it) && accepts(it) && it !in selected && apps.none { app -> app.packageName == it }
     }
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
 
@@ -130,7 +131,7 @@ internal fun PackageSelectionPage(
         loadFailed = false
         try {
             apps = withContext(Dispatchers.IO) {
-                ManageableAppCatalog.load(context, locale).map { MediaBlacklistApp(it.packageName, it.label) }
+                ManageableAppCatalog.load(context, locale).filter { accepts(it.packageName) }.map { MediaBlacklistApp(it.packageName, it.label) }
             }
         } catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { loadFailed = true }

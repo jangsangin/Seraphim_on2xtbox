@@ -162,6 +162,8 @@ internal object SettingsAddonPages {
     private const val CARRIER_ENABLED = "carrier.enabled"
     private const val CARRIER_NAME = "carrier.name."
     private const val ACTION_CARRIER_RESET = "carrier.reset"
+    private const val ACTION_OLED_ALL = "oled.all"
+    private const val ACTION_OLED_NONE = "oled.none"
     private const val ASSISTANT = "launcher.assistant_screen"
     private const val DENSITY = "density.enabled"
     private const val DENSITY_DPI = "density.dpi"
@@ -520,6 +522,7 @@ internal object SettingsAddonPages {
             in ColorGlassPages.pages -> colorGlass(context, mode)
             FeaturePageMode.DesktopHiddenApps -> appPicker(context, HIDDEN_APPS)
             FeaturePageMode.SystemUiFluidCloudMediaBlacklist -> appPicker(context, FLUID_APPS)
+            FeaturePageMode.OledBlack -> oledBlack(context)
             FeaturePageMode.NotificationRemoval -> page(context, mode) {
                 listOf(LspConfig.NotificationRemovalFeature.Overlay to R.string.notification_removal_overlay,
                     LspConfig.NotificationRemovalFeature.Vpn to R.string.notification_removal_vpn,
@@ -1405,44 +1408,62 @@ internal object SettingsAddonPages {
 
     private const val HIDDEN_APPS = "hidden"
     private const val FLUID_APPS = "fluid"
+    private const val OLED_APPS = "oled"
+
+    /** One app list page: its switch, its stored choice and the apps it offers. */
+    private class AppList(
+        val title: Int, val summary: Int,
+        val enabled: (Context) -> Boolean, val setEnabled: (Context, Boolean) -> Unit,
+        val packages: (Context) -> Set<String>, val setPackages: (Context, Set<String>) -> Unit,
+        val accepts: (String) -> Boolean = { true },
+    )
+
+    private fun appList(list: String): AppList? = when (list) {
+        HIDDEN_APPS -> AppList(R.string.hide_recent_apps_title, R.string.hide_recent_apps_summary,
+            HideRecentAppsSettings::enabled, HideRecentAppsSettings::setEnabled,
+            HideRecentAppsSettings::packages, HideRecentAppsSettings::setPackages)
+        FLUID_APPS -> AppList(R.string.fluid_media_blacklist_title, R.string.fluid_media_blacklist_summary,
+            FluidCloudMediaSettings::isEnabled, FluidCloudMediaSettings::setEnabled,
+            FluidCloudMediaSettings::packages, FluidCloudMediaSettings::setPackages)
+        OLED_APPS -> AppList(R.string.oled_black_enable, R.string.oled_black_enable_summary,
+            OledBlackSettings::enabled, OledBlackSettings::setEnabled,
+            OledBlackSettings::packages, OledBlackSettings::setPackages) { !OledBlackRules.isExcluded(it) }
+        else -> null
+    }
 
     /**
-     * PackageSelectionPage (숨긴 앱, 플루이드 미디어 앱): the feature switch, then every app as a switch with its icon,
-     * chosen apps first, like the app's list.
+     * PackageSelectionPage (숨긴 앱, 플루이드 미디어 앱, OLED 블랙): the feature switch, then every app as a switch with
+     * its icon, chosen apps first, like the app's list. [extra] rows sit under the feature switch.
      */
-    private fun appPicker(context: Context, list: String): List<SettingsAddonRow> {
-        fun s(id: Int) = context.getString(id)
-        val hidden = list == HIDDEN_APPS
-        val selected = if (hidden) HideRecentAppsSettings.packages(context) else FluidCloudMediaSettings.packages(context)
-        val enabled = if (hidden) HideRecentAppsSettings.enabled(context) else FluidCloudMediaSettings.isEnabled(context)
+    private fun appPicker(context: Context, list: String, extra: List<SettingsAddonRow> = emptyList()): List<SettingsAddonRow> {
+        val spec = checkNotNull(appList(list))
+        val selected = spec.packages(context)
         val apps = runCatching { com.mi.onextbox.ui.screens.ManageableAppCatalog.load(context, java.util.Locale.getDefault()) }
             .onFailure { AppLogStore.w(TAG, "Add-on app list failed: ${it.message}") }.getOrDefault(emptyList())
+            .filter { spec.accepts(it.packageName) }
         val labels = apps.associate { it.packageName to it.label }
         val order = (selected + apps.map { it.packageName }).distinct()
             .sortedWith(compareBy<String>({ it !in selected }, { (labels[it] ?: it).lowercase() }))
-        val rows = mutableListOf<SettingsAddonRow>(
-            SettingsAddonRow.Switch(APPS_ENABLED + list, s(if (hidden) R.string.hide_recent_apps_title else R.string.fluid_media_blacklist_title),
-                s(if (hidden) R.string.hide_recent_apps_summary else R.string.fluid_media_blacklist_summary), enabled),
-            SettingsAddonRow.Category(context.getString(R.string.fluid_media_selected_count, selected.size)))
-        rows += order.map { pkg ->
-            SettingsAddonRow.Switch("$APPS$list.$pkg", labels[pkg] ?: pkg, pkg, pkg in selected, icons = listOf(pkg))
-        }
-        return rows
+        return listOf(SettingsAddonRow.Switch(APPS_ENABLED + list, context.getString(spec.title),
+            context.getString(spec.summary), spec.enabled(context))) + extra +
+            SettingsAddonRow.Category(context.getString(R.string.fluid_media_selected_count, selected.size)) +
+            order.map { pkg -> SettingsAddonRow.Switch("$APPS$list.$pkg", labels[pkg] ?: pkg, pkg, pkg in selected, icons = listOf(pkg)) }
     }
+
+    /** OledBlackPage; its restart row is the page's scope button here (see [scopePackages]). */
+    private fun oledBlack(context: Context): List<SettingsAddonRow> = appPicker(context, OLED_APPS, listOf(
+        SettingsAddonRow.Action(ACTION_OLED_ALL, context.getString(R.string.oled_black_select_all), context.getString(R.string.oled_black_select_all_summary)),
+        SettingsAddonRow.Action(ACTION_OLED_NONE, context.getString(R.string.oled_black_select_none), ""),
+        SettingsAddonRow.Info("", context.getString(R.string.oled_black_notice)),
+    ))
 
     private fun setApp(context: Context, key: String, on: Boolean): SettingsAddonResult {
         val (list, pkg) = key.removePrefix(APPS).split('.', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] }
             ?: return SettingsAddonResult(false)
-        return when (list) {
-            HIDDEN_APPS -> ok(refresh = true) {
-                val now = HideRecentAppsSettings.packages(context)
-                HideRecentAppsSettings.setPackages(context, if (on) now + pkg else now - pkg)
-            }
-            FLUID_APPS -> ok(refresh = true) {
-                val now = FluidCloudMediaSettings.packages(context)
-                FluidCloudMediaSettings.setPackages(context, if (on) now + pkg else now - pkg)
-            }
-            else -> SettingsAddonResult(false)
+        val spec = appList(list) ?: return SettingsAddonResult(false)
+        return ok(refresh = true) {
+            val now = spec.packages(context)
+            spec.setPackages(context, if (on) now + pkg else now - pkg)
         }
     }
 
@@ -2302,11 +2323,8 @@ internal object SettingsAddonPages {
             key == COUI_DIVIDERS -> ok { CouiDividerSettings.setEnabled(context, value as Boolean) }
             key == GLASS_ON -> ok(refresh = true) { ColorGlassSettings.setEnabled(context, value as Boolean) }
             key.startsWith(GLASS) -> changeGlass(context, key, value)
-            key.startsWith(APPS_ENABLED) -> when (key.removePrefix(APPS_ENABLED)) {
-                HIDDEN_APPS -> ok(refresh = true) { HideRecentAppsSettings.setEnabled(context, value as Boolean) }
-                FLUID_APPS -> ok(refresh = true) { FluidCloudMediaSettings.setEnabled(context, value as Boolean) }
-                else -> SettingsAddonResult(false)
-            }
+            key.startsWith(APPS_ENABLED) -> appList(key.removePrefix(APPS_ENABLED))
+                ?.let { list -> ok(refresh = true) { list.setEnabled(context, value as Boolean) } } ?: SettingsAddonResult(false)
             key.startsWith(APPS) -> setApp(context, key, value as Boolean)
             key.startsWith(NOTI_REMOVE) -> LspConfig.NotificationRemovalFeature.entries.firstOrNull { NOTI_REMOVE + it.name == key }
                 ?.let { feature -> ok { LspConfig.setNotificationRemovalEnabled(context, feature, value as Boolean) } } ?: SettingsAddonResult(false)
@@ -2493,6 +2511,12 @@ internal object SettingsAddonPages {
         return when (key) {
             ACTION_GLASS_TEST -> if (ColorGlassSettings.sendHeadsUpTest(context)) SettingsAddonResult(true)
                 else SettingsAddonResult(false, context.getString(R.string.cg_heads_up_test_denied))
+            ACTION_OLED_ALL -> runCatching {
+                OledBlackSettings.selectScoped(context,
+                    com.mi.onextbox.ui.screens.oledBlackListedPackages(context, java.util.Locale.getDefault()))
+            }.fold({ if (it) SettingsAddonResult(true, refresh = true) else SettingsAddonResult(false, context.getString(R.string.oled_black_no_lsposed)) },
+                { AppLogStore.w(TAG, "OLED black select all failed: $it"); SettingsAddonResult(false) })
+            ACTION_OLED_NONE -> ok(refresh = true) { OledBlackSettings.setPackages(context, emptySet()) }
             ACTION_CARRIER_RESET -> ok(refresh = true) { CarrierNameSettings.resetNames(context) }
             ACTION_NB_REFRESH -> {
                 com.mi.onextbox.ui.screens.ManageableAppCatalog.invalidate()
@@ -2538,6 +2562,7 @@ internal object SettingsAddonPages {
     /** Same scope as the refresh button on the app's feature page; CorePatch always reboots the device. */
     private fun scopePackages(context: Context, mode: FeaturePageMode): List<String>? {
         if (mode == FeaturePageMode.CorePatch) return emptyList()
+        if (mode == FeaturePageMode.OledBlack) return OledBlackSettings.packages(context).toList().takeIf { it.isNotEmpty() }
         val version = SystemAdaptationVersion.ColorOs17
         return runCatching { featureRestartPackages(mode) }.getOrDefault(emptyList()).takeIf { it.isNotEmpty() }
     }
