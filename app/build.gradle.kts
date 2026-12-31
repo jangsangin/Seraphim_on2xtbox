@@ -60,6 +60,13 @@ val prepareColorGlassLicenses by tasks.registering(Sync::class) {
 }
 tasks.named("preBuild").configure { dependsOn(prepareColorGlassLicenses) }
 
+val oruviaxLicenseAssets = layout.buildDirectory.dir("generated/oruviaxLicenses/assets")
+val prepareOruviaxLicenses by tasks.registering(Sync::class) {
+    from(rootProject.file("third_party/oruviax")) { include("LICENSE", "NOTICE") }
+    into(oruviaxLicenseAssets.map { it.dir("third_party/oruviax") })
+}
+tasks.named("preBuild").configure { dependsOn(prepareOruviaxLicenses) }
+
 val twemojiLicenseAssets = layout.buildDirectory.dir("generated/twemojiLicenses/assets")
 val prepareTwemojiLicenses by tasks.registering(Sync::class) {
     from(rootProject.file("third_party/discord-twemoji")) { include("LICENSE-GRAPHICS", "NOTICE", "sources.json") }
@@ -142,6 +149,7 @@ android {
     sourceSets.getByName("main").assets.srcDir(couiLicenseAssets.get().asFile)
     sourceSets.getByName("main").assets.srcDir(browserLicenseAssets.get().asFile)
     sourceSets.getByName("main").assets.srcDir(colorGlassLicenseAssets.get().asFile)
+    sourceSets.getByName("main").assets.srcDir(oruviaxLicenseAssets.get().asFile)
     sourceSets.getByName("main").assets.srcDir(twemojiLicenseAssets.get().asFile)
     sourceSets.getByName("main").assets.srcDir(androidLogoLicenseAssets.get().asFile)
     namespace = "com.mi.onextbox"

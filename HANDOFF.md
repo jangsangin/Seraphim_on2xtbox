@@ -11,6 +11,7 @@
 - 이 저장소의 작업은 모두 `main`에 병합됐고, 열린 PR은 없습니다.
 - 마지막 테스트 APK는 [17.0.3.830](https://github.com/jangsangin/Seraphim_on2xtbox/actions/runs/52071740496)입니다. `main`과 소스가 같고, 2027-03-27까지 내려받을 수 있습니다.
 - 원본 `MiToverG422/ONextBox`의 최신 커밋(`ee2d691`, 12-16)까지 반영돼 있습니다.
+- 원본은 12-31에 새로 쓴 앱 [OruviaX](https://github.com/MiToverG422/OruviaX)로 옮겨 갔습니다. git으로 병합할 수 없고 시스템 UI 기능이 없어, 필요한 수정만 직접 옮깁니다(`fda9e95`까지 확인, `third_party/oruviax`).
 
 | 저장소 | 역할 | 상태 |
 |---|---|---|

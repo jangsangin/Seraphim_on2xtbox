@@ -44,4 +44,24 @@ class ScreenTranslationBrowserVersionsTest {
         assertNull(ScreenTranslationBrowserVersions(UnlockedConfig::class.java).read("browser"))
         assertEquals(0, AmbiguousConfig.lock.readLockCount)
     }
+
+    @Test fun onlyTheMapsReadByTheInlinedLookupAreConsidered() {
+        val lookup = ScreenTranslationBrowserVersions(AmbiguousConfig::class.java, setOf("first"))
+        assertEquals(listOf(100L), lookup.read("browser"))
+        assertNull(ScreenTranslationBrowserVersions(NativeConfig::class.java, setOf("classes")).read("versioned"))
+    }
+
+    @Test fun whitelistIsUnlockedOnlyWhileTheOptionIsOnAndKeepsItsEntries() {
+        var active = false
+        val map = BrowserAllowAllMap(mapOf("known" to "View")) { active }
+        assertNull(map["other"])
+        assertFalse(map.isEmpty())
+        assertTrue(BrowserAllowAllMap(emptyMap<Any, Any>()) { active }.isEmpty())
+        active = true
+        assertEquals("", map["other"])
+        assertEquals("View", map["known"])
+        assertNull(map[" "])
+        assertFalse(BrowserAllowAllMap(emptyMap<Any, Any>()) { active }.isEmpty())
+        assertEquals(mapOf<Any?, Any?>("known" to "View"), LinkedHashMap(map))
+    }
 }

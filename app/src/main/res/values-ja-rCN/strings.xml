@@ -1113,6 +1113,10 @@
     <string name="ota_details_link_network">无法连接下载服务器，保留原始链接</string>
     <string name="ota_details_link_failed">服务器未返回可用的更新包链接，保留原始链接</string>
     <string name="ota_details_auth_notice">仅解析已缓存的更新包，不启动 OTA 下载或安装；下载链接可能失效，失效后请重新打开此页解析</string>
+    <string name="ota_details_blocked">ONextBox 更新確認阻止中、手動確認含。新版本取得時、系統更新阻止停止必要</string>
+    <string name="ota_details_open_browser">瀏覧器開啓</string>
+    <string name="ota_details_no_browser">瀏覧器開啓不能、鏈接複製必要</string>
+    <string name="ota_details_refresh">鏈接再取得</string>
     <string name="ota_blocking_group">更新屏蔽</string>
     <string name="ota_block_system_title">屏蔽系统更新</string>
     <string name="ota_block_system_summary">阻止获取新的系统 OTA 版本</string>
@@ -2477,6 +2481,8 @@
 
     <string name="launcher_folder_icon_size">文件夾内図標寸法</string>
     <string name="launcher_folder_return_home">文件夾内応用終了後帰還桌面</string>
+    <string name="launcher_folder_dissolve">修復文件夾解散動画喪失</string>
+    <string name="launcher_folder_dissolve_summary">文件夾内応用残一個時、表示恢復図標之動画</string>
     <string name="launcher_hide_folder_background">文件夾背景非表示</string>
     <string name="launcher_hide_folder_indicator">文件夾分頁指示器非表示</string>
     <string name="launcher_block_folder_indicator_touch">インジケーターのタッチ操作を無効化</string>

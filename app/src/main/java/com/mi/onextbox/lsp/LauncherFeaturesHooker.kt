@@ -24,6 +24,7 @@ internal object LauncherFeaturesHooker {
     fun hook(classLoader: ClassLoader, apkPath: String) {
         LauncherCustomizationHooker.hook(classLoader)
         LauncherFolderOptions.hook(classLoader)
+        LauncherFolderDissolve.hook(classLoader)
         LauncherFreeFolder.hook(classLoader)
         LauncherSearchBar.hook(classLoader)
         LauncherSearchReturnAnimation.hook(classLoader)

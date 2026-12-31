@@ -3,9 +3,10 @@ package com.mi.onextbox.lsp
 import java.lang.reflect.Modifier
 import java.util.concurrent.locks.ReentrantReadWriteLock
 
-internal class ScreenTranslationBrowserVersions(owner: Class<*>) {
+internal class ScreenTranslationBrowserVersions(owner: Class<*>, usedFields: Set<String>? = null) {
     private val maps = owner.declaredFields.filter {
-        Modifier.isStatic(it.modifiers) && Map::class.java.isAssignableFrom(it.type)
+        Modifier.isStatic(it.modifiers) && Map::class.java.isAssignableFrom(it.type) &&
+            (usedFields == null || it.name in usedFields)
     }.onEach { it.isAccessible = true }
     private val lock = owner.declaredFields.singleOrNull {
         Modifier.isStatic(it.modifiers) && it.type == ReentrantReadWriteLock::class.java

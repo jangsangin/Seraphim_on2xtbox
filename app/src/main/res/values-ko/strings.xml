@@ -1113,6 +1113,10 @@
     <string name="ota_details_link_network">다운로드 서버에 연결할 수 없어 원본 링크를 유지합니다</string>
     <string name="ota_details_link_failed">사용 가능한 업데이트 패키지 링크가 반환되지 않아 원본 링크를 유지합니다</string>
     <string name="ota_details_auth_notice">캐시된 패키지만 분석하며 OTA 다운로드나 설치를 시작하지 않습니다; 링크가 만료되면 이 페이지를 다시 여세요</string>
+    <string name="ota_details_blocked">ONextBox에서 수동 확인을 포함한 업데이트 확인을 차단하고 있습니다. 새 버전을 받으려면 시스템 업데이트 차단을 끄세요.</string>
+    <string name="ota_details_open_browser">브라우저에서 열기</string>
+    <string name="ota_details_no_browser">브라우저를 열 수 없습니다. 링크를 복사하세요.</string>
+    <string name="ota_details_refresh">링크 새로고침</string>
     <string name="ota_blocking_group">업데이트 차단</string>
     <string name="ota_block_system_title">시스템 업데이트 차단</string>
     <string name="ota_block_system_summary">새 시스템 OTA 버전 검색을 차단</string>
@@ -2479,6 +2483,8 @@
 
     <string name="launcher_folder_icon_size">폴더 안의 아이콘 크기</string>
     <string name="launcher_folder_return_home">폴더에서 실행한 앱 종료 시 홈 화면으로 돌아가기</string>
+    <string name="launcher_folder_dissolve">폴더 해제 애니메이션이 사라지는 문제 수정</string>
+    <string name="launcher_folder_dissolve_summary">폴더에 앱이 하나만 남으면 아이콘으로 돌아가는 애니메이션을 표시합니다</string>
     <string name="launcher_hide_folder_background">폴더 배경 숨기기</string>
     <string name="launcher_hide_folder_indicator">폴더 페이지 표시기 숨기기</string>
     <string name="launcher_block_folder_indicator_touch">표시기 터치 끄기</string>

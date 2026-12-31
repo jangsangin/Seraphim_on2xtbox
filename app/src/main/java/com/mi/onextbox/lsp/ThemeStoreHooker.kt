@@ -30,7 +30,7 @@ internal object ThemeStoreHooker {
         if (delivered.compareAndSet(false, true)) HookLog.i(TAG, "Theme-store client VIP hooks reached")
     }
 
-    fun hook(loader: ClassLoader) {
+    fun hook(loader: ClassLoader, apkPath: String) {
         var installed = 0
         val targets = mapOf(
             "com.oppo.cdo.card.theme.dto.vip.VipUserDto" to mapOf("getVipStatus" to 1, "getVipDays" to 999),
@@ -51,6 +51,7 @@ internal object ThemeStoreHooker {
             }
         }
         ThemeStoreAdsHooker.hook(loader)
+        ThemeStoreSnapshotHooker.hook(loader, apkPath)
         runCatching {
             val receiver = ModernReflect.findClassIfExists("com.nearme.themespace.trial.ThemeTrialExpireReceiver", loader)
                 ?: return@runCatching

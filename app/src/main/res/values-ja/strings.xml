@@ -1113,6 +1113,10 @@
     <string name="ota_details_link_network">ダウンロードサーバーに接続できません、元のリンクを保持します</string>
     <string name="ota_details_link_failed">有効な更新パッケージリンクが返されませんでした、元のリンクを保持します</string>
     <string name="ota_details_auth_notice">キャッシュ済みパッケージのみを解析し、OTA のダウンロードやインストールは開始しません；リンクが失効した場合はこのページを開き直してください</string>
+    <string name="ota_details_blocked">ONextBox が手動を含む更新の確認をブロックしています。新しいバージョンを取得するには、システム更新のブロックをオフにしてください。</string>
+    <string name="ota_details_open_browser">ブラウザで開く</string>
+    <string name="ota_details_no_browser">ブラウザを開けません。リンクをコピーしてください。</string>
+    <string name="ota_details_refresh">リンクを更新</string>
     <string name="ota_blocking_group">更新のブロック</string>
     <string name="ota_block_system_title">システム更新をブロック</string>
     <string name="ota_block_system_summary">新しいシステム OTA バージョンの検出を停止</string>
@@ -2479,6 +2483,8 @@
 
     <string name="launcher_folder_icon_size">フォルダ内のアイコンサイズ</string>
     <string name="launcher_folder_return_home">フォルダ内のアプリを閉じたらホームに戻る</string>
+    <string name="launcher_folder_dissolve">フォルダ解消時にアニメーションが消える問題を修正</string>
+    <string name="launcher_folder_dissolve_summary">フォルダに残ったアプリが 1 つになったとき、アイコンに戻るアニメーションを表示します</string>
     <string name="launcher_hide_folder_background">フォルダの背景を非表示</string>
     <string name="launcher_hide_folder_indicator">フォルダのページインジケーターを非表示</string>
     <string name="launcher_block_folder_indicator_touch">インジケーターのタッチ操作を無効化</string>

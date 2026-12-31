@@ -183,6 +183,7 @@ COUI 组件源码已内置于 `third_party/coui`，构建使用本地模块，�
 | --- | --- |
 | [OShin](https://github.com/suqi8/OShin) | suqi8 及贡献者 · AGPL-3.0 |
 | [LuckyTool](https://github.com/luckyzyx/LuckyTool) | luckyzyx 及贡献者 · GPL-3.0 |
+| [OruviaX](https://github.com/MiToverG422/OruviaX) | MiToverG422 及贡献者 · AGPL-3.0 |
 | [InxLocker](https://github.com/Chimioo/InxLocker) | Chimioo 及贡献者 · GPL-3.0 |
 | [oppo-browser-purify](https://github.com/fentia/oppo-browser-purify) | Roy（fentia） · MIT · 浏览器净化功能移植与改良 |
 | OPlus Google Search Box v3.7 | Rove24 · Apache-2.0 · 关闭 Google 应用时收回到搜索栏的动画（改写移植） |
