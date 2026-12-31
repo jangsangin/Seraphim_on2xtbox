@@ -1518,6 +1518,7 @@ object LspConfig {
         setSettingsTitleCollapsedEnabled(context, false)
         CouiDividerSettings.setEnabled(context, false)
         ColorGlassSettings.setEnabled(context, false)
+        dev.glass.soundbar.PanelSettings.LIGHT_KEYS.forEach { ColorGlassSettings.setLight(context, it, false) }
         SettingsAppearanceSettings.setEnabled(context, SettingsAppearanceSettings.TITLE_LOCK, false)
         CameraGallerySettings.set(context, false)
         NativeFiveGaSettings.setEnabled(context, false)

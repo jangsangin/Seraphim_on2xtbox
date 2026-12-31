@@ -271,6 +271,7 @@ internal object FeatureSearchIndex {
         SharedFeatureDefinitions.qsCorner.searchEntry(),
         SharedFeatureDefinitions.qsPercentage.searchEntry(),
         SharedFeatureDefinitions.controlCentreGrid.searchEntry(),
+        *SharedFeatureDefinitions.controlCenterLights.map { it.searchEntry() }.toTypedArray(),
         SharedFeatureDefinitions.sideVolumePercentage.searchEntry(),
         SharedFeatureDefinitions.sideVolumeKeepWide.searchEntry(),
         Entry(FeaturePageMode.SystemUiVolume, R.string.side_volume_group),

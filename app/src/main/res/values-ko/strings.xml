@@ -1812,7 +1812,7 @@
     <string name="cg_hide_labels">볼륨 이름 숨기기</string>
     <string name="cg_hide_multi_app">게임 중 자동 다중 앱 볼륨 바 끄기</string>
     <string name="cg_icon_colors">볼륨 아이콘 색상</string>
-    <string name="cg_light_effects">빛 효과 (유리를 꺼도 동작)</string>
+    <string name="cg_light_effects">빛 효과</string>
     <string name="cg_ios_effects">iOS 스타일 효과</string>
     <string name="cg_landscape_position">가로 화면 위치</string>
     <string name="cg_launcher">홈 화면 리퀴드 글래스</string>

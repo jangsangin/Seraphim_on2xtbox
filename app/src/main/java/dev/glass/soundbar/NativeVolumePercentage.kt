@@ -173,11 +173,11 @@ internal object NativeVolumePercentage {
 
     fun drawControlCenterSlider(slider: View, canvas: Canvas, drawOriginal: () -> Unit) {
         val settings = PanelSettings.read(slider.context)
-        if (!settings.enabled) {
+        if (!settings.enabled && !settings.lightsWanted) {
             drawOriginal()
             return
         }
-        val sliderOpacity = settings.controlCenterSliderOpacity.coerceIn(0f, 1f)
+        val sliderOpacity = if (settings.enabled) settings.controlCenterSliderOpacity.coerceIn(0f, 1f) else 1f
         val fade = GlassLightField.beginBar(slider, canvas)
         try {
             if (sliderOpacity < 0.999f) {
