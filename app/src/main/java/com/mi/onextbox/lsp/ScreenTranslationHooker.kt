@@ -44,12 +44,22 @@ internal object ScreenTranslationHooker {
                 }
             }
             fun deny(name: String, setting: String) = install(name) { methods ->
-                val hookKey = if (name == "floating") key else "$key:$name:query"
-                ModernHookRegistry.installFast(hookKey, methods.first(), XposedInterface.Hooker { chain ->
+                ModernHookRegistry.installFast("$key:$name:query", methods.first(), XposedInterface.Hooker { chain ->
                     if (ScreenTranslationSettings.active(setting)) false else chain.proceed()
                 })
             }
-            deny("floating", ScreenTranslationSettings.ALLOW_FLOATING)
+            install("floating") { methods ->
+                val detector = methods.first()
+                // A shared helper may serve other features, so answer only for screen translation.
+                val shared = !detector.declaringClass.name.startsWith(ScreenTranslationTargets.SCREEN)
+                ModernHookRegistry.installFast(key, detector, XposedInterface.Hooker { chain ->
+                    val native = chain.proceed()
+                    if (native == true && ScreenTranslationSettings.active(ScreenTranslationSettings.ALLOW_FLOATING) &&
+                        (!shared || Thread.currentThread().stackTrace.any {
+                            it.className.startsWith(ScreenTranslationTargets.SCREEN)
+                        })) false else native
+                })
+            }
             deny("blacklist", ScreenTranslationSettings.BYPASS_APP_BLACKLIST)
             deny("pages", ScreenTranslationSettings.ALLOW_RESTRICTED_PAGES)
             install("landscape", 3) { methods ->
@@ -79,6 +89,7 @@ internal object ScreenTranslationHooker {
                     }
                 })
             }
+            ScreenTranslationInlinedHooker.hook(loader, apkPath, key, ScreenTranslationTargets.groups - targets.keys)
             HotReloadLifecycle.register(oldStateKey, capture = { targets["floating"] ?: emptyArray<Method>() })
             HotReloadLifecycle.register(stateKey, capture = { LinkedHashMap(targets) })
         }.onFailure {

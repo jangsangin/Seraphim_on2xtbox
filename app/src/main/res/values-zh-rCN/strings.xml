@@ -1163,6 +1163,10 @@
     <string name="ota_details_link_network">无法连接下载服务器，保留原始链接</string>
     <string name="ota_details_link_failed">服务器未返回可用的更新包链接，保留原始链接</string>
     <string name="ota_details_auth_notice">仅解析已缓存的更新包，不启动 OTA 下载或安装；下载链接可能失效，失效后请重新打开此页解析</string>
+    <string name="ota_details_blocked">ONextBox 已开启「屏蔽系统更新」，手动检查也会被拦截。要获取新版本，请先关闭此项。</string>
+    <string name="ota_details_open_browser">在浏览器中打开</string>
+    <string name="ota_details_no_browser">无法打开浏览器，请复制链接</string>
+    <string name="ota_details_refresh">刷新链接</string>
     <string name="ota_blocking_group">更新屏蔽</string>
     <string name="ota_block_system_title">屏蔽系统更新</string>
     <string name="ota_block_system_summary">阻止获取新的系统 OTA 版本</string>
@@ -2528,6 +2532,8 @@
 
     <string name="launcher_folder_icon_size">文件夹内图标大小</string>
     <string name="launcher_folder_return_home">退出文件夹内应用后返回桌面</string>
+    <string name="launcher_folder_dissolve">修复文件夹解散动画丢失</string>
+    <string name="launcher_folder_dissolve_summary">文件夹只剩一个应用时，显示恢复为图标的动画</string>
     <string name="launcher_hide_folder_background">隐藏文件夹背景</string>
     <string name="launcher_hide_folder_indicator">隐藏文件夹分页指示器</string>
     <string name="launcher_block_folder_indicator_touch">停用指示器触控</string>

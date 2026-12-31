@@ -1113,6 +1113,10 @@
     <string name="ota_details_link_network">Нет соединения с сервером загрузки, исходные ссылки сохранены</string>
     <string name="ota_details_link_failed">Сервер не вернул доступную ссылку на пакет, исходные ссылки сохранены</string>
     <string name="ota_details_auth_notice">Обрабатываются только кешированные пакеты, загрузка и установка OTA не запускаются; ссылки могут истечь, откройте страницу заново для их обновления</string>
+    <string name="ota_details_blocked">ONextBox блокирует проверку обновлений, в том числе вручную. Чтобы получить новую версию, отключите блокировку обновлений системы.</string>
+    <string name="ota_details_open_browser">Открыть в браузере</string>
+    <string name="ota_details_no_browser">Не удалось открыть браузер. Скопируйте ссылку.</string>
+    <string name="ota_details_refresh">Обновить ссылки</string>
     <string name="ota_blocking_group">Блокировка обновлений</string>
     <string name="ota_block_system_title">Блокировать обновления системы</string>
     <string name="ota_block_system_summary">Запретить поиск новых версий OTA системы</string>
@@ -2484,6 +2488,8 @@
 
     <string name="launcher_folder_icon_size">Размер значков в папке</string>
     <string name="launcher_folder_return_home">Возвращаться на главный экран при выходе из приложения в папке</string>
+    <string name="launcher_folder_dissolve">Исправить исчезновение анимации расформирования папки</string>
+    <string name="launcher_folder_dissolve_summary">Когда в папке остаётся одно приложение, показывать анимацию возврата к значку</string>
     <string name="launcher_hide_folder_background">Скрывать фон папок</string>
     <string name="launcher_hide_folder_indicator">Скрывать индикаторы страниц папок</string>
     <string name="launcher_block_folder_indicator_touch">Отключить касания индикатора</string>

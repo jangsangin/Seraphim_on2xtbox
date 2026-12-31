@@ -1,0 +1,22 @@
+OruviaX
+Copyright (C) MiToverG422 and OruviaX contributors
+
+Source: https://github.com/MiToverG422/OruviaX (commit fda9e95f7148, 2027-01-01)
+License: GNU Affero General Public License v3.0; see LICENSE.
+
+ONextBox contains modified versions of these files:
+
+- oruviax/src/main/java/com/mi/oruviax/launcher/FolderDissolve.kt
+  -> app/src/main/java/com/mi/onextbox/lsp/LauncherFolderDissolve.kt
+- oruviax/src/main/java/com/mi/oruviax/scopes/TranslationOptions.kt
+  -> app/src/main/java/com/mi/onextbox/lsp/ScreenTranslationInlinedHooker.kt
+- oruviax/src/main/java/com/mi/oruviax/scopes/ThemeClientCurrent.kt
+  -> app/src/main/java/com/mi/onextbox/lsp/ThemeStoreSnapshotHooker.kt
+
+The "open in browser", "refresh links" and "updates blocked" parts of
+SoftwareUpdateMenuController.kt, the fallback query in SoftwareUpdatePackageInfo.kt,
+and the related strings follow scopes/UpdateMenu.kt, UpdatePackages.kt and the
+OruviaX string resources.
+
+These files remain under AGPL-3.0. The rest of ONextBox remains under GPL-3.0,
+which section 13 of both licenses allows to be combined.

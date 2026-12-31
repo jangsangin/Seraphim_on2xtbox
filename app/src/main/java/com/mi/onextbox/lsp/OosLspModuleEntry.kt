@@ -386,7 +386,7 @@ internal class OosLspModuleEntry(private val module: XposedModule) : XposedModul
             }
 
             OShareSettings.PACKAGE_NAME -> com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("OShareVisibilityHooker.hook") { OShareVisibilityHooker.hook(classLoader) }
-            ThemeStoreSettings.PACKAGE_NAME, RegionalAppPackages.THEME_GLOBAL -> com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("ThemeStoreHooker.hook") { ThemeStoreHooker.hook(classLoader) }
+            ThemeStoreSettings.PACKAGE_NAME, RegionalAppPackages.THEME_GLOBAL -> com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("ThemeStoreHooker.hook") { ThemeStoreHooker.hook(classLoader, target.sourceDir) }
             GalleryAiRetouchSettings.PACKAGE_NAME -> {
                   if (processName == GalleryAiRetouchSettings.PACKAGE_NAME)
                       com.mi.onextbox.diagnostics.RuntimeDiagnostics.measure("GalleryNativeFilterGroups.hook") { GalleryNativeFilterGroups.hook(classLoader) }

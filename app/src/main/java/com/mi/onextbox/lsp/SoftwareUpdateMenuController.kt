@@ -5,18 +5,23 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.text.format.Formatter
 import android.view.Menu
 import android.view.MenuItem
+import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.mi.onextbox.lsp.compat.HotReloadLifecycle
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
+import java.net.URI
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 
@@ -122,30 +127,42 @@ internal class SoftwareUpdateMenuController(resourceKey: String, private val att
         if (dialogs[activity]?.isShowing == true) return
         val module = activity.createPackageContext("com.mi.onextbox", Context.CONTEXT_IGNORE_SECURITY)
             .createConfigurationContext(activity.resources.configuration)
+        val padding = (24 * activity.resources.displayMetrics.density).toInt()
         val content = TextView(activity).apply {
-            text = ModuleStrings.get(module, "ota_details_loading")
             textSize = 14f
             setTextIsSelectable(true)
-            val padding = (24 * resources.displayMetrics.density).toInt()
+        }
+        val actions = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        val body = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(padding, padding / 2, padding, padding / 2)
+            addView(content)
+            addView(actions)
         }
         val dialog = AlertDialog.Builder(activity)
             .setTitle(ModuleStrings.get(module, "ota_details_menu"))
-            .setView(ScrollView(activity).apply { addView(content) })
+            .setView(ScrollView(activity).apply { addView(body) })
             .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(ModuleStrings.get(module, "ota_copy_details"), null)
             .setNeutralButton(ModuleStrings.get(module, "ota_copy_links"), null)
             .create()
         dialogs[activity] = dialog
-        val cancellation = CancellationSignal()
-        dialogCancellations[dialog] = cancellation
         dialog.setOnDismissListener {
             dialogCancellations.remove(dialog)?.cancel()
             dialogs.remove(activity, dialog)
         }
         dialog.show()
+        load(activity, module, dialog, content, actions)
+    }
+
+    /** Also runs again from the refresh button, because resolved links expire. */
+    private fun load(activity: Activity, module: Context, dialog: AlertDialog, content: TextView, actions: LinearLayout) {
+        content.text = ModuleStrings.get(module, "ota_details_loading")
+        actions.removeAllViews()
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled = false
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = false
+        val cancellation = CancellationSignal()
+        dialogCancellations.put(dialog, cancellation)?.cancel()
         val activityRef = WeakReference(activity)
         tasks[cancellation] = true
         val context = activity.applicationContext
@@ -161,16 +178,19 @@ internal class SoftwareUpdateMenuController(resourceKey: String, private val att
                     tasks.remove(cancellation)
                     HotReloadLifecycle.withHook(fallback = {}) {
                         val owner = activityRef.get() ?: return@withHook
-                        if (owner.isFinishing || owner.isDestroyed || dialogs[owner] !== dialog || !dialog.isShowing) return@withHook
+                        if (cancellation.isCanceled || owner.isFinishing || owner.isDestroyed ||
+                            dialogs[owner] !== dialog || !dialog.isShowing) return@withHook
                         val packages = result.getOrNull()
+                        val blocked = SoftwareUpdateSettings.enabledXposed(SoftwareUpdateFeature.BlockSystemUpdate)
+                        val notice = if (blocked) ModuleStrings.get(module, "ota_details_blocked") + "\n\n" else ""
                         if (packages == null) {
-                            content.text = ModuleStrings.get(module, "ota_details_failed")
+                            content.text = notice + ModuleStrings.get(module, "ota_details_failed")
                         } else if (packages.isEmpty()) {
-                            content.text = ModuleStrings.get(module, "ota_details_empty")
+                            content.text = notice + ModuleStrings.get(module, "ota_details_empty")
                         } else {
                             val details = format(owner, module, packages)
-                            val links = packages.flatMap { it.downloadLinks }.distinct().joinToString("\n")
-                            content.text = details
+                            val links = packages.flatMap { it.downloadLinks }.distinct()
+                            content.text = notice + details
                             dialog.getButton(AlertDialog.BUTTON_NEGATIVE).apply {
                                 isEnabled = true
                                 setOnClickListener {
@@ -180,9 +200,17 @@ internal class SoftwareUpdateMenuController(resourceKey: String, private val att
                             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).apply {
                                 isEnabled = links.isNotEmpty()
                                 setOnClickListener {
-                                    HotReloadLifecycle.withHook(fallback = {}) { copy(owner, module, links) }
+                                    HotReloadLifecycle.withHook(fallback = {}) { copy(owner, module, links.joinToString("\n")) }
                                 }
                             }
+                            links.forEachIndexed { index, link ->
+                                val number = if (links.size == 1) "" else " ${index + 1}"
+                                action(owner, actions, ModuleStrings.get(module, "ota_details_open_browser") + number +
+                                    " · " + runCatching { URI(link).host }.getOrNull().orEmpty()) { browse(owner, module, link) }
+                            }
+                        }
+                        action(owner, actions, ModuleStrings.get(module, "ota_details_refresh")) {
+                            load(owner, module, dialog, content, actions)
                         }
                     }
                 }
@@ -192,6 +220,27 @@ internal class SoftwareUpdateMenuController(resourceKey: String, private val att
             tasks.remove(cancellation)
             dismiss(activity)
             throw error
+        }
+    }
+
+    private fun action(context: Context, parent: LinearLayout, label: String, run: () -> Unit) {
+        parent.addView(Button(context, null, android.R.attr.buttonBarButtonStyle).apply {
+            text = label
+            isAllCaps = false
+            setOnClickListener {
+                HotReloadLifecycle.withHook(fallback = {}) {
+                    runCatching(run).onFailure { HookLog.w("SoftwareUpdate", "Package details action failed", it) }
+                }
+            }
+        })
+    }
+
+    private fun browse(activity: Activity, module: Context, link: String) {
+        runCatching {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE))
+        }.onFailure {
+            HookLog.w("SoftwareUpdate", "No browser for the package link", it)
+            Toast.makeText(activity, ModuleStrings.get(module, "ota_details_no_browser"), Toast.LENGTH_SHORT).show()
         }
     }
 

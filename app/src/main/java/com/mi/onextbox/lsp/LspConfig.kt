@@ -398,6 +398,7 @@ object LspConfig {
         AllNumberBadge("launcher_all_number_badge"),
         UnlimitedFolderInput("launcher_unlimited_folder_input"),
         FolderReturnHome("launcher_folder_return_home"),
+        FolderDissolve("launcher_folder_dissolve"),
         HideFolderBackground("launcher_hide_folder_background"),
         HideFolderIndicator("launcher_hide_folder_indicator"),
         BlockFolderIndicatorTouch("launcher_block_folder_indicator_touch"),

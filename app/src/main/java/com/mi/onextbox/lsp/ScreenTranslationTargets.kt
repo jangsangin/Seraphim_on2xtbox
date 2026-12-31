@@ -6,7 +6,10 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
 internal object ScreenTranslationTargets {
-    const val SCHEMA = "translation-restrictions:v1"
+    const val SCHEMA = "translation-restrictions:v2"
+
+    val groups = setOf("floating", "blacklist", "pages", "landscape", "browser")
+    const val SCREEN = "com.coloros.translate.screen."
 
     fun resolveAll(dex: DexKitBridge, loader: ClassLoader): Map<String, Array<Method>> {
         val groups = linkedMapOf(SCHEMA to emptyArray<Method>())
@@ -22,8 +25,9 @@ internal object ScreenTranslationTargets {
                     returnType = "boolean"; paramTypes()
                 }
             }.single()
-            require(check.className.startsWith("com.coloros.translate."))
-            require(!Modifier.isStatic(check.getMethodInstance(loader).modifiers))
+            // 17.4.2 turns this into a static helper of a class in the default package.
+            require(check.className.startsWith("com.coloros.translate.") ||
+                Modifier.isStatic(check.getMethodInstance(loader).modifiers))
             methods(listOf(check), loader)
         }
         group("pages") {
@@ -83,7 +87,8 @@ internal object ScreenTranslationTargets {
                 paramTypes(emptyList<String>())
             }
         }.single()
-        require(data.className.startsWith("com.coloros.translate.screen."))
+        // 17.4.2 moves the helper to the default package. Its screen translation callers keep their names.
+        require(data.className.startsWith(SCREEN) || data.callers.any { it.className.startsWith(SCREEN) })
         require(data.invokes.any { it.className == "android.app.OplusActivityManager" && it.methodName == "getAllTopAppInfos" })
         val detector = data.getMethodInstance(loader)
         require(ScreenTranslationRules.isFloatingDetector(detector.returnType.name,

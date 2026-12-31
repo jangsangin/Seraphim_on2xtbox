@@ -1170,6 +1170,10 @@
     <string name="ota_details_link_network">Could not connect to the download server, original links retained</string>
     <string name="ota_details_link_failed">The server did not return a usable package link, original links retained</string>
     <string name="ota_details_auth_notice">Only cached packages are resolved, no OTA download or installation is started; download links may expire, reopen this page to resolve them again</string>
+    <string name="ota_details_blocked">ONextBox is blocking update checks, including manual checks. Turn off Block system updates to get new versions.</string>
+    <string name="ota_details_open_browser">Open in browser</string>
+    <string name="ota_details_no_browser">Could not open a browser. Copy the link instead.</string>
+    <string name="ota_details_refresh">Refresh links</string>
     <string name="ota_blocking_group">Update blocking</string>
     <string name="ota_block_system_title">Block system updates</string>
     <string name="ota_block_system_summary">Prevent discovery of new system OTA versions</string>
@@ -2556,6 +2560,8 @@
 
     <string name="launcher_folder_icon_size">Icon size inside folders</string>
     <string name="launcher_folder_return_home">Return to the home screen after leaving a folder app</string>
+    <string name="launcher_folder_dissolve">Fix missing folder dissolution animation</string>
+    <string name="launcher_folder_dissolve_summary">When a folder is left with one app, animate it back to a single icon</string>
     <string name="launcher_hide_folder_background">Hide folder backgrounds</string>
     <string name="launcher_hide_folder_indicator">Hide folder page indicators</string>
     <string name="launcher_block_folder_indicator_touch">Disable indicator touches</string>
