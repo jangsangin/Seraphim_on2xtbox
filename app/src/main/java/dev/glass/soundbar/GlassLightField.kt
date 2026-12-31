@@ -35,6 +35,8 @@ import kotlin.math.min
 internal object GlassLightField {
     private const val TAG = "GlassSoundbar"
     private const val HOLD_TIMEOUT_MS = 4_000L
+    /** The light redraws its slider in every frame. One that stays silent this long is not on screen. */
+    private const val SILENCE_MS = 40L
     private const val REACH_DP = 150f
     private const val LIGHT_HEIGHT_DP = 34f
     private const val RIM_DP = 2.2f
@@ -75,6 +77,8 @@ internal object GlassLightField {
     private val copies = WeakHashMap<View, Boolean>()
     /** When the slider that carries the light last drew itself. */
     private var lastDrawn = 0L
+    /** Whether it has drawn itself at all since the touch began. */
+    private var drawnOnce = false
     /** How many glass surfaces a stock slider drew last time: its track, and usually its fill apart from it. */
     private val barSurfaces = WeakHashMap<View, Int>()
     /** The stock slider that is drawing right now, and how many surfaces it has drawn so far. */
@@ -140,8 +144,10 @@ internal object GlassLightField {
             .minByOrNull { it.host.width.toLong() * it.host.height }
         // Only the tile grid module's wide sliders are drawn by their frame. Around a tall one, the frame is
         // empty and as large as the slider, so the slider itself has to be looked up.
+        // The grid keeps its other pages in place and just does not draw them, so a slider of another page can lie
+        // under the finger as well. A tall one is the first guess. Whichever draws itself then takes over.
         val wideGrid = hit != null && NativeSystemUiGlass.isGridSlider(hit.host) && hit.host.width > hit.host.height
-        val bar = if (wideGrid) null else barAt(view, event.x.toInt(), event.y.toInt())
+        val bar = barAt(view, event.x.toInt(), event.y.toInt())
         // A whole card or dialog is not a control.
         if (bar == null && (hit == null || hit.role == LiquidGlassSurfaceRole.PANEL &&
                 (hit.scope == LiquidGlassScope.VOLUME || hit.host.height > view.height / 3))
@@ -160,7 +166,8 @@ internal object GlassLightField {
         slider = if (isSlider) WeakReference(host) else null
         sliderView = bar?.let(::WeakReference)
         lastDrawn = SystemClock.uptimeMillis()
-        gridSlider = wideGrid && isSlider
+        drawnOnce = false
+        gridSlider = wideGrid && bar == null
         fades = gridSlider || bar != null && bars[bar] == true
         present.clear()
         bars.keys.forEach {
@@ -183,6 +190,17 @@ internal object GlassLightField {
         val area = Rect(visible).apply { inset(-reach.toInt(), -reach.toInt()) }
         near.add(WeakReference(host))
         if (hit != null && hit.host !== host) near.add(WeakReference(hit.host))
+        if (sparkles) {
+            // Every slider under the finger has to draw itself once, to show which of them is on screen.
+            val under = bars.keys.filter { it.isAttachedToWindow && it.rootView === view } +
+                surfaces.filter { it.role == LiquidGlassSurfaceRole.SLIDER_TRACK }.map { it.host }
+            under.forEach {
+                if (visibleBounds(it) && visible.contains(downX.toInt(), downY.toInt()) && near.none { known -> known.get() === it }) {
+                    near.add(WeakReference(it))
+                }
+            }
+            visibleBounds(host)
+        }
         if (spreads) surfaces.forEach { surface ->
             if (surface.host !== host && visibleBounds(surface.host) && Rect.intersects(visible, area) &&
                 near.none { it.get() === surface.host }
@@ -242,6 +260,14 @@ internal object GlassLightField {
             }
         }
         if (host == null || !host.isAttachedToWindow || !host.isShown) return finish()
+        if (sparkles && slider != null && !drawnOnce && SystemClock.uptimeMillis() - lastDrawn > 150L) {
+            // A slider of a page that is not shown. The finger is on something else.
+            note("Light spread: ${host.javaClass.name} is not on screen")
+            slider = null
+            sliderView = null
+            gridSlider = false
+            sparkles = false
+        }
         val target = if (held) 1f else 0f
         lightX.step(fingerX, dt)
         lightY.step(fingerY, dt)
@@ -355,7 +381,7 @@ internal object GlassLightField {
         bars[view] = true
         // Taken over before its first frame, so that the plain slider never shows in between.
         if (isStandIn(view) || isMissed(view)) moveTo(view)
-        if (sliderView?.get() === view) lastDrawn = SystemClock.uptimeMillis()
+        if (sliderView?.get() === view) drew()
         if (!lights(view)) return -1
         drawingBar = view
         drawnSurfaces = 0
@@ -414,11 +440,23 @@ internal object GlassLightField {
     fun drawOver(drawable: Drawable, host: View, canvas: Canvas, radius: Float, scope: LiquidGlassScope, role: LiquidGlassSurfaceRole) {
         if (scope != LiquidGlassScope.CONTROL_CENTER && scope != LiquidGlassScope.VOLUME) return
         val bounds = drawable.bounds
+        if (role == LiquidGlassSurfaceRole.SLIDER_TRACK && isMissedGrid(host)) {
+            note("Light spread moves to the wide slider ${host.width}x${host.height}")
+            pressed = WeakReference(host)
+            slider = WeakReference(host)
+            sliderView = null
+            gridSlider = true
+            fades = true
+            edge = -1f
+            track.setEmpty()
+            specks.clear()
+        }
         val isFill = role == LiquidGlassSurfaceRole.SLIDER_PROGRESS || gridSlider && slider?.get() === host &&
             NativeSystemUiGlass.isGridSliderFill(host, drawable)
         if (spreads && !isFill && !(drawingBar != null && drawnSurfaces >= 2)) drawLight(drawable, host, canvas, bounds, radius)
         if (!sparkles || !gridSlider || slider?.get() !== host) return
         // Track and fill are separate surfaces of one view, and the fill covers the track.
+        drew()
         if (!isFill) {
             track.set(bounds)
             trackRadius = radius
@@ -429,7 +467,7 @@ internal object GlassLightField {
     /** Light over a stock slider, which draws its track and its fill by itself. */
     fun drawOverSlider(view: View, canvas: Canvas) {
         if (view !in bars) bars[view] = false
-        if (sliderView?.get() === view) lastDrawn = SystemClock.uptimeMillis()
+        if (sliderView?.get() === view) drew()
         if (!lights(view)) return
         locate(view)
         drawSparkles(view, canvas, filledSide = null, fraction(view))
@@ -469,10 +507,24 @@ internal object GlassLightField {
      * every frame, which makes a short silence a sure sign.
      */
     private fun isMissed(view: View): Boolean {
-        if (!gestureActive || !held || gridSlider || slider == null || !sparkles) return false
+        if (!gestureActive || !held || slider == null || !sparkles) return false
         if (sliderView?.get() === view || root?.get() !== view.rootView) return false
-        if (sliderView != null && SystemClock.uptimeMillis() - lastDrawn < 90L) return false
+        // The stock slider inside a wide one of the tile grid is not the slider that shows.
+        if (slider?.get()?.let { isInside(view, it) } == true && gridSlider) return false
+        if (SystemClock.uptimeMillis() - lastDrawn < SILENCE_MS) return false
         return visibleBounds(view) && visible.contains(downX.toInt(), downY.toInt())
+    }
+
+    /** The same for a wide slider of the tile grid. */
+    private fun isMissedGrid(host: View): Boolean {
+        if (!gestureActive || !held || gridSlider || slider == null || !sparkles || host.width <= host.height) return false
+        if (SystemClock.uptimeMillis() - lastDrawn < SILENCE_MS || !NativeSystemUiGlass.isGridSlider(host)) return false
+        return root?.get() === host.rootView && visibleBounds(host) && visible.contains(downX.toInt(), downY.toInt())
+    }
+
+    private fun drew() {
+        lastDrawn = SystemClock.uptimeMillis()
+        drawnOnce = true
     }
 
     private fun findStandIn(old: View?): View? {
@@ -490,7 +542,8 @@ internal object GlassLightField {
         pressed = WeakReference(next)
         slider = WeakReference(next)
         sliderView = WeakReference(next)
-        lastDrawn = SystemClock.uptimeMillis()
+        drew()
+        gridSlider = false
         fades = bars[next] == true
         if (same && present.none { it.get() === next } && !isLargeSlider(next)) copies[next] = true
         note("Light spread moves to ${next.javaClass.name} ${next.width}x${next.height}, same=$same copy=${next in copies}")
@@ -617,7 +670,8 @@ internal object GlassLightField {
         var alpha = 1f
         var view: View? = host
         while (view != null) {
-            alpha *= view.alpha
+            // The tile grid hides its other pages with the transition alpha and leaves them where they are.
+            alpha *= view.alpha * view.transitionAlpha
             view = view.parent as? View
         }
         return alpha > 0.05f

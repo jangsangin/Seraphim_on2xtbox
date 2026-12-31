@@ -282,7 +282,7 @@ internal object GlassTouchEffects {
         var alpha = 1f
         var view: View? = host
         while (view != null) {
-            alpha *= view.alpha
+            alpha *= view.alpha * view.transitionAlpha
             view = view.parent as? View
         }
         return alpha > 0.05f
