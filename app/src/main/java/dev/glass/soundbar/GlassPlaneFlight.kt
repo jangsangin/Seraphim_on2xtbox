@@ -44,9 +44,18 @@ internal object GlassPlaneFlight {
     private const val SPEC = "airplane"
 
     private val specs = WeakHashMap<View, String>()
+    /** The last state that was off (1) or on (2). ColorOS may show the tile as unavailable (0) in between. */
     private val states = WeakHashMap<View, Int>()
     private val flying = WeakHashMap<View, Animator>()
-    private var reported = false
+    /** Writes to the LSPosed log. */
+    var logger: ((String) -> Unit)? = null
+    private var notes = 0
+    private var nameless = false
+
+    private fun note(message: String) {
+        ModuleDebugLog.i(TAG, message)
+        if (notes++ < 80) logger?.invoke(message)
+    }
 
     fun onInit(view: View, tile: Any?) {
         val spec = tile?.let { runCatching { Reflect.call(it, "getTileSpec") as? String }.getOrNull() } ?: return
@@ -55,7 +64,7 @@ internal object GlassPlaneFlight {
         states.remove(view)
     }
 
-    /** The state a view showed last, read before the stock view takes over the next one. */
+    /** Whether the plane was off or on last, read before the stock view takes over the next one. */
     fun lastState(view: View): Int? = states[view]
 
     /**
@@ -65,27 +74,38 @@ internal object GlassPlaneFlight {
     fun onState(view: View, state: Any?, animated: Boolean, before: Int?) {
         if (state == null || !isPlane(view, state)) return
         val value = (Reflect.fieldOrNull(state, "state") as? Int) ?: return
-        states[view] = value
-        if (!animated || before == null || before == value || before !in 1..2 || value !in 1..2) return
+        if (value in 1..2) states[view] = value
+        if (before == value && value != 0) return
         val settings = PanelSettings.read(view.context)
-        if (!settings.enabled || !settings.planeFlight || !ValueAnimator.areAnimatorsEnabled()) return
+        val on = settings.enabled && settings.planeFlight
+        note("Plane flight: $before -> $value animated=$animated on=$on shown=${view.isShown} ${view.width}x${view.height} ${view.javaClass.simpleName}")
+        if (!animated || before == null || value !in 1..2 || !on || !ValueAnimator.areAnimatorsEnabled()) return
         if (!view.isShown || view.width <= 0) return
-        val holder = runCatching { Reflect.call(view, "getIconView") as? View }.getOrNull() ?: return
-        val icon = runCatching { Reflect.call(holder, "getIconView") as? View }.getOrNull() ?: return
+        // The tile gives its icon holder, and the holder its image. The second hook starts at the holder.
+        val first = runCatching { Reflect.call(view, "getIconView") as? View }.getOrNull()
+        val second = first?.let { runCatching { Reflect.call(it, "getIconView") as? View }.getOrNull() }
+        val holder = if (second != null) first else view
+        val icon = second ?: first ?: return note("Plane flight: no icon view in ${view.javaClass.name}")
         fly(view, holder, icon)
     }
 
     private fun isPlane(view: View, state: Any): Boolean {
-        val spec = specs[view] ?: (Reflect.fieldOrNull(state, "spec") as? String) ?: return false
+        val spec = specs[view] ?: (Reflect.fieldOrNull(state, "spec") as? String)
+        if (spec == null) {
+            if (!nameless) note("Plane flight: ${state.javaClass.name} does not name its tile")
+            nameless = true
+            return false
+        }
         return spec == SPEC || spec.startsWith("$SPEC,") || spec.startsWith("$SPEC(")
     }
 
     private fun fly(tile: View, holder: View, icon: View) {
         // A second tap during a flight lets the first one finish.
-        if (flying[icon] != null || icon.width <= 0 || icon.height <= 0) return
+        if (flying[icon] != null) return
+        if (icon.width <= 0 || icon.height <= 0) return note("Plane flight: icon has no size")
         // The icon's own holder has the size of the round button. If it is no larger than the icon, the tile is.
         val round = if (min(holder.width, holder.height) > max(icon.width, icon.height) * 5 / 4) holder else tile
-        if (round !is ViewGroup) return
+        if (round !is ViewGroup) return note("Plane flight: ${round.javaClass.name} holds no icon")
         val place = Rect(0, 0, icon.width, icon.height)
         if (runCatching { round.offsetDescendantRectToMyCoords(icon, place) }.isFailure) return
         val scale = icon.scaleX.takeIf { it > 0.05f } ?: 1f
@@ -133,10 +153,7 @@ internal object GlassPlaneFlight {
             }
         })
         flying[icon] = animator
-        if (!reported) {
-            reported = true
-            ModuleDebugLog.i(TAG, "Plane flight: ${tile.javaClass.name} icon=${icon.width}x${icon.height} button=${round.width}x${round.height}")
-        }
+        note("Plane flight: takes off, icon=${icon.width}x${icon.height} ${icon.javaClass.simpleName} scale=$scale button=${round.width}x${round.height}")
         animator.start()
     }
 }

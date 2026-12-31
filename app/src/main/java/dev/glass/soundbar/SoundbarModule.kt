@@ -151,7 +151,7 @@ internal object SoundbarModule {
     private fun installPlaneFlight(loader: ClassLoader) {
         val base = runCatching {
             Class.forName("com.oplus.systemui.plugins.qs.customize.view.tile.OplusQSResizeableTileView", false, loader)
-        }.getOrNull() ?: return
+        }.getOrNull() ?: return hookLog(Log.INFO, "GlassSoundbar", "Plane flight: no tile class in ${loader.javaClass.simpleName}")
         if (planeFlightHooked === base) return
         planeFlightHooked = base
         runCatching {
@@ -176,7 +176,26 @@ internal object SoundbarModule {
                         result
                     }
                 }
-            hookLog(Log.INFO, "GlassSoundbar", "Plane flight hooks installed: $hooks")
+            val icons = runCatching {
+                Class.forName("com.oplus.systemui.plugins.qs.customize.view.tile.OplusQSIconView", false, loader)
+            }.getOrNull()
+            generateSequence(icons) { it.superclass }.takeWhile { it.name.startsWith("com.oplus") || it.name.startsWith("com.android.systemui") }
+                .flatMap { it.declaredMethods.asSequence() }
+                .filter { it.name == "setIcon" && !java.lang.reflect.Modifier.isAbstract(it.modifiers) }
+                .filter { it.parameterTypes.firstOrNull()?.name?.contains("State") == true }
+                .forEach { method ->
+                    hooks++
+                    hook(method).intercept { chain ->
+                        val holder = chain.thisObject as? android.view.View
+                        val before = holder?.let(GlassPlaneFlight::lastState)
+                        val result = chain.proceed()
+                        runCatching {
+                            if (holder != null) GlassPlaneFlight.onState(holder, chain.getArg(0), true, before)
+                        }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Plane flight failed", it) }
+                        result
+                    }
+                }
+            hookLog(Log.INFO, "GlassSoundbar", "Plane flight hooks installed: $hooks in ${base.name}, icon=${icons != null}")
         }.onFailure { hookLog(Log.WARN, "GlassSoundbar", "Plane flight hook unavailable", it) }
     }
 
@@ -768,6 +787,7 @@ internal object SoundbarModule {
             hookLog(Log.INFO, "GlassSoundbar", "Glass touch effect hook installed")
         }.onFailure { hookLog(Log.WARN, "GlassSoundbar", "Glass touch effect hook unavailable", it) }
         installPlaneFlight(classLoader)
+        GlassPlaneFlight.logger = { hookLog(Log.INFO, "GlassSoundbar", it) }
         GlassLightField.logger = { hookLog(Log.INFO, "GlassSoundbar", it) }
         Thread({ MochiGlassEngine.prewarm() }, "MochiGlassWarmup").apply {
             isDaemon = true
