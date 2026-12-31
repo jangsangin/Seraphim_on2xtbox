@@ -195,6 +195,19 @@ internal object MochiGlassOptics {
 
     fun atlasHeight(height: Int): Int = height + 2 + (height shr 1)
 
+    /**
+     * One side of a surface's texture. A surface that never changes size gets exactly what it needs. One that does
+     * keeps its texture while that fits and is at least half used, and otherwise gets some room to grow. The renderer
+     * drops and allocates a texture for each new size, which is too slow for every frame of a growing window.
+     */
+    fun textureSize(needed: Int, kept: Int): Int = when {
+        kept == 0 -> needed
+        needed <= kept && needed * 2 > kept -> kept
+        else -> (needed + TEXTURE_STEP - 1) / TEXTURE_STEP * TEXTURE_STEP
+    }
+
+    private const val TEXTURE_STEP = 256
+
     fun uniforms(g: MochiGlassInput): Map<String, FloatArray> {
         val h = min(g.width, g.height)
         val hw = g.width / 2f
