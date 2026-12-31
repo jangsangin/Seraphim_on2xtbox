@@ -595,6 +595,31 @@ internal object NativeLiquidGlass {
     }
 
     fun draw(drawable: Drawable, canvas: Canvas, drawOriginal: (Canvas) -> Unit): Boolean {
+        val host = targets[drawable]?.host?.get()
+        if (host == null || !GlassLightField.reaches(host)) return drawSurface(drawable, canvas, drawOriginal)
+        val fill = GlassLightField.beginFill(drawable, host, canvas)
+        val drawn = try {
+            drawSurface(drawable, canvas, drawOriginal)
+        } finally {
+            GlassLightField.endFill(drawable, canvas, fill)
+        }
+        if (drawn && canvas.isHardwareAccelerated) runCatching {
+            val target = targets[drawable] ?: return@runCatching
+            val radius = resolveRadius(
+                target, host, drawable, drawable.bounds.width().toFloat(), drawable.bounds.height().toFloat(),
+                host.resources.displayMetrics.density.coerceAtLeast(1f),
+            )
+            // The light has to follow the same corner as the glass below it.
+            val corner = stockCorner(
+                target, host, drawable, drawable.bounds.width().toFloat(), drawable.bounds.height().toFloat(), radius,
+                host.resources.displayMetrics.density.coerceAtLeast(1f),
+            )
+            GlassLightField.drawOver(drawable, host, canvas, corner?.radius ?: radius, target.scope, target.role)
+        }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Light spread draw failed", it) }
+        return drawn
+    }
+
+    private fun drawSurface(drawable: Drawable, canvas: Canvas, drawOriginal: (Canvas) -> Unit): Boolean {
         var target = targets[drawable]
         if (target == null) {
             val callbackView = resolveCallbackView(drawable)

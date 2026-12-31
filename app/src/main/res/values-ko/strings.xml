@@ -1869,6 +1869,9 @@
     <string name="cg_tone_slider">볼륨 바 및 바로가기 버튼 · %1$s</string>
     <string name="cg_tone_slider_only">볼륨 바만</string>
     <string name="cg_touch_glow">터치 지점 빛 번짐</string>
+    <string name="cg_light_spread">누르면 주변까지 번지는 빛 (실험)</string>
+    <string name="cg_slider_sparkles">슬라이더 빛과 입자 (실험)</string>
+    <string name="cg_plane_flight">비행기 모드 아이콘 날아가기 (실험)</string>
     <string name="cg_volume">볼륨 패널</string>
     <string name="cg_volume_percentage_color">볼륨 퍼센트 색상</string>
     <string name="cg_volume_percentage_opacity">볼륨 퍼센트 불투명도</string>

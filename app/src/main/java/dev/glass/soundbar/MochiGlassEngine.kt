@@ -28,6 +28,8 @@ internal object MochiGlassEngine {
     private const val HOLD_MS = 400L
     /** How long a tile may wait for the shade's first blurred frame. It normally takes about 50 ms. */
     private const val WAIT_MS = 250L
+    /** By then a surface's own blur has certainly appeared. It took three frames on a OnePlus 15. */
+    private const val OWN_BLUR_MS = 70L
     // The shade backdrop is already blurred, so one texel per dp is enough.
     private const val SCALE = 1f
     /** The most that any surface asks for, so that no larger tile makes them all be recorded again. */
@@ -65,6 +67,8 @@ internal object MochiGlassEngine {
         var host: WeakReference<android.view.View>? = null
         var missingSince = 0L
         var lastMissing = 0L
+        var ownSince = 0L
+        var lastOwn = 0L
         val matrix = Matrix()
         var captured = false
         var input: MochiGlassInput? = null
@@ -128,6 +132,9 @@ internal object MochiGlassEngine {
         surface: Surface, drawOwnBlur: (Canvas) -> Unit,
     ): Boolean {
         if (failed) return false
+        if (scope == LiquidGlassScope.CONTROL_CENTER && GlassLightField.isCopy(host)) {
+            return drawOverHome(drawable, canvas, host, bounds, scope, surface, drawOwnBlur)
+        }
         val backdrop = if (scope.usesCapturedScrim) {
             NativeSystemUiGlass.capturedBackdrop(host, bounds, scope, scrimMatrix, scrimRect)
         } else null
@@ -157,6 +164,40 @@ internal object MochiGlassEngine {
             true
         }.onFailure(::fail).getOrDefault(false)
     }
+
+    /**
+     * A slider that stays over the home screen while the shade goes away under it. Its own blur takes some frames
+     * to appear, so it is drawn from the start. The shared picture lies on top and leaves together with the shade.
+     */
+    private fun drawOverHome(
+        drawable: Drawable, canvas: Canvas, host: android.view.View, bounds: Rect, scope: LiquidGlassScope,
+        surface: Surface, drawOwnBlur: (Canvas) -> Unit,
+    ): Boolean = runCatching {
+        val state = nodes.getOrPut(drawable) { Nodes() }
+        if (state.host?.get() !== host) state.host = WeakReference(host)
+        val now = SystemClock.uptimeMillis()
+        if (now - state.lastOwn > 300L) state.ownSince = now
+        state.lastOwn = now
+        drawDirect(state, canvas, bounds, surface, drawOwnBlur)
+        val ready = now - state.ownSince >= OWN_BLUR_MS
+        if (!ready) host.postInvalidateOnAnimation()
+        val t = ((NativeSystemUiGlass.shadeAmount() - 0.3f) / 0.65f).coerceIn(0f, 1f)
+        val share = if (ready) t * t * (3f - 2f * t) else 1f
+        if (share > 0.01f) {
+            val backdrop = NativeSystemUiGlass.capturedBackdrop(host, bounds, scope, scrimMatrix, scrimRect)
+            val saved = if (share > 0.995f) canvas.save() else canvas.saveLayerAlpha(
+                bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat(),
+                (share * 255f).roundToInt(),
+            )
+            try {
+                if (backdrop != null && drawGlass(state, canvas, bounds, surface.with(amount = 1f), backdrop)) state.lastShared = now
+                else drawHeld(state, canvas, bounds, host)
+            } finally {
+                canvas.restoreToCount(saved)
+            }
+        }
+        true
+    }.onFailure(::fail).getOrDefault(false)
 
     /**
      * When the shade opens, its first frames have no backdrop yet. The tile's own blur would appear there at

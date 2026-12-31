@@ -1873,6 +1873,9 @@
     <string name="cg_tone_slider">音量條與快捷按鈕 · %1$s</string>
     <string name="cg_tone_slider_only">僅音量條</string>
     <string name="cg_touch_glow">觸控點光暈</string>
+    <string name="cg_light_spread">按壓光擴散到周圍控制項（實驗）</string>
+    <string name="cg_slider_sparkles">滑桿流光與光點（實驗）</string>
+    <string name="cg_plane_flight">飛航模式圖示飛行動畫（實驗）</string>
     <string name="cg_volume">音量面板</string>
     <string name="cg_volume_percentage_color">音量條百分比顏色</string>
     <string name="cg_volume_percentage_opacity">音量百分比透明度</string>

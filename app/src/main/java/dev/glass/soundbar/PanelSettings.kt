@@ -174,6 +174,9 @@ internal data class PanelSettings(
     val mochiTiltLight: Boolean = false,
     val mochiMaterialize: Boolean = false,
     val mochiDarkTint: Float = DEFAULT_MOCHI_DARK_TINT,
+    val glassLightSpread: Boolean = false,
+    val sliderSparkles: Boolean = false,
+    val planeFlight: Boolean = false,
 ) {
     fun hasFeatureOverride(feature: LiquidGlassFeature): Boolean =
         ScopedGlassConfig.decodeMap(scopedGlassConfigs).containsKey(feature.key)
@@ -539,6 +542,9 @@ internal data class PanelSettings(
             p["mochi_tilt_light"] as? Boolean ?: false,
             p["mochi_materialize"] as? Boolean ?: false,
             (p["mochi_dark_tint"] as? Float ?: DEFAULT_MOCHI_DARK_TINT).coerceIn(0f, 1f),
+            p["glass_light_spread"] as? Boolean ?: false,
+            p["slider_sparkles"] as? Boolean ?: false,
+            p["plane_flight"] as? Boolean ?: false,
         )
         }
     }
@@ -630,5 +636,8 @@ internal data class PanelSettings(
         "mochi_tilt_light" to mochiTiltLight,
         "mochi_materialize" to mochiMaterialize,
         "mochi_dark_tint" to mochiDarkTint,
+        "glass_light_spread" to glassLightSpread,
+        "slider_sparkles" to sliderSparkles,
+        "plane_flight" to planeFlight,
     )
 }

@@ -43,3 +43,17 @@ https://liquid.refract.im/launch/, which has no open-source license, and that it
 was published in mochi-compose with its author's permission. The ColorGlass
 notice therefore marked it "PERSONAL BUILD ONLY". The files concerned are
 MochiGlassEngine.kt, MochiGlassOptics.kt and MochiGlassShaders.kt.
+
+-------------------------------------------------------------------------------
+3. OpenHarmony graphics_effect
+   (https://github.com/openharmony/graphic_graphics_effect)
+-------------------------------------------------------------------------------
+Copyright (c) 2026 Huawei Device Co., Ltd.
+
+Licensed under the Apache License, Version 2.0. The full license text is the
+same file listed in section 1.
+
+Modification notice (Apache License 2.0, Section 4(b)):
+- app/src/main/java/dev/glass/soundbar/GlassLightShader.kt was ported from
+  src/effect/shader/ge_point_light_shader.cpp and rewritten as AGSL for a
+  single light on Android views hooked inside SystemUI.

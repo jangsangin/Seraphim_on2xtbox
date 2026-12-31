@@ -1520,7 +1520,7 @@ internal object NativeSystemUiGlass {
      * A horizontal slider of the tile grid module: a view of its own around the stock slider. Its class name is
      * shortened in released builds, so only its structure tells.
      */
-    private fun isGridSlider(host: View): Boolean = gridSliders.getOrPut(host) {
+    fun isGridSlider(host: View): Boolean = gridSliders.getOrPut(host) {
         val name = host.javaClass.name
         if (host !is android.view.ViewGroup || STOCK_PACKAGES.any { name.startsWith(it) }) return@getOrPut false
         (0 until host.childCount).any { index ->
@@ -1550,6 +1550,9 @@ internal object NativeSystemUiGlass {
     fun isNotificationCard(drawable: Drawable): Boolean = notificationMap.containsKey(drawable)
 
     fun isFloatingNotification(drawable: Drawable): Boolean = notificationMap[drawable]?.isHeadsUp == true
+
+    /** How far the shade and its shared picture have come in, from 0 to 1. */
+    fun shadeAmount(): Float = if (scrimBackdropReady) scrimBlurAmount.coerceIn(0f, 1f) else 0f
 
     fun isShadeBackdropShown(): Boolean = scrimBackdropReady && scrimBlurAmount > 0.001f
 

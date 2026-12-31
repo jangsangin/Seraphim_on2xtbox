@@ -178,17 +178,23 @@ internal object NativeVolumePercentage {
             return
         }
         val sliderOpacity = settings.controlCenterSliderOpacity.coerceIn(0f, 1f)
-        if (sliderOpacity < 0.999f) {
-            val layerAlpha = (sliderOpacity * 255f).roundToInt().coerceIn(0, 255)
-            val saveCount = canvas.saveLayerAlpha(null, layerAlpha)
-            try {
+        val fade = GlassLightField.beginBar(slider, canvas)
+        try {
+            if (sliderOpacity < 0.999f) {
+                val layerAlpha = (sliderOpacity * 255f).roundToInt().coerceIn(0, 255)
+                val saveCount = canvas.saveLayerAlpha(null, layerAlpha)
+                try {
+                    drawOriginal()
+                } finally {
+                    canvas.restoreToCount(saveCount)
+                }
+            } else {
                 drawOriginal()
-            } finally {
-                canvas.restoreToCount(saveCount)
             }
-        } else {
-            drawOriginal()
+        } finally {
+            GlassLightField.endBar(slider, canvas, fade)
         }
+        GlassLightField.drawOverSlider(slider, canvas)
         drawAfterControlCenterSlider(slider, canvas, settings)
     }
 

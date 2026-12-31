@@ -145,9 +145,45 @@ internal object SoundbarModule {
         }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Lockscreen clock plugin hook unavailable", it) }
     }
 
+    private var planeFlightHooked: Class<*>? = null
+
+    /** The tile views may live in SystemUI itself or in its plugin, so this is tried with every loader. */
+    private fun installPlaneFlight(loader: ClassLoader) {
+        val base = runCatching {
+            Class.forName("com.oplus.systemui.plugins.qs.customize.view.tile.OplusQSResizeableTileView", false, loader)
+        }.getOrNull() ?: return
+        if (planeFlightHooked === base) return
+        planeFlightHooked = base
+        runCatching {
+            var hooks = 0
+            val layouts = listOf("OneXOne", "TwoXOne", "TwoXTwo").mapNotNull { size ->
+                runCatching { Class.forName(base.name + size, false, loader) }.getOrNull()
+            }
+            (layouts.asSequence() + generateSequence(base) { it.superclass }.takeWhile { it.name.startsWith("com.oplus") })
+                .flatMap { it.declaredMethods.asSequence() }
+                .filter { it.parameterCount == 1 && !java.lang.reflect.Modifier.isAbstract(it.modifiers) }
+                .filter { it.name == "init" || it.name == "onStateChanged" || it.name == "setStateImmediately" }
+                .forEach { method ->
+                    hooks++
+                    hook(method).intercept { chain ->
+                        val before = (chain.thisObject as? android.view.View)?.let(GlassPlaneFlight::lastState)
+                        val result = chain.proceed()
+                        runCatching {
+                            val view = chain.thisObject as android.view.View
+                            if (method.name == "init") GlassPlaneFlight.onInit(view, chain.getArg(0))
+                            else GlassPlaneFlight.onState(view, chain.getArg(0), method.name == "onStateChanged", before)
+                        }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Plane flight failed", it) }
+                        result
+                    }
+                }
+            hookLog(Log.INFO, "GlassSoundbar", "Plane flight hooks installed: $hooks")
+        }.onFailure { hookLog(Log.WARN, "GlassSoundbar", "Plane flight hook unavailable", it) }
+    }
+
     private fun installSystemUiPluginHooks(loader: ClassLoader?) {
         if (loader == null || !hookedPluginLoaders.add(loader)) return
         installBaseDrawableDrawHook(loader)
+        installPlaneFlight(loader)
         val hookedDrawClasses = HashSet<Class<*>>()
         fun hookDrawableClassDraw(drawableClass: Class<*>, label: String) {
             if (!android.graphics.drawable.Drawable::class.java.isAssignableFrom(drawableClass)) return
@@ -722,10 +758,17 @@ internal object SoundbarModule {
                         chain.thisObject as android.view.ViewGroup, chain.getArg(0) as android.view.MotionEvent,
                     )
                 }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Glass touch effect failed", it) }
+                runCatching {
+                    GlassLightField.onDispatch(
+                        chain.thisObject as android.view.ViewGroup, chain.getArg(0) as android.view.MotionEvent,
+                    )
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Light spread failed", it) }
                 chain.proceed()
             }
             hookLog(Log.INFO, "GlassSoundbar", "Glass touch effect hook installed")
         }.onFailure { hookLog(Log.WARN, "GlassSoundbar", "Glass touch effect hook unavailable", it) }
+        installPlaneFlight(classLoader)
+        GlassLightField.logger = { hookLog(Log.INFO, "GlassSoundbar", it) }
         Thread({ MochiGlassEngine.prewarm() }, "MochiGlassWarmup").apply {
             isDaemon = true
             start()
@@ -1801,6 +1844,7 @@ internal object SoundbarModule {
                         runCatching {
                             val seekBar = chain.thisObject as android.view.View
                             val canvas = chain.getArg(0) as android.graphics.Canvas
+                            GlassLightField.drawOverSlider(seekBar, canvas)
                             NativeVolumePercentage.drawAfter(seekBar, canvas)
                         }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Volume percentage draw failed", it) }
                         result
